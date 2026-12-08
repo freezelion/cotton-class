@@ -1,0 +1,172 @@
+"""隔离矩阵测试：家庭之间互不串味 + 未登录 fail-closed + 注册限流。
+
+用例对应任务书 §四.5 / §四.6。
+"""
+
+from server import auth
+
+
+def _bearer(token):
+    return {"Authorization": "Bearer %s" % token}
+
+
+def _register_family(client, phone, nickname, members):
+    resp = client.post("/api/register", json={
+        "phone": phone, "password": "test1234", "nickname": nickname,
+        "members": members,
+    })
+    assert resp.status_code == 200, resp.text
+    return resp.json()
+
+
+def _login(client, phone):
+    resp = client.post("/api/login", json={"phone": phone, "password": "test1234"})
+    assert resp.status_code == 200, resp.text
+    return resp.json()["token"]
+
+
+def _named(payload, name):
+    return [m for m in payload["members"] if m["name"] == name][0]
+
+
+# ── 隔离矩阵：A 家 → B 家 ────────────────────────────────
+def test_family_a_cannot_touch_family_b(client_factory):
+    """A 家(2 成员) 的 session 打 B 家(1 成员) 的成员：全部 404。"""
+    a_client = client_factory()
+    b_client = client_factory()
+    a = _register_family(a_client, "13800138000", "A家", [
+        {"name": "小明", "birth_date": "2015-11-02", "role": "student"},
+        {"name": "小红", "birth_date": "2016-03-04", "role": "student"},
+    ])
+    b = _register_family(b_client, "13800138001", "B家", [
+        {"name": "小刚", "birth_date": "2017-05-06", "role": "student"},
+    ])
+    a_token = _login(a_client, "13800138000")
+    b_member = _named(b, "小刚")
+
+    # 1) 对 B 的成员验 PIN → 404（不存在与跨家庭不区分）
+    resp = a_client.post("/api/pin/verify",
+                         json={"member_id": b_member["id"], "pin": "0506"},
+                         headers=_bearer(a_token))
+    assert resp.status_code == 404, resp.text
+    assert resp.json()["code"] == "E_MEMBER_NOT_FOUND"
+
+    # 2) 改 B 成员的 PIN → 404
+    resp = a_client.post("/api/pins/%s/set" % b_member["id"],
+                         json={"new_pin": "2233"}, headers=_bearer(a_token))
+    assert resp.status_code == 404, resp.text
+    assert resp.json()["code"] == "E_MEMBER_NOT_FOUND"
+
+    # 3) 查 B 成员的 PIN 状态 → 404
+    resp = a_client.get("/api/pins/%s/status" % b_member["id"],
+                        headers=_bearer(a_token))
+    assert resp.status_code == 404, resp.text
+
+    # 4) A 的 /api/me 绝不含 B 的成员
+    resp = a_client.get("/api/me", headers=_bearer(a_token))
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    names = [m["name"] for m in body["members"]]
+    ids = [m["id"] for m in body["members"]]
+    assert "小刚" not in names
+    assert b_member["id"] not in ids
+    assert "小明" in names and "小红" in names
+    assert body["family"]["id"] == a["family_id"]
+
+    # 5) B 的 PIN 没被 A 动过（生日 PIN 仍然可用）
+    b_token = _login(b_client, "13800138001")
+    resp = b_client.post("/api/pin/verify",
+                         json={"member_id": b_member["id"], "pin": "0506"},
+                         headers=_bearer(b_token))
+    assert resp.status_code == 200, resp.text
+
+
+def test_family_b_cannot_touch_family_a(client_factory):
+    """反向再测一遍：B 家的 session 打 A 家的成员同样全部 404。"""
+    a_client = client_factory()
+    b_client = client_factory()
+    a = _register_family(a_client, "13800138000", "A家", [
+        {"name": "小明", "birth_date": "2015-11-02", "role": "student"},
+        {"name": "小红", "birth_date": "2016-03-04", "role": "student"},
+    ])
+    b = _register_family(b_client, "13800138001", "B家", [
+        {"name": "小刚", "birth_date": "2017-05-06", "role": "student"},
+    ])
+    b_token = _login(b_client, "13800138001")
+
+    for name in ("小明", "小红"):
+        a_member = _named(a, name)
+        resp = b_client.post("/api/pin/verify",
+                             json={"member_id": a_member["id"], "pin": "1102"},
+                             headers=_bearer(b_token))
+        assert resp.status_code == 404, (name, resp.text)
+        resp = b_client.post("/api/pins/%s/set" % a_member["id"],
+                             json={"new_pin": "2233"}, headers=_bearer(b_token))
+        assert resp.status_code == 404, (name, resp.text)
+        resp = b_client.get("/api/pins/%s/status" % a_member["id"],
+                            headers=_bearer(b_token))
+        assert resp.status_code == 404, (name, resp.text)
+
+    # B 的 /api/me 绝不含 A 的成员
+    resp = b_client.get("/api/me", headers=_bearer(b_token))
+    assert resp.status_code == 200
+    names = [m["name"] for m in resp.json()["members"]]
+    assert "小明" not in names and "小红" not in names
+    assert resp.json()["family"]["id"] == b["family_id"]
+
+
+# ── 未登录：fail-closed ────────────────────────────────
+def test_unauthenticated_api_calls_are_401(client, register):
+    """未登录：除 /api/health 外全部 401（fail-closed，白名单写死）。"""
+    payload = register(members=[{"name": "小明", "birth_date": "2015-11-02",
+                                 "role": "student"}])
+    kid = _named(payload, "小明")
+    assert client.get("/api/me").status_code == 401
+    assert client.post("/api/pin/verify",
+                       json={"member_id": kid["id"], "pin": "1102"}).status_code == 401
+    assert client.post("/api/pins/%s/set" % kid["id"],
+                       json={"new_pin": "2233"}).status_code == 401
+    assert client.get("/api/pins/%s/status" % kid["id"]).status_code == 401
+    assert client.post("/api/logout").status_code == 401
+    # 公开端点
+    health = client.get("/api/health")
+    assert health.status_code == 200
+    assert health.json()["ok"] is True
+
+
+def test_health_is_public_without_db_session(client):
+    """/api/health 不查库、不用登录态也能 200。"""
+    resp = client.get("/api/health")
+    assert resp.status_code == 200
+    assert resp.json()["status"] == "ok"
+
+
+# ── 注册限流 ────────────────────────────────────────────
+def test_register_rate_limit_blocks_second_registration(client, monkeypatch):
+    """限流开启（env=1）：同 IP 第 2 次注册 → 429。"""
+    monkeypatch.setenv("COTTON_REG_RATE_PER_HOUR", "1")
+    auth.reset_register_rate()
+    payload = {
+        "phone": "13800138000", "password": "test1234", "nickname": "限流",
+        "members": [{"name": "小明", "birth_date": "2015-11-02", "role": "student"}],
+    }
+    first = client.post("/api/register", json=payload)
+    assert first.status_code == 200, first.text
+    second = client.post("/api/register",
+                         json=dict(payload, phone="13800138001"))
+    assert second.status_code == 429, second.text
+    assert second.json()["code"] == "E_RATE_LIMIT"
+
+
+def test_register_rate_limit_off_by_default(client_factory):
+    """默认 env=0（自部署）→ 限流关闭，两次注册都过。"""
+    c1 = client_factory()
+    c2 = client_factory()
+    assert c1.post("/api/register", json={
+        "phone": "13800138000", "password": "test1234", "nickname": "自部署",
+        "members": [{"name": "小明", "birth_date": "2015-11-02", "role": "student"}],
+    }).status_code == 200
+    assert c2.post("/api/register", json={
+        "phone": "13800138001", "password": "test1234", "nickname": "自部署2",
+        "members": [{"name": "小红", "birth_date": "2016-03-04", "role": "student"}],
+    }).status_code == 200
