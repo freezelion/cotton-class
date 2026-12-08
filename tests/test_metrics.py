@@ -41,17 +41,24 @@ def _first_session(fam, class_id):
 
 # ── 无课时班 → 「不限」────────────────────────────────────
 def test_unlimited_class_metrics_are_none(make_family):
-    """total=None → unit_price=None、显示口径「不限」（**不 500**）。"""
+    """total=None → unit_price=None、显示口径「不限」（**不 500**）。
+
+    ⚠️ 这里**必须先缴费**：缺「总课时」这一侧就该算不出单价 ——
+    若实现写成「有缴费就硬算」，只有缴了费才暴露。
+    """
     fam = make_family()
     item = _create(fam, total_sessions=None, mode="unlimited")
-    assert item["total_sessions"] is None
-    assert item["quota_text"] == "不限"
-    assert item["remaining"]["sessions_left"] is None
-    assert item["metrics"]["unit_price"] is None
-    assert item["metrics"]["invested"] is None
-    assert item["metrics"]["remaining_value"] is None
-    assert item["metrics"]["progress_pct"] is None
-    assert item["metrics"]["quota_text"] == "不限"
+    _pay(fam, item["id"], 3000, "2026-01-05")
+    body = fam["client"].get("/api/classes/%d" % item["id"],
+                             headers=fam["headers"]).json()["class"]
+    assert body["total_sessions"] is None
+    assert body["quota_text"] == "不限"
+    assert body["remaining"]["sessions_left"] is None
+    assert body["metrics"]["unit_price"] is None
+    assert body["metrics"]["invested"] is None
+    assert body["metrics"]["remaining_value"] is None
+    assert body["metrics"]["progress_pct"] is None
+    assert body["metrics"]["quota_text"] == "不限"
 
 
 def test_zero_total_does_not_crash(make_family):
