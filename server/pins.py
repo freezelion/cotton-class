@@ -121,6 +121,50 @@ def reset_pin_tokens():
     _PIN_TOKENS.clear()
 
 
+def ticket_holder(token, family_id):
+    """有效票 → 持票人 member_id；票无效/过期/跨家庭 → None。"""
+    if not token:
+        return None
+    rec = _PIN_TOKENS.get(token)
+    if not rec:
+        return None
+    if rec["expires_at"] <= time.time():
+        _PIN_TOKENS.pop(token, None)
+        return None
+    if rec["family_id"] != family_id:
+        return None
+    return rec["member_id"]
+
+
+def is_owner_member(conn, member_id) -> bool:
+    """这个成员档案是不是 owner（「我」/管理员）。"""
+    row = conn.execute("SELECT is_owner FROM members WHERE id = ?",
+                       (member_id,)).fetchone()
+    return bool(row and int(row["is_owner"] or 0) == 1)
+
+
+def may_set_pin(conn, ctx, member, token) -> bool:
+    """谁能改这个成员的 PIN。
+
+    口径（对齐任务书 §3.4「owner 直接可设任何人；非 owner 需带**该成员本人的**
+    有效 pin_token」与 §39「PIN ≈ 身份，不是权限」）：
+
+      · **没有票** → 操作人 = 家庭账号（= owner/管理员）→ 直接可设任何人；
+      · **有票** → 操作人 = 持票人：
+          - 持票人就是目标成员 → 本人持有效票，可改 ✓
+          - 持票人是 owner 成员（管理员）→ 可改任何人 ✓
+          - 持票人是**别的**成员（非 owner）→ 改不了别人的 PIN ✗（403）
+      · **账号本身不是家庭 owner** → 必须带该成员本人的有效票。
+    """
+    actor = ticket_holder(token, ctx["family_id"])
+    if actor is not None and actor != member["id"]:
+        # 操作人是另一个成员：只有 owner 成员能动别人的 PIN
+        return is_owner_member(conn, actor)
+    if verify_pin_token(token, member["id"], ctx["family_id"]):
+        return True                                   # 本人持有效票
+    return deps.is_family_owner(ctx, member)          # 家庭账号（管理员）直接可设任何人
+
+
 def _fail(status_code, code, message):
     return JSONResponse(status_code=status_code,
                         content={"ok": False, "code": code, "error": message})
@@ -186,8 +230,8 @@ def pin_set(member_id: str, request: Request, body: dict = Body(default=None),
             ctx=Depends(deps.current_family)):
     """设置/修改某成员的 PIN。
 
-    授权：owner 可改任何人；其他人改**自己**要带本人有效 pin_token
-    （请求头 `X-Pin-Token` 或 body 里的 `pin_token`）。
+    授权：owner（家庭管理员）可改任何人；**以某成员身份**（持该成员的有效票）
+    只能改自己的 PIN（请求头 `X-Pin-Token` 或 body 里的 `pin_token`）。
     """
     body = body or {}
     new_pin = body.get("new_pin")
@@ -199,12 +243,11 @@ def pin_set(member_id: str, request: Request, body: dict = Body(default=None),
         member = _get_member(conn, ctx["family_id"], member_id)
         if not member:
             return _fail(404, "E_MEMBER_NOT_FOUND", "成员不存在")
-        if not deps.is_family_owner(ctx, member):
-            token = body.get("pin_token")
-            if not token and request is not None:
-                token = request.headers.get("X-Pin-Token")
-            if not verify_pin_token(token, member_id, ctx["family_id"]):
-                return _fail(403, "E_PIN_REQUIRED", "需要该成员本人的 PIN 验证票")
+        token = body.get("pin_token")
+        if not token and request is not None:
+            token = request.headers.get("X-Pin-Token")
+        if not may_set_pin(conn, ctx, member, token):
+            return _fail(403, "E_PIN_REQUIRED", "需要该成员本人的 PIN 验证票")
         conn.execute(
             "INSERT INTO member_pins (member_id, pin_hash, is_default, fail_count, "
             "                          locked_until, updated_at, updated_by) "
