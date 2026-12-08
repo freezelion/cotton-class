@@ -1,0 +1,58 @@
+/**
+ * 后端接口封装：一处一函数，页面不直接拼 URL。
+ *
+ * ⚠️ 后端契约（docs/ARCHITECTURE.md 的端点表）：
+ *   · 通用错误信封 `{ok:false, code, error}` → request.js 统一抛 ApiError。
+ *   · `PUT /api/classes/{id}` 是**哨兵语义**：不传 = 保持，显式 null = 清空。
+ *     本封装里 updateClass 只传要改的键，没传的键后端自动保持原值。
+ */
+
+import { get, post, put, del } from '../utils/request.js'
+
+/* ── 账号 ─────────────────────────────────────────── */
+export const apiRegister = (body) => post('/api/register', body)
+export const apiLogin = (body) => post('/api/login', body)
+export const apiLogout = () => post('/api/logout', {})
+export const apiMe = () => get('/api/me')
+
+/* ── PIN ──────────────────────────────────────────── */
+export const apiVerifyPin = (body) => post('/api/pin/verify', body)
+export const apiSetPin = (memberId, body, pinToken) =>
+  put('/api/pins/' + encodeURIComponent(memberId) + '/set', body, { pinToken: pinToken })
+export const apiPinStatus = (memberId) => get('/api/pins/' + encodeURIComponent(memberId) + '/status')
+
+/* ── 班级 ─────────────────────────────────────────── */
+export const apiListClasses = (query) => get('/api/classes', query)
+export const apiGetClass = (classId) => get('/api/classes/' + classId)
+export const apiCreateClass = (body) => post('/api/classes', body)
+export const apiUpdateClass = (classId, body) => put('/api/classes/' + classId, body)
+export const apiArchiveClass = (classId) => del('/api/classes/' + classId)
+
+/* ── 课次 / 打卡 ──────────────────────────────────── */
+export const apiListSessions = (query) => get('/api/sessions', query)
+export const apiCreateSession = (body) => post('/api/sessions', body)
+export const apiDeleteSession = (sessionId) => del('/api/sessions/' + sessionId)
+export const apiAddAttendee = (sessionId, memberId, body) =>
+  post('/api/sessions/' + sessionId + '/attendees/' + encodeURIComponent(memberId), body || {})
+export const apiRemoveAttendee = (sessionId, memberId) =>
+  del('/api/sessions/' + sessionId + '/attendees/' + encodeURIComponent(memberId))
+export const apiSetAttendees = (sessionId, memberIds) =>
+  put('/api/sessions/' + sessionId + '/attendees', { member_ids: memberIds })
+export const apiDefaultAttendees = (sessionId) => get('/api/sessions/' + sessionId + '/attendees/default')
+
+/* ── 缴费 ─────────────────────────────────────────── */
+export const apiListClassPayments = (classId) => get('/api/classes/' + classId + '/payments')
+export const apiAddClassPayment = (classId, body) => post('/api/classes/' + classId + '/payments', body)
+export const apiListPayments = (query) => get('/api/payments', query)
+
+/* ── 设置 ─────────────────────────────────────────── */
+export const apiGetSettings = () => get('/api/settings')
+export const apiSetSettings = (body) => post('/api/settings', body)
+
+/* ── 订阅日历 ─────────────────────────────────────── */
+export const apiListSubscriptions = () => get('/api/ical/subscriptions')
+export const apiCreateSubscription = (body) => post('/api/ical/subscriptions', body || {})
+export const apiRevokeSubscription = (token) => del('/api/ical/subscriptions/' + encodeURIComponent(token))
+
+/* ── 成员余额 ─────────────────────────────────────── */
+export const apiMemberBalance = (memberId) => get('/api/members/' + encodeURIComponent(memberId) + '/balance')
