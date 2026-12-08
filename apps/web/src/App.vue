@@ -121,6 +121,7 @@ view, text, button, input, textarea, scroll-view {
   align-items: center;
   justify-content: center;
   min-height: 104rpx;          /* 52px 决策按钮 */
+  margin: 0;
   padding: 0 32rpx;
   border-radius: 16rpx;
   font-size: 32rpx;
@@ -129,6 +130,11 @@ view, text, button, input, textarea, scroll-view {
   border: 2rpx solid transparent;
   background-color: #FFFFFF;
   color: #1F2328;
+}
+
+/* uni-app button 的默认伪元素边框要清掉 */
+.u-btn::after {
+  border: none;
 }
 
 .u-btn--primary {
@@ -226,6 +232,9 @@ view, text, button, input, textarea, scroll-view {
 }
 
 /* ── 底部弹层（内容可滚，小屏不截断）───────────── */
+/* ⚠️ 层级：uni-app 的 tabBar / 导航栏是 z-index 998，弹出的 modal / toast 是 999。
+   底部弹层必须**盖住 tabBar**（否则弹层底部的按钮点不到），所以取 999：
+   同层级时后渲染的 DOM 盖在上面 —— 弹层先渲染，modal / toast 后渲染，所以它们仍在最上层。 */
 .u-sheet__mask {
   position: fixed;
   left: 0;
@@ -233,7 +242,7 @@ view, text, button, input, textarea, scroll-view {
   top: 0;
   bottom: 0;
   background-color: rgba(31, 35, 40, 0.45);
-  z-index: 900;
+  z-index: 999;
 }
 
 .u-sheet__panel {
@@ -241,7 +250,7 @@ view, text, button, input, textarea, scroll-view {
   left: 0;
   right: 0;
   bottom: 0;
-  z-index: 901;
+  z-index: 999;
   max-height: 86vh;
   display: flex;
   flex-direction: column;

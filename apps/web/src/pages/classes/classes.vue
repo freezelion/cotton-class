@@ -127,6 +127,63 @@
             @click="savePayment"
           >{{ savingPayment ? '保存中…' : '保存这一笔' }}</button>
         </view>
+
+        <!-- 补录临时课 -->
+        <text class="u-strong page-classes__section">补录临时课</text>
+        <text class="u-note page-classes__section-note">
+          临时补录的一节课也会算课时，日历上显示为虚线 ✎，可以单独删掉。
+        </text>
+        <button
+          class="u-btn u-btn--ghost u-btn--block page-classes__pay-add"
+          @click="manualFormOpen = !manualFormOpen"
+        >{{ manualFormOpen ? '收起' : '＋ 补录一节临时课' }}</button>
+
+        <view v-if="manualFormOpen" class="u-card page-classes__pay-form">
+          <view class="u-field">
+            <text class="u-field__label">上课日期</text>
+            <view class="u-field__control">
+              <picker
+                mode="date"
+                :value="manualForm.planDate"
+                class="page-classes__picker"
+                @change="onManualDateChange"
+              >
+                <view class="u-field__value">{{ manualForm.planDate }}</view>
+              </picker>
+            </view>
+          </view>
+          <view class="u-field">
+            <text class="u-field__label">上课时间</text>
+            <view class="u-field__control">
+              <picker
+                mode="time"
+                :value="manualForm.planTime"
+                class="page-classes__picker"
+                @change="onManualTimeChange"
+              >
+                <view class="u-field__value">{{ manualForm.planTime }}</view>
+              </picker>
+            </view>
+          </view>
+          <view class="u-field">
+            <text class="u-field__label">备注</text>
+            <view class="u-field__control">
+              <input
+                class="u-input"
+                placeholder="选填"
+                placeholder-class="u-field__value--placeholder"
+                :value="manualForm.note"
+                @input="onManualInput('note', $event)"
+              />
+            </view>
+          </view>
+          <button
+            class="u-btn u-btn--primary u-btn--block"
+            :class="{ 'u-btn--disabled': savingManual }"
+            :disabled="savingManual"
+            @click="saveManual"
+          >{{ savingManual ? '保存中…' : '补录这一节' }}</button>
+        </view>
       </view>
       <view class="u-sheet__foot">
         <button
@@ -143,7 +200,8 @@
 
 <script>
 import {
-  apiAddClassPayment, apiArchiveClass, apiListClassPayments, apiListClasses, apiGetSettings,
+  apiAddClassPayment, apiArchiveClass, apiCreateSession, apiListClassPayments,
+  apiListClasses, apiGetSettings,
 } from '../../api/index.js'
 import { auth } from '../../stores/auth.js'
 import { classColor } from '../../utils/palette.js'
@@ -165,6 +223,9 @@ export default {
       savingPayment: false,
       archiving: false,
       payForm: { amount: '', paidAt: todayText(), note: '' },
+      manualFormOpen: false,
+      savingManual: false,
+      manualForm: { planDate: todayText(), planTime: '16:00', note: '' },
     }
   },
   computed: {
@@ -215,6 +276,7 @@ export default {
       this.payments = []
       this.paymentSummary = item.payment_summary || {}
       this.payFormOpen = false
+      this.manualFormOpen = false
       this.payForm = { amount: '', paidAt: todayText(), note: '' }
       try {
         const data = await apiListClassPayments(item.id)
@@ -266,6 +328,35 @@ export default {
         toast(err && err.message ? err.message : '保存失败，请重试')
       } finally {
         this.savingPayment = false
+      }
+    },
+    onManualInput(key, event) {
+      this.manualForm[key] = event.detail.value
+    },
+    onManualDateChange(event) {
+      this.manualForm.planDate = event.detail.value
+    },
+    onManualTimeChange(event) {
+      this.manualForm.planTime = event.detail.value
+    },
+    async saveManual() {
+      if (!this.detail) return
+      this.savingManual = true
+      try {
+        await apiCreateSession({
+          class_id: this.detail.id,
+          plan_date: this.manualForm.planDate,
+          plan_time: this.manualForm.planTime,
+          note: this.manualForm.note,
+        })
+        this.manualFormOpen = false
+        this.manualForm = { planDate: todayText(), planTime: '16:00', note: '' }
+        toast('已补录一节临时课')
+        this.load()
+      } catch (err) {
+        toast(err && err.message ? err.message : '补录失败，请重试')
+      } finally {
+        this.savingManual = false
       }
     },
     async archive() {
@@ -335,6 +426,11 @@ export default {
   display: block;
   margin: 24rpx 0 12rpx;
   font-size: 32rpx;
+}
+
+.page-classes__section-note {
+  display: block;
+  margin-bottom: 12rpx;
 }
 
 .page-classes__schedule {
