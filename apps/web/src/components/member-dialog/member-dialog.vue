@@ -1,0 +1,225 @@
+<template>
+  <view class="u-sheet__mask" @click="close"></view>
+  <view class="u-sheet__panel cc-member">
+    <view class="u-sheet__head">
+      <text class="u-strong">{{ member ? '编辑成员' : '新增成员' }}</text>
+      <text class="u-note">出生日期就是 TA 的登录 PIN（可改）</text>
+    </view>
+
+    <view class="u-sheet__body">
+      <view class="u-field">
+        <text class="u-field__label">姓名</text>
+        <view class="u-field__control">
+          <input
+            class="u-input"
+            placeholder="怎么称呼"
+            placeholder-class="u-field__value--placeholder"
+            :value="form.name"
+            @input="onInput('name', $event)"
+          />
+        </view>
+      </view>
+
+      <view class="u-field cc-member__column">
+        <text class="u-field__label">关系</text>
+        <view class="cc-member__relations">
+          <view
+            v-for="option in RELATION_OPTIONS"
+            :key="option"
+            class="u-chip"
+            :class="{ 'u-chip--on': form.relation === option }"
+            @click="setRelation(option)"
+          >{{ option }}</view>
+        </view>
+        <input
+          v-if="form.relation === '其他'"
+          class="u-input cc-member__custom"
+          placeholder="填个关系，例如「姑姑」"
+          placeholder-class="u-field__value--placeholder"
+          :value="form.relationCustom"
+          @input="onInput('relationCustom', $event)"
+        />
+      </view>
+
+      <view class="u-field">
+        <text class="u-field__label">生日</text>
+        <view class="u-field__control">
+          <picker
+            mode="date"
+            :value="form.birthDate"
+            :end="todayText"
+            class="cc-member__picker"
+            @change="onBirthChange"
+          >
+            <view class="u-field__value" :class="{ 'u-field__value--placeholder': !form.birthDate }">
+              {{ form.birthDate || '选择出生日期' }}
+            </view>
+          </picker>
+        </view>
+      </view>
+
+      <text class="u-note cc-member__hint">🔒 TA 的登录 PIN 就是这个生日，可改</text>
+      <text v-if="errorText" class="cc-member__error">{{ errorText }}</text>
+    </view>
+
+    <view class="u-sheet__foot">
+      <view class="cc-member__actions">
+        <button class="u-btn u-btn--ghost u-col" @click="close">取消</button>
+        <button
+          class="u-btn u-btn--primary u-col cc-member__ok"
+          :class="{ 'u-btn--disabled': submitting }"
+          :disabled="submitting"
+          @click="submit"
+        >{{ submitting ? '保存中…' : '保存' }}</button>
+      </view>
+    </view>
+  </view>
+</template>
+
+<script>
+import { todayText } from '../../utils/date.js'
+
+const RELATION_OPTIONS = [
+  '爸爸', '妈妈', '爷爷', '奶奶', '外公', '外婆',
+  '哥哥', '姐姐', '弟弟', '妹妹', '儿子', '女儿', '其他',
+]
+const PARENT_RELATIONS = ['爸爸', '妈妈', '爷爷', '奶奶', '外公', '外婆']
+
+export default {
+  props: {
+    /** 传 null = 新增；传成员对象 = 编辑（回填）。 */
+    member: { type: Object, default: null },
+  },
+  emits: ['close', 'submit'],
+  data() {
+    return {
+      RELATION_OPTIONS: RELATION_OPTIONS,
+      todayText: todayText(),
+      submitting: false,
+      errorText: '',
+      form: {
+        name: '',
+        relation: '',
+        relationCustom: '',
+        birthDate: '',
+        role: 'student',
+      },
+    }
+  },
+  watch: {
+    member: {
+      immediate: true,
+      handler(value) {
+        this.reset(value)
+      },
+    },
+  },
+  methods: {
+    reset(member) {
+      this.errorText = ''
+      if (!member) {
+        this.form = { name: '', relation: '', relationCustom: '', birthDate: '', role: 'student' }
+        return
+      }
+      const relation = member.relation || ''
+      const isCustom = relation && RELATION_OPTIONS.indexOf(relation) < 0
+      this.form = {
+        name: member.name || '',
+        relation: isCustom ? '其他' : relation,
+        relationCustom: isCustom ? relation : '',
+        birthDate: member.birth_date || '',
+        role: member.role || 'student',
+      }
+    },
+    onInput(key, event) {
+      this.form[key] = event.detail.value
+    },
+    setRelation(relation) {
+      this.form.relation = relation
+      if (relation !== '其他') {
+        this.form.relationCustom = ''
+        this.form.role = PARENT_RELATIONS.indexOf(relation) >= 0 ? 'parent' : 'student'
+      }
+    },
+    onBirthChange(event) {
+      this.form.birthDate = event.detail.value
+    },
+    close() {
+      this.$emit('close')
+    },
+    submit() {
+      this.errorText = ''
+      const name = String(this.form.name || '').trim()
+      if (!name) {
+        this.errorText = '名字不能为空'
+        return
+      }
+      if (!this.form.birthDate) {
+        this.errorText = '生日不能为空（生日就是 TA 的 PIN）'
+        return
+      }
+      this.submitting = true
+      this.$emit('submit', {
+        id: this.member ? this.member.id : '',
+        name: name,
+        relation: this.form.relation === '其他'
+          ? String(this.form.relationCustom || '').trim()
+          : this.form.relation,
+        birth_date: this.form.birthDate,
+        role: this.form.role,
+        is_owner: this.member ? !!this.member.is_owner : false,
+      })
+    },
+  },
+}
+</script>
+
+<style scoped>
+.cc-member__column {
+  display: block;
+  padding: 16rpx 0;
+}
+
+.cc-member__column .u-field__label {
+  display: block;
+  margin-bottom: 12rpx;
+}
+
+.cc-member__relations {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.cc-member__custom {
+  margin-top: 8rpx;
+}
+
+.cc-member__picker {
+  width: 100%;
+}
+
+.cc-member__hint {
+  display: block;
+  margin-top: 12rpx;
+  color: #146054;
+}
+
+.cc-member__error {
+  display: block;
+  margin-top: 16rpx;
+  color: #C92A2A;
+  font-size: 30rpx;
+}
+
+.cc-member__actions {
+  display: flex;
+}
+
+.cc-member__actions .u-btn {
+  margin: 0 8rpx;
+}
+
+.cc-member__ok {
+  margin-left: 16rpx !important;
+}
+</style>
