@@ -1,0 +1,381 @@
+<template>
+  <view class="u-page page-classes">
+    <view class="page-classes__head">
+      <text class="u-title">班级</text>
+      <button class="u-btn u-btn--primary page-classes__add" @click="openWizard">＋ 新增</button>
+    </view>
+
+    <view class="page-classes__filter">
+      <view
+        class="u-chip"
+        :class="{ 'u-chip--on': showArchived }"
+        @click="toggleArchived"
+      >显示已归档</view>
+      <text class="u-note page-classes__count">{{ classes.length }} 个班</text>
+    </view>
+
+    <view v-if="!classes.length && !loading" class="u-empty page-classes__empty">
+      <text class="u-empty__title">还没有班级</text>
+      <text class="u-empty__desc">建一门课，开始记课时。</text>
+      <button class="u-btn u-btn--soft page-classes__quick" @click="openWizard">＋ 新增班级</button>
+    </view>
+
+    <class-card
+      v-for="(item, index) in classes"
+      :key="item.id"
+      :item="item"
+      :color="colorOf(index)"
+      :warn-threshold="warnThreshold"
+      @open="openDetail"
+    />
+
+    <!-- ── 建课向导 ─────────────────────────────── -->
+    <view v-if="wizardVisible" class="u-sheet__mask" @click="closeWizard"></view>
+    <view v-if="wizardVisible" class="u-sheet__panel page-classes__sheet">
+      <view class="u-sheet__head">
+        <text class="u-strong">新增班级</text>
+        <text class="u-note">四步走完：名字 → 排课 → 谁在上 → 确认</text>
+      </view>
+      <view class="u-sheet__body">
+        <class-wizard :members="members" @done="onWizardDone" />
+      </view>
+    </view>
+
+    <!-- ── 班级详情 ─────────────────────────────── -->
+    <view v-if="detail" class="u-sheet__mask" @click="closeDetail"></view>
+    <view v-if="detail" class="u-sheet__panel page-classes__sheet">
+      <view class="u-sheet__head">
+        <text class="u-strong">{{ detail.name }}</text>
+        <text class="u-note">{{ detail.institution || '未填机构' }}</text>
+      </view>
+      <view class="u-sheet__body">
+        <!-- 课表 -->
+        <text class="u-strong page-classes__section">课表</text>
+        <view class="page-classes__schedule">
+          <view v-for="(slot, index) in detail.slots_parsed || []" :key="index" class="page-classes__slot">
+            <text class="u-strong">{{ daysText(slot.days) }}</text>
+            <text class="u-sub">{{ slot.time }} · {{ slot.duration }} 分钟</text>
+            <text class="u-note" v-if="(slot.default_attendee_ids || []).length">
+              默认：{{ namesOf(slot.default_attendee_ids) }}
+            </text>
+            <text class="u-note" v-else>默认：全部上课的人</text>
+          </view>
+          <text v-if="!(detail.slots_parsed || []).length" class="u-note">还没有排课</text>
+        </view>
+
+        <!-- 缴费流水 -->
+        <text class="u-strong page-classes__section">缴费流水</text>
+        <view class="page-classes__pay-summary">
+          <text class="u-sub">共 {{ paymentSummary.payment_count || 0 }} 笔 · 合计 ¥{{ paymentSummary.total_amount || 0 }}</text>
+        </view>
+        <view v-for="payment in payments" :key="payment.id" class="page-classes__pay">
+          <view class="u-col">
+            <text class="u-strong">¥{{ payment.amount_cny }}</text>
+            <text class="u-note">{{ payment.paid_at }}{{ payment.note ? ' · ' + payment.note : '' }}</text>
+          </view>
+        </view>
+        <text v-if="!payments.length" class="u-note">还没有缴费记录。</text>
+
+        <button
+          class="u-btn u-btn--ghost u-btn--block page-classes__pay-add"
+          @click="payFormOpen = !payFormOpen"
+        >{{ payFormOpen ? '收起' : '＋ 记一笔' }}</button>
+
+        <view v-if="payFormOpen" class="u-card page-classes__pay-form">
+          <view class="u-field">
+            <text class="u-field__label">金额（元）</text>
+            <view class="u-field__control">
+              <input
+                class="u-input"
+                type="number"
+                placeholder="整数元"
+                placeholder-class="u-field__value--placeholder"
+                :value="payForm.amount"
+                @input="onPayInput('amount', $event)"
+              />
+            </view>
+          </view>
+          <view class="u-field">
+            <text class="u-field__label">缴费日期</text>
+            <view class="u-field__control">
+              <picker
+                mode="date"
+                :value="payForm.paidAt"
+                class="page-classes__picker"
+                @change="onPayDateChange"
+              >
+                <view class="u-field__value">{{ payForm.paidAt }}</view>
+              </picker>
+            </view>
+          </view>
+          <view class="u-field">
+            <text class="u-field__label">备注</text>
+            <view class="u-field__control">
+              <input
+                class="u-input"
+                placeholder="选填"
+                placeholder-class="u-field__value--placeholder"
+                :value="payForm.note"
+                @input="onPayInput('note', $event)"
+              />
+            </view>
+          </view>
+          <button
+            class="u-btn u-btn--primary u-btn--block"
+            :class="{ 'u-btn--disabled': savingPayment }"
+            :disabled="savingPayment"
+            @click="savePayment"
+          >{{ savingPayment ? '保存中…' : '保存这一笔' }}</button>
+        </view>
+      </view>
+      <view class="u-sheet__foot">
+        <button
+          class="u-btn u-btn--danger u-btn--block"
+          :class="{ 'u-btn--disabled': archiving }"
+          :disabled="archiving"
+          @click="archive"
+        >{{ archiving ? '处理中…' : '归档这个班' }}</button>
+        <text class="u-note page-classes__archive-note">归档是软删除：历史打卡和缴费都留着，随时能查。</text>
+      </view>
+    </view>
+  </view>
+</template>
+
+<script>
+import {
+  apiAddClassPayment, apiArchiveClass, apiListClassPayments, apiListClasses, apiGetSettings,
+} from '../../api/index.js'
+import { auth } from '../../stores/auth.js'
+import { classColor } from '../../utils/palette.js'
+import { todayText, WEEKDAY_NAMES } from '../../utils/date.js'
+import { confirm, toast } from '../../utils/notify.js'
+
+export default {
+  data() {
+    return {
+      classes: [],
+      showArchived: false,
+      loading: false,
+      warnThreshold: 3,
+      wizardVisible: false,
+      detail: null,
+      payments: [],
+      paymentSummary: {},
+      payFormOpen: false,
+      savingPayment: false,
+      archiving: false,
+      payForm: { amount: '', paidAt: todayText(), note: '' },
+    }
+  },
+  computed: {
+    members() {
+      return auth.members || []
+    },
+  },
+  onShow() {
+    this.load()
+  },
+  methods: {
+    async load() {
+      this.loading = true
+      try {
+        const [classRes, settingRes] = await Promise.all([
+          apiListClasses(this.showArchived ? { include_archived: true } : {}),
+          apiGetSettings(),
+        ])
+        this.classes = (classRes && classRes.classes) || []
+        if (settingRes && settingRes.settings) {
+          this.warnThreshold = Number(settingRes.settings.warn_sessions_threshold)
+        }
+      } catch (err) {
+        // 请求层已提示
+      } finally {
+        this.loading = false
+      }
+    },
+    colorOf(index) {
+      return classColor(index)
+    },
+    toggleArchived() {
+      this.showArchived = !this.showArchived
+      this.load()
+    },
+    openWizard() {
+      this.wizardVisible = true
+    },
+    closeWizard() {
+      this.wizardVisible = false
+    },
+    onWizardDone() {
+      this.wizardVisible = false
+      this.load()
+    },
+    async openDetail(item) {
+      this.detail = item
+      this.payments = []
+      this.paymentSummary = item.payment_summary || {}
+      this.payFormOpen = false
+      this.payForm = { amount: '', paidAt: todayText(), note: '' }
+      try {
+        const data = await apiListClassPayments(item.id)
+        this.payments = (data && data.payments) || []
+        this.paymentSummary = (data && data.summary) || this.paymentSummary
+      } catch (err) {
+        // 拉不到流水不挡住其它内容
+      }
+    },
+    closeDetail() {
+      this.detail = null
+      this.payments = []
+    },
+    daysText(days) {
+      return (days || []).map((day) => WEEKDAY_NAMES[day]).join('、') || '未定'
+    },
+    namesOf(ids) {
+      return (ids || []).map((id) => {
+        const member = this.members.find((item) => item.id === id)
+        return member ? member.name : ''
+      }).filter((text) => text).join('、')
+    },
+    onPayInput(key, event) {
+      this.payForm[key] = event.detail.value
+    },
+    onPayDateChange(event) {
+      this.payForm.paidAt = event.detail.value
+    },
+    async savePayment() {
+      const amount = Number(this.payForm.amount)
+      if (!Number.isFinite(amount) || amount < 0) {
+        toast('金额要填一个不小于 0 的整数')
+        return
+      }
+      this.savingPayment = true
+      try {
+        const data = await apiAddClassPayment(this.detail.id, {
+          amount_cny: amount,
+          paid_at: this.payForm.paidAt,
+          note: this.payForm.note,
+        })
+        this.payments = (data && data.payments) || this.payments
+        this.paymentSummary = (data && data.summary) || this.paymentSummary
+        this.payFormOpen = false
+        this.payForm = { amount: '', paidAt: todayText(), note: '' }
+        toast('已记一笔')
+        this.load()
+      } catch (err) {
+        toast(err && err.message ? err.message : '保存失败，请重试')
+      } finally {
+        this.savingPayment = false
+      }
+    },
+    async archive() {
+      if (!this.detail) return
+      const ok = await confirm(
+        '归档「' + this.detail.name + '」？历史打卡和缴费都会保留，只是这个班不再出现在日历和今天。',
+        { title: '归档班级', confirmText: '归档', danger: true }
+      )
+      if (!ok) return
+      this.archiving = true
+      try {
+        await apiArchiveClass(this.detail.id)
+        toast('已归档')
+        this.closeDetail()
+        this.load()
+      } catch (err) {
+        toast(err && err.message ? err.message : '归档失败，请重试')
+      } finally {
+        this.archiving = false
+      }
+    },
+  },
+}
+</script>
+
+<style scoped>
+.page-classes__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 20rpx;
+}
+
+.page-classes__add {
+  min-width: 200rpx;
+  padding: 0 28rpx;
+  font-size: 32rpx;
+}
+
+.page-classes__filter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12rpx;
+}
+
+.page-classes__count {
+  margin-right: 12rpx;
+}
+
+.page-classes__empty {
+  background-color: #FFFFFF;
+  border-radius: 20rpx;
+  padding: 72rpx 24rpx;
+}
+
+.page-classes__quick {
+  margin: 16rpx auto 0;
+  min-width: 300rpx;
+}
+
+.page-classes__sheet {
+  max-height: 88vh;
+}
+
+.page-classes__section {
+  display: block;
+  margin: 24rpx 0 12rpx;
+  font-size: 32rpx;
+}
+
+.page-classes__schedule {
+  background-color: #F7F5F1;
+  border-radius: 16rpx;
+  padding: 20rpx;
+}
+
+.page-classes__slot {
+  display: flex;
+  flex-direction: column;
+  padding: 10rpx 0;
+}
+
+.page-classes__pay-summary {
+  margin-bottom: 12rpx;
+}
+
+.page-classes__pay {
+  display: flex;
+  align-items: center;
+  padding: 16rpx 0;
+  border-bottom: 2rpx solid #F0EDE7;
+}
+
+.page-classes__pay-add {
+  margin-top: 24rpx;
+}
+
+.page-classes__pay-form {
+  background-color: #F7F5F1;
+  margin-top: 16rpx;
+}
+
+.page-classes__picker {
+  width: 100%;
+}
+
+.page-classes__archive-note {
+  display: block;
+  text-align: center;
+  margin-top: 12rpx;
+}
+</style>
