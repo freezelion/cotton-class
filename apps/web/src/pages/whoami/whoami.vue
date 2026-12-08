@@ -172,10 +172,11 @@ export default {
       }
       this.submitting = true
       this.padError = ''
+      const memberName = this.padMember.name
       try {
         await verifyPin(this.padMember.id, this.pin)
         this.closePad()
-        toast('已切换到 ' + this.padMember.name)
+        toast('已切换到 ' + memberName)
         this.goMain()
       } catch (err) {
         // 错误文案原样展示；锁定（423）由请求层提示
