@@ -13,7 +13,7 @@ def _count(dbfile, table):
         conn.close()
 
 
-def test_register_happy_path(client, register, db_env):
+def test_register_happy_path(client, register, login, db_env):
     """注册 happy：响应结构 + 三表行数 + 默认生日 PIN 能用。"""
     payload = register(members=[
         {"name": "小明", "relation": "儿子", "birth_date": "2015-11-02", "role": "student"},
@@ -36,8 +36,11 @@ def test_register_happy_path(client, register, db_env):
     assert _count(db_env, "member_pins") == 1     # 只有有生日的成员有 PIN
 
     # 默认 PIN = 生日 MMDD（2015-11-02 → 1102）能用
+    # 注：/api/pin/verify 需已登录（任务书 §3.4），先登录再验证
+    token = login()
     resp = client.post("/api/pin/verify",
-                        json={"member_id": kid["id"], "pin": "1102"})
+                        json={"member_id": kid["id"], "pin": "1102"},
+                        headers={"Authorization": "Bearer %s" % token})
     assert resp.status_code == 200, resp.text
     assert resp.json()["pin_token"]
 
