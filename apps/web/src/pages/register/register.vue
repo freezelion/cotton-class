@@ -1,0 +1,424 @@
+<template>
+  <view class="u-page page-register">
+    <!-- 步骤指示 -->
+    <view class="page-register__steps">
+      <view class="page-register__step" :class="{ 'page-register__step--on': step === 1 }">
+        <text class="page-register__step-index">1</text>
+        <text class="page-register__step-text">账号</text>
+      </view>
+      <view class="page-register__step-line" :class="{ 'page-register__step-line--on': step === 2 }"></view>
+      <view class="page-register__step" :class="{ 'page-register__step--on': step === 2 }">
+        <text class="page-register__step-index">2</text>
+        <text class="page-register__step-text">家人</text>
+      </view>
+    </view>
+
+    <!-- ── 步骤 1：账号 ─────────────────────────── -->
+    <view v-if="step === 1" class="u-card">
+      <view class="u-field">
+        <text class="u-field__label">手机号</text>
+        <view class="u-field__control">
+          <input
+            class="u-input"
+            type="number"
+            maxlength="11"
+            placeholder="11 位手机号（登录用）"
+            placeholder-class="u-field__value--placeholder"
+            :value="form.phone"
+            @input="onInput('phone', $event)"
+          />
+        </view>
+      </view>
+      <view class="u-field">
+        <text class="u-field__label">密码</text>
+        <view class="u-field__control">
+          <input
+            class="u-input"
+            password
+            placeholder="至少 6 位"
+            placeholder-class="u-field__value--placeholder"
+            :value="form.password"
+            @input="onInput('password', $event)"
+          />
+        </view>
+      </view>
+      <view class="u-field">
+        <text class="u-field__label">确认密码</text>
+        <view class="u-field__control">
+          <input
+            class="u-input"
+            password
+            placeholder="再输一次"
+            placeholder-class="u-field__value--placeholder"
+            :value="form.confirm"
+            @input="onInput('confirm', $event)"
+          />
+        </view>
+      </view>
+      <view class="u-field">
+        <text class="u-field__label">家庭名称</text>
+        <view class="u-field__control">
+          <input
+            class="u-input"
+            placeholder="选填，例如「我们家」"
+            placeholder-class="u-field__value--placeholder"
+            :value="form.familyName"
+            @input="onInput('familyName', $event)"
+          />
+        </view>
+      </view>
+      <text class="u-note page-register__hint">一家人一个账号：这个手机号登录后能看到全家的课。</text>
+    </view>
+
+    <!-- ── 步骤 2：全家成员（一屏卡片）───────────── -->
+    <view v-else class="page-register__members">
+      <view class="page-register__members-head">
+        <text class="u-sub">把家里上课的人都填上，出生日期就是 TA 的登录 PIN。</text>
+      </view>
+
+      <view v-for="(member, index) in members" :key="index" class="u-card page-register__member">
+        <view class="page-register__member-head">
+          <text class="u-strong">{{ index === 0 ? '我（账号本人）' : '家人 ' + (index + 1) }}</text>
+          <text
+            v-if="members.length > 1"
+            class="page-register__remove"
+            @click="removeMember(index)"
+          >删除</text>
+        </view>
+
+        <view class="u-field">
+          <text class="u-field__label">姓名</text>
+          <view class="u-field__control">
+            <input
+              class="u-input"
+              placeholder="怎么称呼"
+              placeholder-class="u-field__value--placeholder"
+              :value="member.name"
+              @input="onMemberInput(index, 'name', $event)"
+            />
+          </view>
+        </view>
+
+        <view class="u-field page-register__field--column">
+          <text class="u-field__label">关系</text>
+          <view class="page-register__relations">
+            <view
+              v-for="option in RELATION_OPTIONS"
+              :key="option"
+              class="u-chip"
+              :class="{ 'u-chip--on': member.relation === option }"
+              @click="setRelation(index, option)"
+            >{{ option }}</view>
+          </view>
+          <input
+            v-if="member.relation === '其他'"
+            class="u-input page-register__relation-custom"
+            placeholder="填个关系，例如「姑姑」"
+            placeholder-class="u-field__value--placeholder"
+            :value="member.relationCustom"
+            @input="onMemberInput(index, 'relationCustom', $event)"
+          />
+        </view>
+
+        <view class="u-field">
+          <text class="u-field__label">生日</text>
+          <view class="u-field__control">
+            <picker
+              mode="date"
+              :value="member.birthDate"
+              :end="todayText"
+              class="page-register__picker"
+              @change="onBirthChange(index, $event)"
+            >
+              <view class="u-field__value" :class="{ 'u-field__value--placeholder': !member.birthDate }">
+                {{ member.birthDate || '选择出生日期' }}
+              </view>
+            </picker>
+          </view>
+        </view>
+
+        <text class="u-note page-register__pin-hint">🔒 TA 的登录 PIN 就是这个生日，可改</text>
+      </view>
+
+      <button class="u-btn u-btn--ghost u-btn--block" @click="addMember">＋ 再加一个家人</button>
+      <text class="u-note page-register__hint">至少 1 位；第 1 位是账号本人（家长）。</text>
+    </view>
+
+    <view v-if="errorText" class="page-register__error">
+      <text>{{ errorText }}</text>
+    </view>
+
+    <view class="page-register__actions">
+      <button
+        v-if="step === 2"
+        class="u-btn u-btn--ghost u-btn--block page-register__back"
+        @click="step = 1"
+      >上一步</button>
+      <button
+        class="u-btn u-btn--primary u-btn--block"
+        :class="{ 'u-btn--disabled': loading }"
+        :disabled="loading"
+        @click="step === 1 ? nextStep() : submit()"
+      >
+        {{ loading ? '提交中…' : (step === 1 ? '下一步' : '注册并进入') }}
+      </button>
+    </view>
+  </view>
+</template>
+
+<script>
+import { register } from '../../stores/auth.js'
+import { isPassword, isPhone } from '../../utils/validate.js'
+import { toast } from '../../utils/notify.js'
+import { todayText } from '../../utils/date.js'
+
+/** 关系候选（第一个是家长类，其余是同辈 / 晚辈）。 */
+const RELATION_OPTIONS = [
+  '爸爸', '妈妈', '爷爷', '奶奶', '外公', '外婆',
+  '哥哥', '姐姐', '弟弟', '妹妹', '儿子', '女儿', '其他',
+]
+/** 家长类关系 → role=parent，其余 → student（后端只认这两个值）。 */
+const PARENT_RELATIONS = ['爸爸', '妈妈', '爷爷', '奶奶', '外公', '外婆']
+
+function emptyMember(isOwner) {
+  return {
+    name: '',
+    relation: '',
+    relationCustom: '',
+    birthDate: '',
+    role: isOwner ? 'parent' : 'student',
+    isOwner: !!isOwner,
+  }
+}
+
+export default {
+  data() {
+    return {
+      RELATION_OPTIONS: RELATION_OPTIONS,
+      todayText: todayText(),
+      step: 1,
+      form: { phone: '', password: '', confirm: '', familyName: '' },
+      members: [emptyMember(true)],
+      errorText: '',
+      loading: false,
+    }
+  },
+  methods: {
+    onInput(key, event) {
+      this.form[key] = event.detail.value
+    },
+    onMemberInput(index, key, event) {
+      this.members[index][key] = event.detail.value
+    },
+    setRelation(index, relation) {
+      this.members[index].relation = relation
+      if (relation !== '其他') {
+        this.members[index].relationCustom = ''
+        this.members[index].role = PARENT_RELATIONS.indexOf(relation) >= 0 ? 'parent' : 'student'
+      }
+    },
+    onBirthChange(index, event) {
+      this.members[index].birthDate = event.detail.value
+    },
+    addMember() {
+      this.members.push(emptyMember(false))
+    },
+    removeMember(index) {
+      this.members.splice(index, 1)
+    },
+    nextStep() {
+      this.errorText = ''
+      const phone = String(this.form.phone || '').trim()
+      const password = String(this.form.password || '')
+      if (!isPhone(phone)) {
+        this.errorText = '手机号格式不对'
+        return
+      }
+      if (!isPassword(password)) {
+        this.errorText = '密码至少 6 位'
+        return
+      }
+      if (password !== String(this.form.confirm || '')) {
+        this.errorText = '两次输入的密码不一样'
+        return
+      }
+      this.step = 2
+    },
+    async submit() {
+      if (this.loading) return
+      this.errorText = ''
+      const members = this.members.map((member, index) => {
+        const relation = member.relation === '其他'
+          ? String(member.relationCustom || '').trim()
+          : member.relation
+        return {
+          name: String(member.name || '').trim(),
+          relation: relation,
+          birth_date: member.birthDate,
+          role: member.role,
+          is_owner: index === 0,
+        }
+      })
+      for (let index = 0; index < members.length; index++) {
+        if (!members[index].name) {
+          this.errorText = '第 ' + (index + 1) + ' 位成员的名字不能为空'
+          return
+        }
+        if (!members[index].birth_date) {
+          this.errorText = '第 ' + (index + 1) + ' 位成员还没选生日（生日就是 TA 的 PIN）'
+          return
+        }
+      }
+      const payload = {
+        phone: String(this.form.phone || '').trim(),
+        password: String(this.form.password || ''),
+        family_name: String(this.form.familyName || '').trim(),
+        nickname: members[0].name,
+        members: members,
+      }
+      this.loading = true
+      try {
+        await register(payload)
+        toast('注册成功，欢迎加入')
+        uni.redirectTo({ url: '/pages/whoami/whoami' })
+      } catch (err) {
+        // 错误文案原样展示
+        this.errorText = err && err.message ? err.message : '注册失败，请重试'
+        if (!err || !err.handled) {
+          toast(this.errorText)
+        }
+      } finally {
+        this.loading = false
+      }
+    },
+  },
+}
+</script>
+
+<style scoped>
+.page-register {
+  padding-top: 32rpx;
+}
+
+.page-register__steps {
+  display: flex;
+  align-items: center;
+  margin-bottom: 32rpx;
+}
+
+.page-register__step {
+  display: flex;
+  align-items: center;
+  color: #8B929C;
+  font-size: 30rpx;
+}
+
+.page-register__step--on {
+  color: #146054;
+  font-weight: 700;
+}
+
+.page-register__step-index {
+  width: 48rpx;
+  height: 48rpx;
+  line-height: 48rpx;
+  text-align: center;
+  border-radius: 50%;
+  background-color: #E5E1DA;
+  color: #5A6069;
+  font-size: 28rpx;
+  margin-right: 12rpx;
+}
+
+.page-register__step--on .page-register__step-index {
+  background-color: #1F7A6B;
+  color: #FFFFFF;
+}
+
+.page-register__step-text {
+  font-size: 30rpx;
+}
+
+.page-register__step-line {
+  flex: 1;
+  height: 2rpx;
+  background-color: #E5E1DA;
+  margin: 0 16rpx;
+}
+
+.page-register__step-line--on {
+  background-color: #1F7A6B;
+}
+
+.page-register__hint {
+  display: block;
+  margin-top: 16rpx;
+}
+
+.page-register__members-head {
+  margin-bottom: 20rpx;
+}
+
+.page-register__member {
+  padding-top: 20rpx;
+}
+
+.page-register__member-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12rpx;
+}
+
+.page-register__remove {
+  font-size: 30rpx;
+  color: #C92A2A;
+  padding: 8rpx 12rpx;
+}
+
+.page-register__field--column {
+  display: block;
+  padding: 16rpx 0;
+}
+
+.page-register__field--column .u-field__label {
+  display: block;
+  margin-bottom: 12rpx;
+}
+
+.page-register__relations {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.page-register__relation-custom {
+  margin-top: 8rpx;
+}
+
+.page-register__picker {
+  width: 100%;
+}
+
+.page-register__pin-hint {
+  display: block;
+  margin-top: 12rpx;
+  color: #146054;
+}
+
+.page-register__error {
+  margin-top: 8rpx;
+  padding: 16rpx 20rpx;
+  border-radius: 12rpx;
+  background-color: #FDECEC;
+  color: #A32020;
+  font-size: 30rpx;
+}
+
+.page-register__actions {
+  margin-top: 24rpx;
+}
+
+.page-register__back {
+  margin-bottom: 20rpx;
+}
+</style>
