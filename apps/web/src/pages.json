@@ -1,0 +1,79 @@
+{
+	"pages": [
+		{
+			"path": "pages/login/login",
+			"style": {
+				"navigationBarTitleText": "棉花-辅导班管理"
+			}
+		},
+		{
+			"path": "pages/register/register",
+			"style": {
+				"navigationBarTitleText": "注册"
+			}
+		},
+		{
+			"path": "pages/whoami/whoami",
+			"style": {
+				"navigationBarTitleText": "我是谁"
+			}
+		},
+		{
+			"path": "pages/today/today",
+			"style": {
+				"navigationBarTitleText": "今天"
+			}
+		},
+		{
+			"path": "pages/calendar/calendar",
+			"style": {
+				"navigationBarTitleText": "日历"
+			}
+		},
+		{
+			"path": "pages/classes/classes",
+			"style": {
+				"navigationBarTitleText": "班级"
+			}
+		},
+		{
+			"path": "pages/me/me",
+			"style": {
+				"navigationBarTitleText": "我的"
+			}
+		}
+	],
+	"tabBar": {
+		"color": "#8B929C",
+		"selectedColor": "#1F7A6B",
+		"backgroundColor": "#FFFFFF",
+		"borderStyle": "white",
+		"fontSize": "16px",
+		"list": [
+			{
+				"pagePath": "pages/today/today",
+				"text": "今天"
+			},
+			{
+				"pagePath": "pages/calendar/calendar",
+				"text": "日历"
+			},
+			{
+				"pagePath": "pages/classes/classes",
+				"text": "班级"
+			},
+			{
+				"pagePath": "pages/me/me",
+				"text": "我的"
+			}
+		]
+	},
+	"globalStyle": {
+		"navigationBarTextStyle": "white",
+		"navigationBarTitleText": "棉花-辅导班管理",
+		"navigationBarBackgroundColor": "#1F7A6B",
+		"backgroundColor": "#F7F5F1",
+		"backgroundColorTop": "#1F7A6B",
+		"backgroundColorBottom": "#F7F5F1"
+	}
+}
