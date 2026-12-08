@@ -1,0 +1,560 @@
+<template>
+  <view class="cc-wizard">
+    <!-- 步骤指示 -->
+    <view class="cc-wizard__steps">
+      <view
+        v-for="(label, index) in STEP_LABELS"
+        :key="label"
+        class="cc-wizard__step"
+        :class="{ 'cc-wizard__step--on': step === index + 1 }"
+      >
+        <text class="cc-wizard__step-index">{{ index + 1 }}</text>
+        <text class="cc-wizard__step-text">{{ label }}</text>
+      </view>
+    </view>
+
+    <!-- ── 步骤 1：名字 + 机构 ──────────────────── -->
+    <view v-if="step === 1" class="cc-wizard__panel">
+      <view class="u-field">
+        <text class="u-field__label">班级名称</text>
+        <view class="u-field__control">
+          <input
+            class="u-input"
+            placeholder="例如「篮球」"
+            placeholder-class="u-field__value--placeholder"
+            :value="form.name"
+            @input="onInput('name', $event)"
+          />
+        </view>
+      </view>
+      <view class="u-field">
+        <text class="u-field__label">机构</text>
+        <view class="u-field__control">
+          <input
+            class="u-input"
+            placeholder="选填，例如「星火篮球」"
+            placeholder-class="u-field__value--placeholder"
+            :value="form.institution"
+            @input="onInput('institution', $event)"
+          />
+        </view>
+      </view>
+      <text class="u-note cc-wizard__tip">下一步再排课：每周哪几天、几点、谁在上。</text>
+    </view>
+
+    <!-- ── 步骤 2：每周几 + 时间 ────────────────── -->
+    <view v-else-if="step === 2" class="cc-wizard__panel">
+      <view
+        v-for="(slot, slotIndex) in form.slots"
+        :key="slotIndex"
+        class="cc-wizard__slot"
+      >
+        <view class="cc-wizard__slot-head">
+          <text class="u-strong">时段 {{ slotIndex + 1 }}</text>
+          <text
+            v-if="form.slots.length > 1"
+            class="cc-wizard__slot-remove"
+            @click="removeSlot(slotIndex)"
+          >删除</text>
+        </view>
+
+        <text class="cc-wizard__label">每周几</text>
+        <view class="cc-wizard__days">
+          <view
+            v-for="(name, dayIndex) in WEEKDAY_NAMES"
+            :key="dayIndex"
+            class="u-chip"
+            :class="{ 'u-chip--on': slot.days.indexOf(dayIndex) >= 0 }"
+            @click="toggleDay(slotIndex, dayIndex)"
+          >{{ name }}</view>
+        </view>
+
+        <view class="u-field">
+          <text class="u-field__label">上课时间</text>
+          <view class="u-field__control">
+            <picker
+              mode="time"
+              :value="slot.time"
+              class="cc-wizard__picker"
+              @change="onTimeChange(slotIndex, $event)"
+            >
+              <view class="u-field__value">{{ slot.time }}</view>
+            </picker>
+          </view>
+        </view>
+
+        <view class="u-field">
+          <text class="u-field__label">时长（分钟）</text>
+          <view class="u-field__control">
+            <input
+              class="u-input"
+              type="number"
+              maxlength="3"
+              :value="String(slot.duration)"
+              @input="onDurationInput(slotIndex, $event)"
+            />
+          </view>
+        </view>
+
+        <text class="cc-wizard__label">这个时段默认谁来</text>
+        <view class="cc-wizard__defaults">
+          <view
+            v-for="member in members"
+            :key="member.id"
+            class="u-chip"
+            :class="{ 'u-chip--on': slot.defaultAttendeeIds.indexOf(member.id) >= 0 }"
+            @click="toggleSlotDefault(slotIndex, member.id)"
+          >{{ member.name }}</view>
+          <text v-if="!members.length" class="u-note">还没有成员</text>
+        </view>
+      </view>
+
+      <button class="u-btn u-btn--ghost u-btn--block" @click="addSlot">＋ 加一个时段</button>
+      <text class="u-note cc-wizard__tip">不勾就等于「这个时段谁来都行」，打卡时再选。</text>
+    </view>
+
+    <!-- ── 步骤 3：谁在上 + 课时 ────────────────── -->
+    <view v-else-if="step === 3" class="cc-wizard__panel">
+      <text class="cc-wizard__label">谁在上（可以多选）</text>
+      <view class="cc-wizard__enrolled">
+        <view
+          v-for="member in members"
+          :key="member.id"
+          class="u-chip"
+          :class="{ 'u-chip--on': form.enrolledIds.indexOf(member.id) >= 0 }"
+          @click="toggleEnrolled(member.id)"
+        >{{ member.name }}</view>
+        <text v-if="!members.length" class="u-note">还没有成员，先去「我的」添加。</text>
+      </view>
+
+      <view class="u-field">
+        <text class="u-field__label">计课方式</text>
+        <view class="u-field__control">
+          <view class="cc-wizard__modes">
+            <view
+              class="u-chip"
+              :class="{ 'u-chip--on': form.mode === 'sessions' }"
+              @click="setMode('sessions')"
+            >按课时</view>
+            <view
+              class="u-chip"
+              :class="{ 'u-chip--on': form.mode === 'unlimited' }"
+              @click="setMode('unlimited')"
+            >不限次</view>
+          </view>
+        </view>
+      </view>
+
+      <view v-if="form.mode === 'sessions'" class="u-field">
+        <text class="u-field__label">共几节</text>
+        <view class="u-field__control">
+          <input
+            class="u-input"
+            type="number"
+            placeholder="例如 41"
+            placeholder-class="u-field__value--placeholder"
+            :value="form.totalSessions"
+            @input="onInput('totalSessions', $event)"
+          />
+        </view>
+      </view>
+
+      <view class="u-field">
+        <text class="u-field__label">金额（元）</text>
+        <view class="u-field__control">
+          <input
+            class="u-input"
+            type="number"
+            placeholder="选填，整数元"
+            placeholder-class="u-field__value--placeholder"
+            :value="form.priceCny"
+            @input="onInput('priceCny', $event)"
+          />
+        </view>
+      </view>
+      <text class="u-note cc-wizard__tip">金额填了就能算出单价；不填就不显示单价。</text>
+    </view>
+
+    <!-- ── 步骤 4：确认 ────────────────────────── -->
+    <view v-else class="cc-wizard__panel">
+      <view class="u-card cc-wizard__confirm">
+        <text class="u-strong cc-wizard__confirm-name">{{ form.name || '（未命名）' }}</text>
+        <text v-if="form.institution" class="u-note">{{ form.institution }}</text>
+
+        <view class="cc-wizard__confirm-line">
+          <text class="u-sub">未来4周共</text>
+          <text class="u-key">{{ futureCount }}</text>
+          <text class="u-sub">节</text>
+        </view>
+
+        <view v-if="unitPriceText" class="cc-wizard__confirm-line">
+          <text class="u-sub">单价</text>
+          <text class="u-key">¥{{ unitPriceText }}</text>
+          <text class="u-sub">/节</text>
+        </view>
+
+        <view class="cc-wizard__confirm-line">
+          <text class="u-sub">上课时间</text>
+          <text class="u-strong">{{ scheduleText }}</text>
+        </view>
+
+        <view class="cc-wizard__confirm-line">
+          <text class="u-sub">上课的人</text>
+          <text class="u-strong">{{ enrolledText }}</text>
+        </view>
+
+        <view class="cc-wizard__confirm-line">
+          <text class="u-sub">课时</text>
+          <text class="u-strong">{{ quotaText }}</text>
+        </view>
+      </view>
+
+      <text class="u-note cc-wizard__footnote">
+        两个孩子上同一班课请勾两个人（共用课时池），不用建两门课
+      </text>
+    </view>
+
+    <!-- 操作条 -->
+    <view class="cc-wizard__actions">
+      <button
+        v-if="step > 1"
+        class="u-btn u-btn--ghost u-btn--block cc-wizard__back"
+        @click="step = step - 1"
+      >上一步</button>
+      <button
+        class="u-btn u-btn--primary u-btn--block"
+        :class="{ 'u-btn--disabled': submitting }"
+        :disabled="submitting"
+        @click="next"
+      >{{ submitting ? '保存中…' : (step === 4 ? '完成，建课' : '下一步') }}</button>
+    </view>
+  </view>
+</template>
+
+<script>
+import { apiCreateClass } from '../../api/index.js'
+import { countSessionsInWeeks, WEEKDAY_NAMES } from '../../utils/date.js'
+import { toast } from '../../utils/notify.js'
+
+const STEP_LABELS = ['名字', '排课', '谁在上', '确认']
+
+export default {
+  props: {
+    /** 家庭成员（供选择默认参加人 / 上课人）。 */
+    members: { type: Array, default: () => [] },
+  },
+  emits: ['done', 'cancel'],
+  data() {
+    return {
+      STEP_LABELS: STEP_LABELS,
+      WEEKDAY_NAMES: WEEKDAY_NAMES,
+      step: 1,
+      submitting: false,
+      form: {
+        name: '',
+        institution: '',
+        slots: [this.newSlot()],
+        enrolledIds: [],
+        mode: 'sessions',
+        totalSessions: '',
+        priceCny: '',
+      },
+    }
+  },
+  computed: {
+    /** 未来 4 周按排课规则能排出的节数（口径与后端 (date,time) 去重一致）。 */
+    futureCount() {
+      return countSessionsInWeeks(this.form.slots, 4)
+    },
+    /** 单价文本；没有单价就返回空串（整行不渲染，**不显示 ¥0**）。 */
+    unitPriceText() {
+      const price = Number(this.form.priceCny)
+      const total = Number(this.form.totalSessions)
+      if (!Number.isFinite(price) || price <= 0) return ''
+      if (!Number.isFinite(total) || total <= 0) return ''
+      const unit = price / total
+      if (!(unit > 0)) return ''
+      return Number.isInteger(unit) ? String(unit) : unit.toFixed(2)
+    },
+    scheduleText() {
+      const parts = this.form.slots.map((slot) => {
+        const days = (slot.days || []).map((day) => WEEKDAY_NAMES[day]).join('、') || '未定'
+        return days + ' ' + slot.time
+      })
+      return parts.join('；')
+    },
+    enrolledText() {
+      const names = this.form.enrolledIds
+        .map((id) => {
+          const member = this.members.find((item) => item.id === id)
+          return member ? member.name : ''
+        })
+        .filter((text) => text)
+      return names.length ? names.join('、') : '（未选择）'
+    },
+    quotaText() {
+      if (this.form.mode === 'unlimited') return '不限次'
+      const total = Number(this.form.totalSessions)
+      return Number.isFinite(total) && total > 0 ? total + ' 节' : '（未填）'
+    },
+  },
+  methods: {
+    newSlot() {
+      return { days: [], time: '16:00', duration: 90, defaultAttendeeIds: [] }
+    },
+    onInput(key, event) {
+      this.form[key] = event.detail.value
+    },
+    onTimeChange(slotIndex, event) {
+      this.form.slots[slotIndex].time = event.detail.value
+    },
+    onDurationInput(slotIndex, event) {
+      const value = Number(event.detail.value)
+      this.form.slots[slotIndex].duration = Number.isFinite(value) && value > 0 ? value : 90
+    },
+    toggleDay(slotIndex, dayIndex) {
+      const slot = this.form.slots[slotIndex]
+      const index = slot.days.indexOf(dayIndex)
+      if (index >= 0) {
+        slot.days.splice(index, 1)
+      } else {
+        slot.days.push(dayIndex)
+        slot.days.sort((a, b) => a - b)
+      }
+    },
+    toggleSlotDefault(slotIndex, memberId) {
+      const slot = this.form.slots[slotIndex]
+      const index = slot.defaultAttendeeIds.indexOf(memberId)
+      if (index >= 0) {
+        slot.defaultAttendeeIds.splice(index, 1)
+      } else {
+        slot.defaultAttendeeIds.push(memberId)
+      }
+    },
+    toggleEnrolled(memberId) {
+      const index = this.form.enrolledIds.indexOf(memberId)
+      if (index >= 0) {
+        this.form.enrolledIds.splice(index, 1)
+      } else {
+        this.form.enrolledIds.push(memberId)
+      }
+    },
+    setMode(mode) {
+      this.form.mode = mode
+    },
+    addSlot() {
+      this.form.slots.push(this.newSlot())
+    },
+    removeSlot(slotIndex) {
+      this.form.slots.splice(slotIndex, 1)
+    },
+    validateStep() {
+      if (this.step === 1) {
+        if (!String(this.form.name || '').trim()) {
+          toast('班级名称不能为空')
+          return false
+        }
+        return true
+      }
+      if (this.step === 2) {
+        for (let index = 0; index < this.form.slots.length; index++) {
+          if (!this.form.slots[index].days.length) {
+            toast('时段 ' + (index + 1) + ' 还没选「每周几」')
+            return false
+          }
+        }
+        return true
+      }
+      if (this.step === 3) {
+        if (!this.form.enrolledIds.length) {
+          toast('至少选择一名上课的成员')
+          return false
+        }
+        if (this.form.mode === 'sessions') {
+          const total = Number(this.form.totalSessions)
+          if (!Number.isFinite(total) || total <= 0) {
+            toast('共几节要填一个大于 0 的整数')
+            return false
+          }
+        }
+        return true
+      }
+      return true
+    },
+    next() {
+      if (this.submitting) return
+      if (this.step === 4) {
+        this.submit()
+        return
+      }
+      if (!this.validateStep()) return
+      this.step = this.step + 1
+    },
+    async submit() {
+      this.submitting = true
+      try {
+        const enrolled = this.form.enrolledIds.slice()
+        const payload = {
+          name: String(this.form.name || '').trim(),
+          institution: String(this.form.institution || '').trim(),
+          mode: this.form.mode,
+          total_sessions: this.form.mode === 'unlimited'
+            ? null
+            : Number(this.form.totalSessions),
+          price_cny: this.form.priceCny === '' || this.form.priceCny === null
+            ? null
+            : Number(this.form.priceCny),
+          slots: this.form.slots.map((slot) => ({
+            days: slot.days.slice(),
+            time: slot.time,
+            duration: slot.duration,
+            // 默认参加人必须是上课人，否则打卡会被后端拒（E_NOT_ENROLLED）
+            default_attendee_ids: slot.defaultAttendeeIds.filter((id) => enrolled.indexOf(id) >= 0),
+          })),
+          enrolled_student_ids: enrolled,
+        }
+        const data = await apiCreateClass(payload)
+        toast('班级已建好')
+        this.$emit('done', data && data.class ? data.class : null)
+      } catch (err) {
+        toast(err && err.message ? err.message : '建课失败，请重试')
+      } finally {
+        this.submitting = false
+      }
+    },
+  },
+}
+</script>
+
+<style scoped>
+.cc-wizard {
+  display: flex;
+  flex-direction: column;
+}
+
+.cc-wizard__steps {
+  display: flex;
+  align-items: center;
+  margin-bottom: 28rpx;
+}
+
+.cc-wizard__step {
+  display: flex;
+  align-items: center;
+  color: #8B929C;
+  font-size: 26rpx;
+  margin-right: 8rpx;
+}
+
+.cc-wizard__step--on {
+  color: #146054;
+  font-weight: 700;
+}
+
+.cc-wizard__step-index {
+  width: 40rpx;
+  height: 40rpx;
+  line-height: 40rpx;
+  text-align: center;
+  border-radius: 50%;
+  background-color: #E5E1DA;
+  color: #5A6069;
+  font-size: 24rpx;
+  margin-right: 8rpx;
+}
+
+.cc-wizard__step--on .cc-wizard__step-index {
+  background-color: #1F7A6B;
+  color: #FFFFFF;
+}
+
+.cc-wizard__panel {
+  padding-bottom: 8rpx;
+}
+
+.cc-wizard__label {
+  display: block;
+  font-size: 30rpx;
+  color: #5A6069;
+  margin: 20rpx 0 12rpx;
+}
+
+.cc-wizard__days,
+.cc-wizard__defaults,
+.cc-wizard__enrolled,
+.cc-wizard__modes {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.cc-wizard__slot {
+  background-color: #F7F5F1;
+  border-radius: 16rpx;
+  padding: 20rpx;
+  margin-bottom: 20rpx;
+}
+
+.cc-wizard__slot-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.cc-wizard__slot-remove {
+  font-size: 28rpx;
+  color: #C92A2A;
+  padding: 8rpx 12rpx;
+}
+
+.cc-wizard__picker {
+  width: 100%;
+}
+
+.cc-wizard__tip {
+  display: block;
+  margin-top: 16rpx;
+}
+
+.cc-wizard__confirm {
+  background-color: #F7F5F1;
+}
+
+.cc-wizard__confirm-name {
+  display: block;
+  font-size: 38rpx;
+  margin-bottom: 4rpx;
+}
+
+.cc-wizard__confirm-line {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  margin-top: 16rpx;
+}
+
+.cc-wizard__confirm-line .u-key {
+  margin: 0 10rpx;
+}
+
+.cc-wizard__footnote {
+  display: block;
+  margin-top: 20rpx;
+  padding: 16rpx 20rpx;
+  border-radius: 12rpx;
+  background-color: #E6F2EF;
+  color: #146054;
+}
+
+.cc-wizard__actions {
+  position: sticky;
+  bottom: 0;
+  background-color: #FFFFFF;
+  padding-top: 20rpx;
+  margin-top: 20rpx;
+  border-top: 2rpx solid #F0EDE7;
+}
+
+.cc-wizard__back {
+  margin-bottom: 16rpx;
+}
+</style>
