@@ -118,3 +118,42 @@ def counts():
 def auth_headers(token):
     """Bearer 头（小程序侧用法；Cookie 罐在隔离测试里会串味）。"""
     return {"Authorization": "Bearer %s" % token}
+
+
+@pytest.fixture()
+def make_family(client_factory):
+    """造家庭（**独立 Cookie 罐 + 独立账号**），供业务隔离测试用。
+
+    返回 dict：{client, token, headers, family_id, members{name: id}, member_ids}
+    """
+    counter = {"n": 0}
+
+    def _make(names=("甲", "乙"), phone=None):
+        counter["n"] += 1
+        phone = phone or "1390000%04d" % counter["n"]
+        client = client_factory()
+        payload = {
+            "phone": phone, "password": DEFAULT_PASSWORD, "nickname": "测试家",
+            "members": [{"name": name, "birth_date": "2015-11-02", "role": "student"}
+                        for name in names],
+        }
+        resp = client.post("/api/register", json=payload)
+        assert resp.status_code == 200, resp.text
+        registered = resp.json()
+        resp = client.post("/api/login", json={"phone": phone,
+                                               "password": DEFAULT_PASSWORD})
+        assert resp.status_code == 200, resp.text
+        token = resp.json()["token"]
+        named = [m["id"] for m in registered["members"] if m["name"] in names]
+        return {
+            "client": client,
+            "token": token,
+            "headers": {"Authorization": "Bearer %s" % token},
+            "family_id": registered["family_id"],
+            "members": {m["name"]: m["id"] for m in registered["members"]},
+            # 只含**点名的**成员（注册时没指定 owner 的话，服务端会补一个「家长」）
+            "member_ids": named,
+            "all_member_ids": [m["id"] for m in registered["members"]],
+        }
+
+    return _make

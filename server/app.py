@@ -12,9 +12,15 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 
-from . import __version__, config, db, deps
+from . import __version__, config, db, deps, helpers
+from .attendance import router as attendance_router
 from .auth import router as auth_router
+from .classes import router as classes_router
+from .ical import router as ical_router
+from .payments import router as payments_router
 from .pins import router as pins_router
+from .sessions_gen import router as sessions_router
+from .settings import router as settings_router
 
 
 @asynccontextmanager
@@ -60,8 +66,21 @@ async def http_exception_handler(request: Request, exc: HTTPException):
                         content={"ok": False, "code": code, "error": message})
 
 
+@app.exception_handler(helpers.ApiError)
+async def api_error_handler(request: Request, exc: helpers.ApiError):
+    """业务错误（ApiError）→ 同一套错误信封。"""
+    return JSONResponse(status_code=exc.status_code,
+                        content={"ok": False, "code": exc.code, "error": exc.message})
+
+
 app.include_router(auth_router)
 app.include_router(pins_router)
+app.include_router(classes_router)
+app.include_router(sessions_router)
+app.include_router(attendance_router)
+app.include_router(payments_router)
+app.include_router(settings_router)
+app.include_router(ical_router)
 
 
 @app.get("/api/health")
