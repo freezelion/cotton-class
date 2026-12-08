@@ -3,7 +3,7 @@
 用例对应任务书 §四.5 / §四.6。
 """
 
-from server import auth
+from server import auth, deps
 
 
 def _bearer(token):
@@ -139,6 +139,19 @@ def test_health_is_public_without_db_session(client):
     resp = client.get("/api/health")
     assert resp.status_code == 200
     assert resp.json()["status"] == "ok"
+
+
+def test_unknown_api_path_is_401_not_404(client):
+    """fail-closed 闸门在路由之前：未知的 /api/* 也是 401（不是 404）。"""
+    resp = client.get("/api/not-a-real-endpoint")
+    assert resp.status_code == 401, resp.text
+    assert resp.json()["code"] == "E_UNAUTHORIZED"
+
+
+def test_public_whitelist_is_exactly_three_paths():
+    """公开端点白名单写死在代码里，且只有这三条。"""
+    assert deps.PUBLIC_API_PATHS == frozenset({
+        "/api/health", "/api/register", "/api/login"})
 
 
 # ── 注册限流 ────────────────────────────────────────────
