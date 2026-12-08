@@ -1,0 +1,315 @@
+"""数据层：SQLite 连接、事务、幂等建表。
+
+约定（全局铁律）：
+  · 时间一律**本地时间字符串** `YYYY-MM-DD HH:MM:SS`（+08:00 语义）；
+    建表默认值用 `datetime('now','localtime')`。
+  · JSON 列（slots / skip_dates / default_attendee_ids / enrolled_student_ids）
+    存 **TEXT**，读写一律经 `json_loads` / `json_dumps`（None-safe：None→None，
+    不是字符串 'null'）。
+  · **每张业务表都带 family_id 且建索引**；所有业务查询强制带 family_id。
+  · 主键类型：账号/家庭/成员/成员PIN/session = uuid4 TEXT；
+    业务表（classes/class_sessions/session_attendees/payments/class_slot_skips）
+    = INTEGER AUTOINCREMENT。
+
+关于 CHECK 约束：**只在 CREATE TABLE 里写**，不做 ALTER 场景依赖。
+角色等枚举值的合法性由业务层归一后再入库（见 auth.py 的 `_normalize_role`）。
+"""
+
+import json
+import os
+import sqlite3
+import time
+from contextlib import contextmanager
+
+from . import config
+
+# ── 时间 ────────────────────────────────────────────────
+TIME_FORMAT = "%Y-%m-%d %H:%M:%S"
+
+
+def now_str() -> str:
+    """当前本地时间字符串（`YYYY-MM-DD HH:MM:SS`）。"""
+    return time.strftime(TIME_FORMAT, time.localtime())
+
+
+def parse_time(value):
+    """把本地时间字符串解析成时间戳；解析不了返回 None。"""
+    if not value:
+        return None
+    try:
+        return time.mktime(time.strptime(str(value), TIME_FORMAT))
+    except (TypeError, ValueError):
+        return None
+
+
+def to_time_str(timestamp) -> str:
+    """时间戳 → 本地时间字符串。"""
+    return time.strftime(TIME_FORMAT, time.localtime(timestamp))
+
+
+# ── JSON 读写（None-safe）────────────────────────────────
+def json_loads(raw):
+    """TEXT → Python 对象。None/空串 → None；脏值 → None（不抛异常）。"""
+    if raw is None:
+        return None
+    if isinstance(raw, (list, dict)):
+        return raw
+    text = str(raw).strip()
+    if not text:
+        return None
+    try:
+        return json.loads(text)
+    except (TypeError, ValueError):
+        return None
+
+
+def json_dumps(value):
+    """Python 对象 → TEXT。None → None（不是 'null'）。"""
+    if value is None:
+        return None
+    return json.dumps(value, ensure_ascii=False)
+
+
+# ── 连接 ────────────────────────────────────────────────
+def connect(path=None) -> sqlite3.Connection:
+    """开一个连接：WAL + 外键 + Row 行工厂。
+
+    · `journal_mode=WAL`：读写不互相阻塞（家庭平板 + 手机同时打卡）。
+    · `foreign_keys=ON`：**默认关闭**，必须显式打开，否则级联删除不生效。
+    · `row_factory=sqlite3.Row`：按列名取值，不记下标。
+    · `isolation_level=None`：autocommit，写事务由 `transaction()` 显式控制
+      （注册要求「全成功或全回滚」，不能靠隐式事务的运气）。
+    """
+    target = path or config.db_path()
+    parent = os.path.dirname(os.path.abspath(target))
+    if parent and not os.path.isdir(parent):
+        os.makedirs(parent, exist_ok=True)
+    conn = sqlite3.connect(target, timeout=10.0, isolation_level=None)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA foreign_keys=ON")
+    conn.execute("PRAGMA busy_timeout=5000")
+    return conn
+
+
+@contextmanager
+def transaction(conn=None):
+    """写事务：成功 COMMIT，异常整体 ROLLBACK（不残留半截数据）。"""
+    own = conn is None
+    conn = conn if conn is not None else connect()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        yield conn
+        conn.execute("COMMIT")
+    except Exception:
+        try:
+            conn.execute("ROLLBACK")
+        except Exception:
+            pass
+        raise
+    finally:
+        if own:
+            conn.close()
+
+
+# ── 建表 ────────────────────────────────────────────────
+SCHEMA_SQL = """
+-- ── 账号 / 家庭 / 成员 ─────────────────────────────────
+CREATE TABLE IF NOT EXISTS users (
+    id                  TEXT PRIMARY KEY,               -- uuid4
+    phone               TEXT NOT NULL UNIQUE,          -- 手机号 = 账号（一家一号）
+    password_hash       TEXT NOT NULL,                 -- pbkdf2$salt$dk
+    nickname            TEXT,
+    status              TEXT DEFAULT 'active',
+    must_change_password INTEGER DEFAULT 0,
+    created_at          TEXT DEFAULT (datetime('now','localtime')),
+    updated_at          TEXT DEFAULT (datetime('now','localtime'))
+);
+
+CREATE TABLE IF NOT EXISTS families (
+    id              TEXT PRIMARY KEY,                   -- uuid4
+    name            TEXT NOT NULL,
+    owner_user_id   TEXT NOT NULL,                     -- 注册人 = 管理员
+    created_at      TEXT DEFAULT (datetime('now','localtime')),
+    FOREIGN KEY (owner_user_id) REFERENCES users(id)
+);
+
+CREATE TABLE IF NOT EXISTS members (
+    id              TEXT PRIMARY KEY,                   -- uuid4
+    family_id       TEXT NOT NULL,
+    name            TEXT NOT NULL,
+    relation        TEXT,
+    birth_date      TEXT,                              -- YYYY-MM-DD（同时是初始 PIN 的来源）
+    role            TEXT NOT NULL DEFAULT 'student' CHECK (role IN ('student','parent')),
+    is_owner        INTEGER DEFAULT 0,
+    avatar_color    TEXT,
+    archived_at     TEXT,
+    created_at      TEXT DEFAULT (datetime('now','localtime')),
+    FOREIGN KEY (family_id) REFERENCES families(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_members_family ON members(family_id);
+
+-- ── 成员 PIN（生日 PIN）──────────────────────────────────
+CREATE TABLE IF NOT EXISTS member_pins (
+    member_id     TEXT PRIMARY KEY,                     -- = members.id
+    pin_hash      TEXT NOT NULL,                       -- pbkdf2$salt$dk（与密码同一函数）
+    is_default    INTEGER DEFAULT 1,                   -- 1 = 还没改过（仍是生日）
+    fail_count    INTEGER DEFAULT 0,                   -- 连续失败次数
+    locked_until  TEXT,                                -- 锁到几点（本地时间串）
+    updated_at    TEXT DEFAULT (datetime('now','localtime')),
+    updated_by    TEXT,
+    FOREIGN KEY (member_id) REFERENCES members(id) ON DELETE CASCADE
+);
+
+-- ── 登录会话 ────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS sessions (
+    token         TEXT PRIMARY KEY,                     -- urlsafe 随机串
+    user_id       TEXT NOT NULL,
+    device        TEXT,
+    created_at    TEXT DEFAULT (datetime('now','localtime')),
+    expires_at    TEXT,                                -- 本地时间串
+    last_seen_at  TEXT DEFAULT (datetime('now','localtime')),
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+
+-- ── 业务表（family_id 必带 + 必建索引）───────────────────
+CREATE TABLE IF NOT EXISTS classes (
+    id                   INTEGER PRIMARY KEY AUTOINCREMENT,
+    family_id            TEXT NOT NULL,
+    name                 TEXT NOT NULL,
+    institution          TEXT,
+    mode                 TEXT NOT NULL DEFAULT 'sessions' CHECK (mode IN ('sessions','unlimited')),
+    total_sessions       INTEGER,
+    weekday_mask         INTEGER DEFAULT 0,
+    start_time           TEXT,
+    duration_min         INTEGER,
+    slots                TEXT,                         -- JSON 文本
+    skip_dates           TEXT,                         -- JSON 文本
+    default_attendee_ids TEXT,                         -- JSON 文本
+    enrolled_student_ids TEXT NOT NULL DEFAULT '[]',   -- JSON 文本
+    price_cny            INTEGER,
+    start_date           TEXT,
+    end_date             TEXT,
+    status               TEXT NOT NULL DEFAULT 'active',
+    note                 TEXT,
+    created_at           TEXT DEFAULT (datetime('now','localtime')),
+    updated_at           TEXT DEFAULT (datetime('now','localtime')),
+    FOREIGN KEY (family_id) REFERENCES families(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_classes_family ON classes(family_id);
+
+CREATE TABLE IF NOT EXISTS class_sessions (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    class_id     INTEGER NOT NULL,
+    family_id    TEXT NOT NULL,
+    plan_date    TEXT NOT NULL,                        -- YYYY-MM-DD
+    plan_time    TEXT NOT NULL,                        -- HH:MM
+    duration_min INTEGER,
+    note         TEXT,
+    is_modified  INTEGER DEFAULT 0,
+    source       TEXT NOT NULL DEFAULT 'auto' CHECK (source IN ('auto','manual')),
+    created_at   TEXT DEFAULT (datetime('now','localtime')),
+    UNIQUE (class_id, plan_date, plan_time),
+    FOREIGN KEY (class_id) REFERENCES classes(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_class_sessions_family ON class_sessions(family_id);
+CREATE INDEX IF NOT EXISTS idx_class_sessions_family_date ON class_sessions(family_id, plan_date);
+
+CREATE TABLE IF NOT EXISTS session_attendees (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id   INTEGER NOT NULL,
+    family_id    TEXT NOT NULL,
+    member_id    TEXT NOT NULL,                        -- = members.id（uuid4 TEXT）
+    attended_at  TEXT DEFAULT (datetime('now','localtime')),
+    note         TEXT,
+    UNIQUE (session_id, member_id),
+    FOREIGN KEY (session_id) REFERENCES class_sessions(id) ON DELETE CASCADE,
+    FOREIGN KEY (member_id) REFERENCES members(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_attendees_family ON session_attendees(family_id);
+CREATE INDEX IF NOT EXISTS idx_attendees_session ON session_attendees(session_id);
+CREATE INDEX IF NOT EXISTS idx_attendees_member ON session_attendees(member_id);
+
+CREATE TABLE IF NOT EXISTS payments (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    class_id       INTEGER NOT NULL,
+    family_id      TEXT NOT NULL,
+    amount_cny     INTEGER NOT NULL DEFAULT 0,          -- 金额整数元
+    paid_at        TEXT NOT NULL,                       -- YYYY-MM-DD
+    sessions_added INTEGER,
+    valid_from     TEXT,
+    valid_until    TEXT,
+    note           TEXT,
+    created_at     TEXT DEFAULT (datetime('now','localtime')),
+    FOREIGN KEY (class_id) REFERENCES classes(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_payments_family ON payments(family_id);
+CREATE INDEX IF NOT EXISTS idx_payments_class ON payments(class_id);
+
+CREATE TABLE IF NOT EXISTS class_slot_skips (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    class_id    INTEGER NOT NULL,
+    family_id   TEXT NOT NULL,
+    slot_index  INTEGER,
+    plan_date   TEXT NOT NULL,
+    reason      TEXT,
+    created_at  TEXT DEFAULT (datetime('now','localtime')),
+    FOREIGN KEY (class_id) REFERENCES classes(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_slot_skips_family ON class_slot_skips(family_id);
+CREATE INDEX IF NOT EXISTS idx_slot_skips_class ON class_slot_skips(class_id);
+
+CREATE TABLE IF NOT EXISTS app_settings (
+    family_id  TEXT NOT NULL,
+    key        TEXT NOT NULL,
+    value      TEXT,
+    updated_at TEXT DEFAULT (datetime('now','localtime')),
+    PRIMARY KEY (family_id, key)
+);
+CREATE INDEX IF NOT EXISTS idx_app_settings_family ON app_settings(family_id);
+
+CREATE TABLE IF NOT EXISTS ical_subscriptions (
+    token      TEXT PRIMARY KEY,
+    family_id  TEXT NOT NULL,
+    class_scope TEXT,
+    name       TEXT,
+    revoked_at TEXT,
+    created_at TEXT DEFAULT (datetime('now','localtime'))
+);
+CREATE INDEX IF NOT EXISTS idx_ical_family ON ical_subscriptions(family_id);
+"""
+
+EXPECTED_TABLES = (
+    "users", "families", "members", "member_pins", "sessions",
+    "classes", "class_sessions", "session_attendees", "payments",
+    "class_slot_skips", "app_settings", "ical_subscriptions",
+)
+
+
+def ensure_schema(conn=None) -> None:
+    """幂等建表（可连跑任意次，不报错、不改已有表结构）。
+
+    全部语句是 `CREATE TABLE IF NOT EXISTS` / `CREATE INDEX IF NOT EXISTS`，
+    所以重复执行是安全的；索引名固定，避免重复建索引报错。
+    """
+    own = conn is None
+    conn = conn if conn is not None else connect()
+    try:
+        conn.executescript(SCHEMA_SQL)
+    finally:
+        if own:
+            conn.close()
+
+
+def table_names(conn=None) -> list:
+    """当前库里已有的表名（测试与运维自检用）。"""
+    own = conn is None
+    conn = conn if conn is not None else connect()
+    try:
+        rows = conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table'").fetchall()
+        return [r["name"] for r in rows]
+    finally:
+        if own:
+            conn.close()
