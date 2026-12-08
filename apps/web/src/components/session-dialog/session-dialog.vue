@@ -1,0 +1,199 @@
+<template>
+  <view v-if="session" class="u-sheet__mask" @click="close"></view>
+  <view v-if="session" class="u-sheet__panel cc-session">
+    <view class="u-sheet__head">
+      <view class="cc-session__title">
+        <view class="cc-session__dot" :style="{ backgroundColor: color }"></view>
+        <text class="u-strong cc-session__name">{{ session.class_name }}</text>
+        <text v-if="session.source === 'manual'" class="u-badge cc-session__manual">✎ 临时课</text>
+      </view>
+      <text class="u-note">{{ dateText }} · {{ timeText }}</text>
+    </view>
+
+    <view class="u-sheet__body">
+      <!-- 出席 -->
+      <text class="u-strong cc-session__section">出席（点一下切换）</text>
+      <view class="cc-session__chips">
+        <view
+          v-for="member in students"
+          :key="member.id"
+          class="u-chip"
+          :class="{ 'u-chip--on': attendedIds.indexOf(member.id) >= 0 }"
+          @click="toggle(member.id)"
+        >{{ member.name }}</view>
+        <text v-if="!students.length" class="u-note">这个班还没有成员</text>
+      </view>
+      <text class="u-note cc-session__hint">已打卡 {{ attendedIds.length }} 人次</text>
+
+      <!-- 备注 -->
+      <text class="u-strong cc-session__section">备注</text>
+      <view class="cc-session__note">
+        <text v-if="session.note">{{ session.note }}</text>
+        <text v-else class="u-note">这节课没有备注</text>
+      </view>
+
+      <!-- 删除临时课（只有手动补录的课能删） -->
+      <view v-if="session.source === 'manual'" class="cc-session__danger">
+        <button
+          class="u-btn u-btn--danger u-btn--block"
+          :class="{ 'u-btn--disabled': removing }"
+          :disabled="removing"
+          @click="remove"
+        >{{ removing ? '删除中…' : '删除这节临时课' }}</button>
+        <text class="u-note cc-session__hint">排课生成的课不能删（删了下次会重新出现）。</text>
+      </view>
+    </view>
+
+    <view class="u-sheet__foot">
+      <button class="u-btn u-btn--ghost u-btn--block" @click="close">关闭</button>
+    </view>
+  </view>
+</template>
+
+<script>
+import { apiAddAttendee, apiDeleteSession, apiRemoveAttendee } from '../../api/index.js'
+import { friendlyDateWithWeekday } from '../../utils/date.js'
+import { confirm, toast } from '../../utils/notify.js'
+
+export default {
+  props: {
+    /** 课次对象（/api/sessions 返回的结构）。 */
+    session: { type: Object, default: null },
+    /** 该课次所属班级的颜色。 */
+    color: { type: String, default: '#2E7D6F' },
+  },
+  emits: ['close', 'changed'],
+  data() {
+    return {
+      attendedIds: [],
+      removing: false,
+    }
+  },
+  computed: {
+    students() {
+      return (this.session && this.session.enrolled_students) || []
+    },
+    dateText() {
+      return this.session ? friendlyDateWithWeekday(this.session.plan_date) : ''
+    },
+    timeText() {
+      if (!this.session) return ''
+      const start = String(this.session.plan_time || '').slice(0, 5)
+      const duration = Number(this.session.duration_min || 90)
+      const parts = start.split(':')
+      const base = Number(parts[0] || 0) * 60 + Number(parts[1] || 0) + duration
+      const hour = Math.floor(base / 60) % 24
+      const minute = base % 60
+      const end = (hour < 10 ? '0' + hour : String(hour)) + ':' + (minute < 10 ? '0' + minute : String(minute))
+      return start + '–' + end
+    },
+  },
+  watch: {
+    session: {
+      immediate: true,
+      handler(value) {
+        this.attendedIds = value
+          ? (value.attendees || []).map((entry) => entry.member_id)
+          : []
+      },
+    },
+  },
+  methods: {
+    close() {
+      this.$emit('close')
+    },
+    async toggle(memberId) {
+      if (!this.session) return
+      const attended = this.attendedIds.indexOf(memberId) >= 0
+      const before = this.attendedIds.slice()
+      // 先本地更新，失败再回滚（点起来要跟手）
+      if (attended) {
+        this.attendedIds = before.filter((id) => id !== memberId)
+      } else {
+        this.attendedIds = before.concat([memberId])
+      }
+      try {
+        if (attended) {
+          await apiRemoveAttendee(this.session.id, memberId)
+        } else {
+          await apiAddAttendee(this.session.id, memberId, {})
+        }
+        this.$emit('changed')
+      } catch (err) {
+        this.attendedIds = before
+        toast(err && err.message ? err.message : '操作失败，请重试')
+      }
+    },
+    async remove() {
+      if (!this.session) return
+      const ok = await confirm('删除这节临时课？打卡记录会一起消失。', {
+        title: '删除临时课', confirmText: '删除', danger: true,
+      })
+      if (!ok) return
+      this.removing = true
+      try {
+        await apiDeleteSession(this.session.id)
+        toast('已删除')
+        this.$emit('changed')
+        this.close()
+      } catch (err) {
+        toast(err && err.message ? err.message : '删除失败，请重试')
+      } finally {
+        this.removing = false
+      }
+    },
+  },
+}
+</script>
+
+<style scoped>
+.cc-session__title {
+  display: flex;
+  align-items: center;
+}
+
+.cc-session__dot {
+  width: 20rpx;
+  height: 20rpx;
+  border-radius: 50%;
+  margin-right: 12rpx;
+}
+
+.cc-session__name {
+  font-size: 36rpx;
+  margin-right: 12rpx;
+}
+
+.cc-session__manual {
+  background-color: #FDF3E0;
+  color: #8A5A12;
+}
+
+.cc-session__section {
+  display: block;
+  font-size: 32rpx;
+  margin: 8rpx 0 12rpx;
+}
+
+.cc-session__chips {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.cc-session__hint {
+  display: block;
+  margin-top: 8rpx;
+}
+
+.cc-session__note {
+  background-color: #F7F5F1;
+  border-radius: 16rpx;
+  padding: 20rpx;
+  font-size: 30rpx;
+  color: #1F2328;
+}
+
+.cc-session__danger {
+  margin-top: 32rpx;
+}
+</style>
