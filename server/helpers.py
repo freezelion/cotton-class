@@ -26,6 +26,9 @@ UNSET = object()
     fields = {"note": None}            → 清空 note
 """
 
+_UNSET = UNSET
+"""兼容别名（任务书里的写法 `_UNSET = object()`）。"""
+
 
 class ApiError(Exception):
     """业务错误（带错误码）→ 由 app.py 的异常处理器转成统一错误信封。"""
