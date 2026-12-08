@@ -1,0 +1,78 @@
+"""HTTP 入口：路由 + 鉴权闸门（中间件）。
+
+鉴权范式：**默认拒绝，显式放行**。
+  · `deps.PUBLIC_API_PATHS` 是唯一的公开端点白名单（写死在代码里）：
+    `/api/health`、`/api/register`、`/api/login`。
+  · 其余 `/api/*` 一律要登录态（Cookie `session_token` 或 `Authorization: Bearer`），
+    否则 401 —— **不存在"某个路由忘了加依赖"的漏网可能**。
+"""
+
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
+
+from . import __version__, config, db, deps
+from .auth import router as auth_router
+from .pins import router as pins_router
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """启动时幂等建表（连跑多次不报错）。"""
+    db.ensure_schema()
+    yield
+
+
+app = FastAPI(
+    title="棉花-辅导班管理",
+    version=__version__,
+    description="家庭视角的辅导班课时管理：一家一号 + 成员生日 PIN。",
+    lifespan=lifespan,
+)
+
+
+@app.middleware("http")
+async def api_auth_gate(request: Request, call_next):
+    """fail-closed 闸门：/api/* 除白名单外都要登录态。"""
+    path = request.url.path
+    if path.startswith("/api/") and path not in deps.PUBLIC_API_PATHS:
+        ctx = deps.resolve_session(deps.extract_token(request))
+        if ctx is None:
+            return JSONResponse(
+                status_code=401,
+                content={"ok": False, "code": "E_UNAUTHORIZED",
+                         "error": "未登录或登录态已过期"})
+        request.state.session_ctx = ctx
+    return await call_next(request)
+
+
+@app.exception_handler(HTTPException)
+async def http_exception_handler(request: Request, exc: HTTPException):
+    """统一错误信封：{"ok": false, "code": ..., "error": ...}。"""
+    detail = exc.detail
+    code = "E_HTTP_%d" % exc.status_code
+    message = str(detail)
+    if isinstance(detail, dict):
+        code = detail.get("code", code)
+        message = detail.get("error", message)
+    return JSONResponse(status_code=exc.status_code,
+                        content={"ok": False, "code": code, "error": message})
+
+
+app.include_router(auth_router)
+app.include_router(pins_router)
+
+
+@app.get("/api/health")
+def health():
+    """存活探测（公开端点，不查库也能 200）。"""
+    return {"ok": True, "status": "ok", "service": "cotton-class",
+            "version": __version__}
+
+
+@app.get("/")
+def root():
+    """服务信息（不泄露任何家庭数据）。"""
+    return {"ok": True, "service": "cotton-class", "version": __version__,
+            "docs": "/docs"}
