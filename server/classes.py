@@ -623,6 +623,18 @@ def api_archive_class(class_id: int, ctx=Depends(deps.current_family)):
 
 @router.get("/api/members/{member_id}/balance")
 def api_member_balance(member_id: str, ctx=Depends(deps.current_family)):
-    """某成员的课时余额：**专属 / 共享 两口径分开，不相加**。"""
+    """某成员的课时余额：**专属 / 共享 两口径分开，不相加**。
+
+    成员不属于本家庭 → 404（fail-closed）。
+    """
+    conn = db.connect()
+    try:
+        member = conn.execute(
+            "SELECT id FROM members WHERE id = ? AND family_id = ?",
+            (member_id, ctx["family_id"])).fetchone()
+    finally:
+        conn.close()
+    if not member:
+        raise ApiError(404, "E_MEMBER_NOT_FOUND", "成员不存在")
     balance = member_balance(ctx["family_id"], member_id)
     return {"ok": True, "balance": balance}
