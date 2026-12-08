@@ -5,7 +5,7 @@
 
 from datetime import timedelta
 
-from server import helpers
+from server import db, helpers
 
 
 def _create(fam, **overrides):
@@ -172,3 +172,43 @@ def test_payment_of_other_family_is_404(make_family):
     assert resp.status_code == 404, resp.text
     resp = b["client"].get("/api/classes/%d/payments" % item["id"], headers=b["headers"])
     assert resp.status_code == 404
+
+
+# ── 禁 N+1（列表函数里不许循环调聚合）─────────────────────
+def _count_queries(monkeypatch):
+    """统计一次 HTTP 调用里执行的 SQL 条数。"""
+    counter = {"n": 0}
+    original = db.connect
+
+    def counting_connect(path=None):
+        conn = original(path)
+        conn.set_trace_callback(
+            lambda sql: counter.__setitem__("n", counter["n"] + 1))
+        return conn
+
+    monkeypatch.setattr(db, "connect", counting_connect)
+    return counter
+
+
+def test_list_classes_does_not_n_plus_one(make_family, monkeypatch):
+    """班级数从 1 涨到 6，**查询数不应线性增长**（批量 GROUP BY）。"""
+    fam = make_family()
+    _create(fam, name="班1")
+
+    counter = _count_queries(monkeypatch)
+    resp = fam["client"].get("/api/classes", headers=fam["headers"])
+    assert resp.status_code == 200
+    one_class_queries = counter["n"]
+    assert resp.json()["count"] == 1
+
+    for index in range(5):
+        _create(fam, name="班%d" % (index + 2))
+    counter["n"] = 0
+    resp = fam["client"].get("/api/classes", headers=fam["headers"])
+    assert resp.status_code == 200
+    six_class_queries = counter["n"]
+    assert resp.json()["count"] == 6
+
+    # 批量口径：查询数基本恒定；若每班循环查聚合，6 个班会多出十几条
+    assert six_class_queries <= one_class_queries + 2, (
+        "one=%s six=%s" % (one_class_queries, six_class_queries))

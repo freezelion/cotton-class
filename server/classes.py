@@ -180,8 +180,12 @@ def compute_metrics(class_row, used, paid_total):
 
 
 # ── 组装对外结构 ──────────────────────────────────────────
-def class_dict(conn, family_id, row, used, payment_summary, warn_threshold=3):
-    """班级 → 对外 dict（余额现算 + 派生指标）。"""
+def class_dict(conn, family_id, row, used, payment_summary, warn_threshold=3,
+              members=None):
+    """班级 → 对外 dict（余额现算 + 派生指标）。
+
+    `members` 由调用方**批量**取好传进来（禁 N+1）。
+    """
     data = {key: row[key] for key in row.keys()}
     data["enrolled_student_ids"] = helpers.id_list(row["enrolled_student_ids"])
     data["default_attendee_ids"] = helpers.id_list(row["default_attendee_ids"])
@@ -199,7 +203,7 @@ def class_dict(conn, family_id, row, used, payment_summary, warn_threshold=3):
     data["quota_text"] = data["remaining"]["quota_text"]
     data["payment_summary"] = payment_summary
     data["metrics"] = compute_metrics(data, used, payment_summary.get("total_amount", 0))
-    members = _members_map(conn, family_id)
+    members = members if members is not None else _members_map(conn, family_id)
     data["enrolled_students"] = [
         dict(members[mid], nickname=members[mid]["name"])
         for mid in data["enrolled_student_ids"] if mid in members
@@ -242,11 +246,12 @@ def list_classes(family_id, include_archived=False, member_id=None, conn=None):
         class_ids = [row["id"] for row in rows]
         used_map = _used_counts(conn, family_id, class_ids)
         pay_map = _payment_summaries(conn, family_id, class_ids)
+        members = _members_map(conn, family_id)      # 批量取一次（禁 N+1）
         threshold = settings.get_setting(family_id, "warn_sessions_threshold", conn=conn)
         out = []
         for row in rows:
             item = class_dict(conn, family_id, row, used_map.get(row["id"], 0),
-                              pay_map.get(row["id"]), threshold)
+                              pay_map.get(row["id"]), threshold, members)
             if member_id is not None and member_id not in item["enrolled_student_ids"]:
                 continue
             out.append(item)
