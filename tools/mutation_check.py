@@ -6,10 +6,12 @@
 用法：.venv/bin/python tools/mutation_check.py
 """
 
+import os
 import subprocess
 import sys
 
-REPO = "/Users/shanbo_family/Documents/cotton-class"
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+"""仓库根目录（由 __file__ 推导，**不写死任何本机绝对路径**）。"""
 
 # (编号, 文件, 原文, 改坏后的代码, 目标用例)
 MUTATIONS = [
