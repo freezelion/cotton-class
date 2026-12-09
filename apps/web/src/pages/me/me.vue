@@ -147,8 +147,9 @@
       <button class="u-btn u-btn--danger u-btn--block page-me__logout" @click="doLogout">退出登录</button>
     </view>
 
-    <!-- 成员弹窗 -->
+    <!-- 成员弹窗：必须 v-if 控制显示（曾无条件渲染 → 进页面就弹、取消关不掉） -->
     <member-dialog
+      v-if="memberDialogOpen"
       :member="editingMember"
       @close="closeMemberDialog"
       @submit="submitMember"
@@ -216,6 +217,7 @@ export default {
       settings: { warn_sessions_threshold: 3, week_start: 0, reminder_minutes: 60 },
       subscriptions: [],
       editingMember: null,
+      memberDialogOpen: false,
       pinMember: null,
       pinValue: '',
       pinError: '',
@@ -274,11 +276,14 @@ export default {
     /* ── 成员 ─────────────────────────────── */
     openAddMember() {
       this.editingMember = null
+      this.memberDialogOpen = true
     },
     openEditMember(member) {
       this.editingMember = member
+      this.memberDialogOpen = true
     },
     closeMemberDialog() {
+      this.memberDialogOpen = false
       this.editingMember = null
     },
     async submitMember(payload) {
@@ -307,6 +312,7 @@ export default {
             },
           })
         }
+        this.memberDialogOpen = false
         this.editingMember = null
         toast(isEdit ? '已保存' : '已添加')
         await refreshMe()

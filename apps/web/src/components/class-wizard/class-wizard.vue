@@ -13,8 +13,23 @@
       </view>
     </view>
 
-    <!-- ── 步骤 1：名字 + 机构 ──────────────────── -->
+    <!-- ── 步骤 1：场景选择引导 + 名字 + 机构 ───────── -->
     <view v-if="step === 1" class="cc-wizard__panel">
+      <!-- 场景分类引导（用户明确要求：不同家庭情况不同，填法要分类说清） -->
+      <view class="cc-wizard__scen">
+        <view class="cc-wizard__scen-head" @click="showScenarios = !showScenarios">
+          <text class="u-strong">不知道怎么填？看看你的情况</text>
+          <text class="cc-wizard__scen-toggle">{{ showScenarios ? '收起' : '展开' }}</text>
+        </view>
+        <view v-if="showScenarios" class="cc-wizard__scen-list">
+          <view class="cc-wizard__scen-row"><text class="u-strong">① 固定时间</text><text class="u-note">每周固定周几上课→选星期+时间；步骤3 勾孩子，填总节数。</text></view>
+          <view class="cc-wizard__scen-row"><text class="u-strong">② 灵活次数</text><text class="u-note">按次上、时间不固定→步骤3「计课方式」选「不限次」，不用填总节数。</text></view>
+          <view class="cc-wizard__scen-row"><text class="u-strong">③ 一周多个时段</text><text class="u-note">如周二19:00 + 周六10:00→时段区点「＋ 加一个时段」，各自选星期和时间。</text></view>
+          <view class="cc-wizard__scen-row"><text class="u-strong">④ 两个孩子共上一门课</text><text class="u-note">步骤3 一次勾两个人＝共用同一个课时池（卡片显示 ⇄），不要建两门课。</text></view>
+          <view class="cc-wizard__scen-row"><text class="u-strong">⑤ 两孩同课不同时段</text><text class="u-note">建一门课加两个时段即可（仍共池）；若两人课时必须分开算，才建两门课。</text></view>
+          <view class="cc-wizard__scen-row"><text class="u-strong">⑥ 缴费与单价</text><text class="u-note">填总金额+总节数，确认页算单价；金额或节数不确定就留空（显示「不限」）。</text></view>
+        </view>
+      </view>
       <view class="u-field">
         <text class="u-field__label">班级名称</text>
         <view class="u-field__control">
@@ -95,27 +110,16 @@
             />
           </view>
         </view>
-
-        <text class="cc-wizard__label">这个时段默认谁来</text>
-        <view class="cc-wizard__defaults">
-          <view
-            v-for="member in members"
-            :key="member.id"
-            class="u-chip"
-            :class="{ 'u-chip--on': slot.defaultAttendeeIds.indexOf(member.id) >= 0 }"
-            @click="toggleSlotDefault(slotIndex, member.id)"
-          >{{ member.name }}</view>
-          <text v-if="!members.length" class="u-note">还没有成员</text>
-        </view>
       </view>
 
       <button class="u-btn u-btn--ghost u-btn--block" @click="addSlot">＋ 加一个时段</button>
-      <text class="u-note cc-wizard__tip">不勾就等于「这个时段谁来都行」，打卡时再选。</text>
+      <text class="u-note cc-wizard__tip">每个时段都按步骤3勾选的上课人来；打卡时再按人勾出席。</text>
     </view>
 
     <!-- ── 步骤 3：谁在上 + 课时 ────────────────── -->
     <view v-else-if="step === 3" class="cc-wizard__panel">
       <text class="cc-wizard__label">谁在上（可以多选）</text>
+      <text class="u-note">这里选的人默认参加每个课次；打卡时再按人勾出席。</text>
       <view class="cc-wizard__enrolled">
         <view
           v-for="member in members"
@@ -249,6 +253,7 @@ export default {
       STEP_LABELS: STEP_LABELS,
       WEEKDAY_NAMES: WEEKDAY_NAMES,
       step: 1,
+      showScenarios: true,   // 首次进入默认展开场景引导，用户可收起（不写流程状态）
       submitting: false,
       form: {
         name: '',
@@ -300,7 +305,9 @@ export default {
   },
   methods: {
     newSlot() {
-      return { days: [], time: '16:00', duration: 90, defaultAttendeeIds: [] }
+      // 时段级默认人（slot.defaultAttendeeIds）是后端高级能力，v1 前端不暴露：
+      // 传空数组 → 后端三级回落 classes.default → enrolled，行为正确。
+      return { days: [], time: '16:00', duration: 90 }
     },
     onInput(key, event) {
       this.form[key] = event.detail.value
@@ -322,15 +329,7 @@ export default {
         slot.days.sort((a, b) => a - b)
       }
     },
-    toggleSlotDefault(slotIndex, memberId) {
-      const slot = this.form.slots[slotIndex]
-      const index = slot.defaultAttendeeIds.indexOf(memberId)
-      if (index >= 0) {
-        slot.defaultAttendeeIds.splice(index, 1)
-      } else {
-        slot.defaultAttendeeIds.push(memberId)
-      }
-    },
+
     toggleEnrolled(memberId) {
       const index = this.form.enrolledIds.indexOf(memberId)
       if (index >= 0) {
@@ -408,8 +407,8 @@ export default {
             days: slot.days.slice(),
             time: slot.time,
             duration: slot.duration,
-            // 默认参加人必须是上课人，否则打卡会被后端拒（E_NOT_ENROLLED）
-            default_attendee_ids: slot.defaultAttendeeIds.filter((id) => enrolled.indexOf(id) >= 0),
+            // v1 前端不暴露时段级默认人；空数组 → 后端回落 classes.default/enrolled
+            default_attendee_ids: [],
           })),
           enrolled_student_ids: enrolled,
         }
@@ -556,5 +555,35 @@ export default {
 
 .cc-wizard__back {
   margin-bottom: 16rpx;
+}
+
+/* ── 场景分类引导 ── */
+.cc-wizard__scen {
+  margin-bottom: 24rpx;
+  background-color: #FDF3E0;
+  border-radius: 24rpx;
+  padding: 20rpx 24rpx;
+}
+.cc-wizard__scen-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.cc-wizard__scen-toggle {
+  font-size: 26rpx;
+  color: #8A5A12;
+}
+.cc-wizard__scen-list {
+  margin-top: 12rpx;
+}
+.cc-wizard__scen-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
+  padding: 12rpx 0;
+  border-bottom: 2rpx solid #F0E3C8;
+}
+.cc-wizard__scen-row:last-child {
+  border-bottom: none;
 }
 </style>

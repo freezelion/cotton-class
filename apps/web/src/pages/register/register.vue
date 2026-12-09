@@ -15,6 +15,7 @@
 
     <!-- ── 步骤 1：账号 ─────────────────────────── -->
     <view v-if="step === 1" class="u-card">
+      <text class="u-note page-register__intro">手机号是家庭账号，一个家注册一次；下一步填家人，生日就是每个家人的 PIN（可改）。</text>
       <view class="u-field">
         <text class="u-field__label">手机号</text>
         <view class="u-field__control">
@@ -463,5 +464,14 @@ export default {
 
 .page-register__back {
   margin-bottom: 20rpx;
+}
+
+.page-register__intro {
+  display: block;
+  margin-bottom: 20rpx;
+  padding: 16rpx 20rpx;
+  background-color: #FDF3E0;
+  border-radius: 16rpx;
+  line-height: 1.6;
 }
 </style>
