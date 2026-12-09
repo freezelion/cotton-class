@@ -19,6 +19,7 @@ from .attendance import router as attendance_router
 from .auth import router as auth_router
 from .classes import router as classes_router
 from .ical import router as ical_router
+from .members_routes import router as members_router
 from .payments import router as payments_router
 from .pins import router as pins_router
 from .sessions_gen import router as sessions_router
@@ -83,6 +84,7 @@ app.include_router(attendance_router)
 app.include_router(payments_router)
 app.include_router(settings_router)
 app.include_router(ical_router)
+app.include_router(members_router)
 
 @app.get("/api/health")
 def health():
