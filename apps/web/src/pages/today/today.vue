@@ -27,6 +27,8 @@
         <text class="page-today__status-text">{{ statusText }}</text>
         <!-- reduced-motion 降级：不撒星，状态卡上淡入一个 ✓ -->
         <text v-if="reducedMark" class="page-today__status-check">✓</text>
+        <!-- 近 30 天连续有打卡的天数（前端现算，N≥2 才显示） -->
+        <text v-if="streak >= 2" class="page-today__streak">🔥×{{ streak }}</text>
       </view>
 
       <!-- 星星彩纸：定位在保存按钮中心，pointer-events:none 不挡点击 -->
@@ -99,7 +101,10 @@ import { apiListClasses, apiListSessions, apiSetAttendees } from '../../api/inde
 import { auth } from '../../stores/auth.js'
 import Mianmian from '../../components/mianmian/mianmian.vue'
 import { classColor } from '../../utils/palette.js'
-import { friendlyDateWithWeekday, todayText, weekdayIndex, WEEKDAY_NAMES } from '../../utils/date.js'
+import {
+  addDays, friendlyDateWithWeekday, toDateText, todayDate, todayText,
+  weekdayIndex, WEEKDAY_NAMES,
+} from '../../utils/date.js'
 import { toast } from '../../utils/notify.js'
 
 /** 12 颗星的固定迸射偏移（px，相对按钮中心）：纯 CSS 图案，不依赖动画库。 */
@@ -108,12 +113,37 @@ const STAR_BURST = [
   [-116, -12], [116, -8], [-96, 34], [96, 40], [-56, 62], [58, 66],
 ]
 
+/**
+ * 近 30 天里「连续有打卡」的天数（前端从 sessions 现算，不落库）。
+ * 今天还没打则从昨天往前数，避免一大早就把连胜清零。
+ */
+function attendedStreak(sessions) {
+  const days = {}
+  ;(sessions || []).forEach((session) => {
+    if (!session || !session.plan_date) return
+    const attended = Number(session.attended_count) > 0 ||
+      !!(session.attendees && session.attendees.length)
+    if (attended) days[String(session.plan_date).slice(0, 10)] = true
+  })
+  let cursor = todayDate()
+  if (!days[todayText()]) cursor = addDays(cursor, -1)
+  let count = 0
+  for (let index = 0; index < 30; index++) {
+    const key = toDateText(cursor)
+    if (!days[key]) break
+    count += 1
+    cursor = addDays(cursor, -1)
+  }
+  return count
+}
+
 export default {
   components: { Mianmian },
   data() {
     return {
       classes: [],
       sessions: [],
+      recentSessions: [],
       drafts: {},
       savingId: 0,
       loading: false,
@@ -154,6 +184,10 @@ export default {
     statusText() {
       return this.allDone ? '今日 ✓ 全部完成' : '今天还有 ' + this.remainingCount + ' 节课'
     },
+    /** 近 30 天连续有打卡天数（不落库，N≥2 才显示）。 */
+    streak() {
+      return attendedStreak(this.recentSessions)
+    },
     /** 课次卡片（含颜色、默认勾选草稿）。 */
     sessionCards() {
       return this.sessions.map((session) => {
@@ -180,12 +214,16 @@ export default {
       this.loading = true
       try {
         const today = todayText()
-        const [classRes, sessionRes] = await Promise.all([
+        // 连胜只用现有 sessions 接口多拉一次近 30 天，不新增接口、不落库
+        const recentFrom = toDateText(addDays(todayDate(), -29))
+        const [classRes, sessionRes, recentRes] = await Promise.all([
           apiListClasses(),
           apiListSessions({ from: today, to: today }),
+          apiListSessions({ from: recentFrom, to: today }),
         ])
         this.classes = (classRes && classRes.classes) || []
         this.sessions = (sessionRes && sessionRes.sessions) || []
+        this.recentSessions = (recentRes && recentRes.sessions) || []
         this.drafts = {}
       } catch (err) {
         // 请求层已处理登录态过期；其余错误不打断页面
@@ -353,6 +391,15 @@ function addMinutes(time, minutes) {
 /* reduced-motion 时由 CSS 单独放出淡入 ✓；常规模式不显示 */
 .page-today__status-check {
   display: none;
+}
+
+.page-today__streak {
+  position: relative;
+  z-index: 1;
+  margin-left: auto;
+  font-size: 32rpx;
+  color: #8A5A12;
+  white-space: nowrap;
 }
 
 /* ── 星星彩纸：520ms 动画 + ≤48ms 延迟 = ≤568ms，600ms 清 DOM ── */
