@@ -86,7 +86,7 @@
 
 <script>
 import { auth, currentMember, hasValidPin, verifyPin } from '../../stores/auth.js'
-import { avatarColor, colorWithAlpha } from '../../utils/palette.js'
+import { avatarColor } from '../../utils/palette.js'
 import { toast } from '../../utils/notify.js'
 import { PIN_MAX_LENGTH } from '../../utils/validate.js'
 
@@ -130,11 +130,14 @@ export default {
       uni.switchTab({ url: '/pages/today/today' })
     },
     avatarText(member) {
+      // 有动物头像就用头像，没有就回落首字（后端 avatar 可空）
+      const avatar = member && member.avatar ? String(member.avatar).trim() : ''
+      if (avatar) return avatar
       const name = String(member.name || '').trim()
       return name ? name.slice(0, 1) : '?'
     },
     avatarBg(index) {
-      return colorWithAlpha(avatarColor(index), 0.18)
+      return avatarColor(index)
     },
     relationFallback(member) {
       return member.role === 'parent' ? '家长' : '家人'

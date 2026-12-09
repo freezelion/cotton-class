@@ -107,7 +107,7 @@
 
 <script>
 import { apiGetSettings, apiListClasses, apiListSessions } from '../../api/index.js'
-import { classColor } from '../../utils/palette.js'
+import { classColor, softFill } from '../../utils/palette.js'
 import {
   monthGrid, weekCells, weekStartOf, WEEKDAY_NAMES, WEEKDAY_SHORT,
 } from '../../utils/date.js'
@@ -220,20 +220,25 @@ export default {
       return this.sessionsOf(date).slice(0, 2)
     },
     colorOf(session) {
+      return classColor(this.classIndex(session))
+    },
+    classIndex(session) {
       const index = this.classes.findIndex((item) => item.id === session.class_id)
-      return classColor(index >= 0 ? index : 0)
+      return index >= 0 ? index : 0
     },
     itemStyle(session) {
-      const color = this.colorOf(session)
+      const pair = this.colorOf(session)
+      // 临时课：描边+字用 ink（深），底透明；正式课：fill 淡底 + ink 字（≥4.5:1）
       return session.source === 'manual'
-        ? { borderColor: color, color: color, backgroundColor: 'transparent' }
-        : { backgroundColor: color, color: '#FFFFFF', borderColor: color }
+        ? { borderColor: pair.fill, color: pair.ink, backgroundColor: 'transparent' }
+        : { backgroundColor: softFill(this.classIndex(session)), color: pair.ink, borderColor: pair.fill }
     },
     openSession(session) {
       this.activeSession = session
     },
     activeColor() {
-      return this.activeSession ? this.colorOf(this.activeSession) : '#2E7D6F'
+      // session-dialog 的 color 是 String prop → 必须传字符串色值（fill），不能传色对对象
+      return this.activeSession ? this.colorOf(this.activeSession).fill : '#F2789F'
     },
   },
 }

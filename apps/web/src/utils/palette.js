@@ -1,40 +1,71 @@
 /**
- * 班级调色板：family 内按班级序号取色，8 色一轮。
+ * 班级调色板：family 内按班级序号取色，8 色一轮（马卡龙双值）。
  *
  * ⚠️ 序号口径 = 该班级在本家庭班级列表里的位置（`GET /api/classes` 的返回顺序）。
  * 颜色只用于**同一家庭内部**区分班级，不承载语义（红/蓝另有专用语义色）。
+ *
+ * 每色是一对 `{fill, ink}`：
+ *   · `fill` —— 浅色马卡龙，做**色块底**（日历格、班级色点、卡片色带）；
+ *   · `ink`  —— 同色系深色，做**同色系文字**（在 fill 淡底上 ≥4.5:1）。
+ *
+ * ⚠️ 文字**不能**直接压在原始 fill 上（实测 2.28~3.74:1，不达 AA），
+ *    所以日历格用 `softFill()`（fill 淡出 15% 的不透明底）+ ink 字。
  */
 
-/** 8 色调色板（与 uni.scss 里的 $cc-palette-1..8 保持一致）。 */
+/** 8 组马卡龙双值色板（与 uni.scss 里的 $cc-palette-1..8 保持一致）。 */
 export const CLASS_PALETTE = [
-  '#2E7D6F',
-  '#3B6FB6',
-  '#8E5AB5',
-  '#C25E3A',
-  '#3E8F5E',
-  '#B03A6B',
-  '#7A6A2F',
-  '#4A6C8F',
+  { fill: '#F2789F', ink: '#A93B63' },   // 草莓
+  { fill: '#F6BD16', ink: '#8A6400' },   // 芒果
+  { fill: '#8B9DF0', ink: '#3D4E9E' },   // 蓝莓
+  { fill: '#61C3A5', ink: '#22795C' },   // 奇异果
+  { fill: '#B98FD8', ink: '#6C4090' },   // 香竹
+  { fill: '#F6903D', ink: '#9A4E10' },   // 橙子
+  { fill: '#5FD0C8', ink: '#1E7B74' },   // 薄荷
+  { fill: '#EED87A', ink: '#7D6A12' },   // 柠檬
 ]
 
-/** 序号 → 颜色。 */
+/** 成员头像 pastel 底色（8 色，与班级色同源、更淡；emoji 落在上面对比度 >12:1）。 */
+export const MEMBER_PASTEL = [
+  '#FCE4EC',   // 草莓
+  '#FDF2D0',   // 芒果
+  '#E8EBFC',   // 蓝莓
+  '#DFF3ED',   // 奇异果
+  '#F1E9F7',   // 香竹
+  '#FDE9D8',   // 橙子
+  '#DFF6F4',   // 薄荷
+  '#FCF7E4',   // 柠檬
+]
+
+/** 淡底比例：fill 压白 15% → ink 字在其上 ≥4.63:1（AA）。 */
+const SOFT_RATIO = 0.15
+
+/** #RRGGBB 与白色按比例混合（淡出不透明色）。 */
+function mixWhite(hex, ratio) {
+  const text = String(hex || '').replace('#', '')
+  if (text.length !== 6) return '#F7F5F1'
+  const out = []
+  for (let i = 0; i < 6; i += 2) {
+    const value = parseInt(text.slice(i, i + 2), 16)
+    out.push(Math.round(value * ratio + 255 * (1 - ratio)))
+  }
+  return '#' + out.map((value) => value.toString(16).padStart(2, '0')).join('').toUpperCase()
+}
+
+/** 序号 → 颜色对 `{fill, ink}`。 */
 export function classColor(index) {
   const value = Number(index)
   const safe = Number.isFinite(value) && value >= 0 ? Math.floor(value) : 0
   return CLASS_PALETTE[safe % CLASS_PALETTE.length]
 }
 
-/** 颜色 → 半透明底色（日历格子、头像底）。 */
-export function colorWithAlpha(hex, alpha) {
-  const text = String(hex || '').replace('#', '')
-  if (text.length !== 6) return 'rgba(46, 125, 111, 0.12)'
-  const r = parseInt(text.slice(0, 2), 16)
-  const g = parseInt(text.slice(2, 4), 16)
-  const b = parseInt(text.slice(4, 6), 16)
-  return 'rgba(' + r + ',' + g + ',' + b + ',' + (alpha == null ? 0.12 : alpha) + ')'
+/** 序号 → 日历格淡底（fill 淡出 15%，不透明；ink 字压在上面 ≥4.5:1）。 */
+export function softFill(index) {
+  return mixWhite(classColor(index).fill, SOFT_RATIO)
 }
 
-/** 名字 → 头像底色（同家庭内按成员序号稳定取色）。 */
+/** 序号 → 成员头像 pastel 底色。 */
 export function avatarColor(index) {
-  return classColor(index)
+  const value = Number(index)
+  const safe = Number.isFinite(value) && value >= 0 ? Math.floor(value) : 0
+  return MEMBER_PASTEL[safe % MEMBER_PASTEL.length]
 }

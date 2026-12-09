@@ -104,7 +104,7 @@ export default {
         const start = String(session.plan_time || '').slice(0, 5)
         return {
           session: session,
-          color: classColor(index >= 0 ? index : 0),
+          color: classColor(index >= 0 ? index : 0).fill,
           students: session.enrolled_students || [],
           draft: draft,
           timeText: start + '–' + addMinutes(start, duration),
