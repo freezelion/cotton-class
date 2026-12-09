@@ -184,7 +184,7 @@ async function main() {
 
   await gotoPage(page, '/pages/register/register', 'input.uni-input-input')
   const reg = page.locator('input.uni-input-input')
-  await reg.nth(0).fill('13900001234')
+  await reg.nth(0).fill('13800138009')
   await reg.nth(1).fill('abc12345')
   await reg.nth(2).fill('abc12345')
   await reg.nth(3).fill('截图验收家庭')
