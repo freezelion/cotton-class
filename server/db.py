@@ -143,6 +143,7 @@ CREATE TABLE IF NOT EXISTS members (
     role            TEXT NOT NULL DEFAULT 'student' CHECK (role IN ('student','parent')),
     is_owner        INTEGER DEFAULT 0,
     avatar_color    TEXT,
+    avatar          TEXT,                              -- 动物头像 emoji（可空，缺省 = 首字头像）
     archived_at     TEXT,
     created_at      TEXT DEFAULT (datetime('now','localtime')),
     FOREIGN KEY (family_id) REFERENCES families(id) ON DELETE CASCADE
@@ -286,17 +287,35 @@ EXPECTED_TABLES = (
     "class_slot_skips", "app_settings", "ical_subscriptions",
 )
 
+# ── 幂等加列（老库升级用）──────────────────────────────
+# 新列同时写进 SCHEMA_SQL（新库直接有）+ 这里 ALTER（旧库补齐）。
+# 判重靠 `PRAGMA table_info`：**列已在就不动**，重复跑不报错、不丢数据。
+OPTIONAL_COLUMNS = (
+    ("members", "avatar", "TEXT"),       # 动物头像 emoji（可空）
+)
+
+
+def _ensure_columns(conn) -> None:
+    """给老库补新列（幂等）：列已存在 → 跳过；不存在 → ALTER 加上。"""
+    for table, column, decl in OPTIONAL_COLUMNS:
+        rows = conn.execute("PRAGMA table_info(%s)" % table).fetchall()
+        if column in {row["name"] for row in rows}:
+            continue
+        conn.execute("ALTER TABLE %s ADD COLUMN %s %s" % (table, column, decl))
+
 
 def ensure_schema(conn=None) -> None:
     """幂等建表（可连跑任意次，不报错、不改已有表结构）。
 
     全部语句是 `CREATE TABLE IF NOT EXISTS` / `CREATE INDEX IF NOT EXISTS`，
     所以重复执行是安全的；索引名固定，避免重复建索引报错。
+    老库缺新列时由 `_ensure_columns` 补齐（同样幂等）。
     """
     own = conn is None
     conn = conn if conn is not None else connect()
     try:
         conn.executescript(SCHEMA_SQL)
+        _ensure_columns(conn)
     finally:
         if own:
             conn.close()

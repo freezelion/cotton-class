@@ -96,11 +96,12 @@ def create_family_account(phone, password, nickname=None, family_name=None, memb
             member_id = str(uuid.uuid4())
             conn.execute(
                 "INSERT INTO members (id, family_id, name, relation, birth_date, role, "
-                "                        is_owner, avatar_color, archived_at, created_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?)",
+                "                        is_owner, avatar_color, avatar, archived_at, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, NULL, ?)",
                 (member_id, family_id, member["name"], member.get("relation"),
                  member.get("birth_date"), member["role"],
-                 1 if member.get("is_owner") else 0, now))
+                 1 if member.get("is_owner") else 0,
+                 member.get("avatar"), now))
             birth_date = member.get("birth_date")
             if birth_date:
                 default_pin = pins.default_pin_for(birth_date)
@@ -114,8 +115,30 @@ def create_family_account(phone, password, nickname=None, family_name=None, memb
                 "birth_date": birth_date, "role": member["role"],
                 "is_owner": 1 if member.get("is_owner") else 0,
                 "has_default_pin": bool(birth_date),
+                "avatar": member.get("avatar"),
             })
     return {"user_id": user_id, "family_id": family_id, "members": created_members}
+
+
+def _normalize_avatar(raw):
+    """头像归一：只留**一个** emoji，脏值 → None（不抛异常）。
+
+    · None / 空串 / 非字符串 → None（缺省 = 前端回落首字头像）；
+    · 取**第一个**字符（多贴了只认第一个）；
+    · 区域指示符（国旗类，2 个码位）特殊处理，别截成半个；
+    · 老 payload（没有 avatar 字段）→ None，向后兼容。
+    """
+    if raw is None:
+        return None
+    if not isinstance(raw, str):
+        return None
+    text = raw.strip()
+    if not text:
+        return None
+    first = text[0]
+    if "🇦" <= first <= "🇿" and len(text) > 1:
+        return text[:2]
+    return first
 
 
 def _validate_member(raw, index):
@@ -145,6 +168,7 @@ def _validate_member(raw, index):
         "birth_date": birth.isoformat(),
         "role": role,
         "is_owner": bool(raw.get("is_owner")),
+        "avatar": _normalize_avatar(raw.get("avatar")),
     }, None
 
 
@@ -206,7 +230,7 @@ def list_members(family_id):
     try:
         rows = conn.execute(
             "SELECT m.id, m.name, m.relation, m.birth_date, m.role, m.is_owner, "
-            "       m.avatar_color, m.archived_at, "
+            "       m.avatar_color, m.avatar, m.archived_at, "
             "       (p.member_id IS NOT NULL AND p.is_default = 1) AS has_default_pin "
             "FROM members m LEFT JOIN member_pins p ON p.member_id = m.id "
             "WHERE m.family_id = ? ORDER BY m.created_at, m.id", (family_id,)).fetchall()
@@ -215,7 +239,8 @@ def list_members(family_id):
     return [{
         "id": r["id"], "name": r["name"], "relation": r["relation"],
         "birth_date": r["birth_date"], "role": r["role"], "is_owner": r["is_owner"],
-        "avatar_color": r["avatar_color"], "archived_at": r["archived_at"],
+        "avatar_color": r["avatar_color"], "avatar": r["avatar"],
+        "archived_at": r["archived_at"],
         "has_default_pin": bool(r["has_default_pin"]),
     } for r in rows]
 
