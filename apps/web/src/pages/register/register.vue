@@ -1,16 +1,21 @@
 <template>
   <view class="u-page page-register">
-    <!-- 步骤指示 -->
-    <view class="page-register__steps">
-      <view class="page-register__step" :class="{ 'page-register__step--on': step === 1 }">
-        <text class="page-register__step-index">1</text>
-        <text class="page-register__step-text">账号</text>
+    <!-- 页头：天空渐变 + 步骤胶囊 + 棉棉 -->
+    <view class="u-hero page-register__hero">
+      <view class="u-hero__text">
+        <view class="page-register__steps">
+          <view class="page-register__step" :class="{ 'page-register__step--on': step === 1 }">
+            <text class="page-register__step-index">1</text>
+            <text class="page-register__step-text">账号</text>
+          </view>
+          <view class="page-register__step-line" :class="{ 'page-register__step-line--on': step === 2 }"></view>
+          <view class="page-register__step" :class="{ 'page-register__step--on': step === 2 }">
+            <text class="page-register__step-index">2</text>
+            <text class="page-register__step-text">家人</text>
+          </view>
+        </view>
       </view>
-      <view class="page-register__step-line" :class="{ 'page-register__step-line--on': step === 2 }"></view>
-      <view class="page-register__step" :class="{ 'page-register__step--on': step === 2 }">
-        <text class="page-register__step-index">2</text>
-        <text class="page-register__step-text">家人</text>
-      </view>
+      <image class="u-hero__mascot" src="/static/cotton/cotton_mascot_smile.webp" mode="aspectFit" />
     </view>
 
     <!-- ── 步骤 1：账号 ─────────────────────────── -->
@@ -315,42 +320,44 @@ export default {
 </script>
 
 <style scoped>
-.page-register {
-  padding-top: 32rpx;
-}
-
 .page-register__steps {
   display: flex;
   align-items: center;
-  margin-bottom: 32rpx;
 }
 
+/* 步骤指示胶囊化（§114）：未选灰米，选中粉底 + 棉花粉描边 */
 .page-register__step {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  color: #A8977E;
+  padding: 8rpx 20rpx 8rpx 10rpx;
+  border-radius: 999rpx;
+  background-color: #F5F3EE;
+  border: 2rpx solid transparent;
+  color: #7A6C58;
   font-size: 30rpx;
 }
 
 .page-register__step--on {
-  color: #146054;
+  background-color: #FCE8EF;
+  border-color: #F2A0B5;
+  color: #A94B66;
   font-weight: 700;
 }
 
 .page-register__step-index {
-  width: 48rpx;
-  height: 48rpx;
-  line-height: 48rpx;
+  width: 44rpx;
+  height: 44rpx;
+  line-height: 44rpx;
   text-align: center;
   border-radius: 50%;
   background-color: #E5E1DA;
   color: #7A6C58;
   font-size: 28rpx;
-  margin-right: 12rpx;
+  margin-right: 10rpx;
 }
 
 .page-register__step--on .page-register__step-index {
-  background-color: #1F7A6B;
+  background-color: #A94B66;
   color: #FFFFFF;
 }
 
@@ -360,13 +367,14 @@ export default {
 
 .page-register__step-line {
   flex: 1;
+  min-width: 24rpx;
   height: 2rpx;
   background-color: #E5E1DA;
-  margin: 0 16rpx;
+  margin: 0 12rpx;
 }
 
 .page-register__step-line--on {
-  background-color: #1F7A6B;
+  background-color: #F2A0B5;
 }
 
 .page-register__hint {

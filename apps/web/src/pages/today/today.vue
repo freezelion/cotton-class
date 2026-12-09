@@ -12,9 +12,14 @@
     </block>
 
     <block v-else>
-      <view class="page-today__head">
-        <text class="u-title">{{ dateText }}</text>
-        <text class="u-sub page-today__head-sub">{{ weekdayText }}</text>
+      <view class="u-hero page-today__hero">
+        <view class="u-hero__text">
+          <view class="page-today__date-pill">
+            <text class="page-today__date">{{ dateText }}</text>
+          </view>
+          <text class="u-hero__sub page-today__head-sub">{{ weekdayText }}</text>
+        </view>
+        <image class="u-hero__mascot" src="/static/cotton/cotton_mascot_smile.webp" mode="aspectFit" />
       </view>
 
       <!-- 页顶状态卡：未打完报剩余节数；全打完云朵卡 + 棉棉眨眼 -->
@@ -339,8 +344,23 @@ function addMinutes(time, minutes) {
 </script>
 
 <style scoped>
-.page-today__head {
-  margin-bottom: 24rpx;
+/* ── 页头日期云朵胶囊（白底 999rpx 柔影）── */
+.page-today__date-pill {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 8rpx 32rpx;
+  border-radius: 999rpx;
+  background-color: #FFFFFF;
+  box-shadow: 0 8rpx 24rpx rgba(203, 161, 116, 0.18);
+}
+
+.page-today__date {
+  font-size: 64rpx;
+  font-weight: 700;
+  color: #43382B;
+  line-height: 1.3;
+  white-space: nowrap;
 }
 
 /* ── 页顶状态卡（§113 §4：未打报剩余 / 全打云朵印章） ── */
