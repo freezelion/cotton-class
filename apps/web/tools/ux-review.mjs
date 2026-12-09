@@ -3,8 +3,9 @@
  *  不修任何东西，只产出证据（截图 + JSON 报告）。
  */
 import { createRequire } from 'node:module'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 const require = createRequire(import.meta.url)
 const HOME = process.env.HOME
@@ -112,6 +113,40 @@ try {
   await shot('11-班级列表.png')
   const clsText = await p.evaluate(() => document.body.innerText)
   F('info', '班级列表', '是否说明共享池含义', /共用|共享|⇄/.test(clsText) ? '有标记' : '无说明')
+
+  // ── 8b. §114 新增断言：页头渐变 / 班级卡插画 banner / 旧色残留 ──
+  await p.goto(BASE + '#/pages/today/today', { waitUntil: 'domcontentloaded' })
+  await p.waitForTimeout(1500)
+  const heroBg = await p.evaluate(() => {
+    const el = document.querySelector('.u-hero')
+    return el ? getComputedStyle(el).backgroundImage : ''
+  })
+  F(/gradient/.test(heroBg) ? 'ok' : 'P0', '§114页头', `页头渐变 backgroundImage=${heroBg.slice(0, 90)}`, await shot('12b-页头渐变.png'))
+
+  await p.goto(BASE + '#/pages/classes/classes', { waitUntil: 'domcontentloaded' })
+  await p.waitForTimeout(1800)
+  const banner = await p.evaluate(() => {
+    const img = document.querySelector('.cc-classcard__banner-img')
+    if (!img) return 'no-cover'
+    return img.naturalWidth > 0 ? 'loaded' : 'broken'
+  })
+  F(banner === 'loaded' ? 'ok' : 'P0', '§114班级卡', `插画 banner 图加载=${banner}`, '')
+
+  const OLD_COLOR = /#(F7F5F1|8B929C|5A6069|1F2328|FDF3E0)/i
+  const colorHits = []
+  const walkSrc = (dir) => {
+    for (const name of readdirSync(dir)) {
+      const full = join(dir, name)
+      if (statSync(full).isDirectory()) walkSrc(full)
+      else if (/\.(vue|js|scss|css|json)$/.test(name)) {
+        if (OLD_COLOR.test(readFileSync(full, 'utf8'))) {
+          colorHits.push(full.split(/[/\\]src[/\\]/)[1] || full)
+        }
+      }
+    }
+  }
+  walkSrc(fileURLToPath(new URL('../../src', import.meta.url)))
+  F(colorHits.length === 0 ? 'ok' : 'P0', '§114色板', `旧色残留 grep=${colorHits.length}`, colorHits.join(', ').slice(0, 200))
 
   // ── 9. tabBar 导航一致性 ──
   const tabs = await p.locator('uni-tabbar').count()
