@@ -228,10 +228,13 @@ export default {
     },
     itemStyle(session) {
       const pair = this.colorOf(session)
-      // 临时课：描边+字用 ink（深），底透明；正式课：fill 淡底 + ink 字（≥4.5:1）
-      return session.source === 'manual'
-        ? { borderColor: pair.fill, color: pair.ink, backgroundColor: 'transparent' }
-        : { backgroundColor: softFill(this.classIndex(session)), color: pair.ink, borderColor: pair.fill }
+      // S5a 双值：格底 = fill 淡底（raw fill 上 ink 字只有 2.28~3.74:1，故用 softFill），
+      // 文字 = ink，描边 = fill；临时课仅靠 CSS 虚线 + ✎ 区分，底色口径与正式课一致。
+      return {
+        backgroundColor: softFill(this.classIndex(session)),
+        color: pair.ink,
+        borderColor: pair.fill,
+      }
     },
     openSession(session) {
       this.activeSession = session
@@ -332,7 +335,9 @@ export default {
 }
 
 .page-calendar__cell--today {
-  background-color: #E6F2EF;
+  background-color: #E3F2EC;
+  /* 今日格：主色描边（inset 不改变格子尺寸） */
+  box-shadow: inset 0 0 0 2rpx #1F7A6B;
 }
 
 .page-calendar__day {
@@ -365,7 +370,6 @@ export default {
 
 .page-calendar__item--manual {
   border-style: dashed;
-  background-color: transparent !important;
 }
 
 .page-calendar__item-text {
@@ -405,8 +409,9 @@ export default {
 }
 
 .page-calendar__day-col--today {
-  background-color: #E6F2EF;
+  background-color: #E3F2EC;
   border-radius: 12rpx;
+  box-shadow: inset 0 0 0 2rpx #1F7A6B;
 }
 
 .page-calendar__day-col-week {
@@ -442,7 +447,6 @@ export default {
 
 .page-calendar__week-item--manual {
   border-style: dashed;
-  background-color: transparent !important;
 }
 
 .page-calendar__week-time {
