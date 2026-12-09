@@ -435,7 +435,7 @@ export default {
 }
 
 .page-classes__schedule {
-  background-color: #F7F5F1;
+  background-color: #FDF8F0;
   border-radius: 16rpx;
   padding: 20rpx;
 }
@@ -462,7 +462,7 @@ export default {
 }
 
 .page-classes__pay-form {
-  background-color: #F7F5F1;
+  background-color: #FDF8F0;
   margin-top: 16rpx;
 }
 
@@ -482,7 +482,7 @@ export default {
 }
 
 .page-classes :deep(.u-badge--plain) {
-  color: #5A6069;
+  color: #7A6C58;
 }
 
 .page-classes :deep(.u-badge--shared) {

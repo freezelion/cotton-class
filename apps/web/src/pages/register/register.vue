@@ -328,7 +328,7 @@ export default {
 .page-register__step {
   display: flex;
   align-items: center;
-  color: #8B929C;
+  color: #A8977E;
   font-size: 30rpx;
 }
 
@@ -344,7 +344,7 @@ export default {
   text-align: center;
   border-radius: 50%;
   background-color: #E5E1DA;
-  color: #5A6069;
+  color: #7A6C58;
   font-size: 28rpx;
   margin-right: 12rpx;
 }
@@ -470,7 +470,7 @@ export default {
   display: block;
   margin-bottom: 20rpx;
   padding: 16rpx 20rpx;
-  background-color: #FDF3E0;
+  background-color: #FDF0D8;
   border-radius: 16rpx;
   line-height: 1.6;
 }

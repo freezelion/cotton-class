@@ -57,6 +57,57 @@ view, text, button, input, textarea, scroll-view {
   padding-right: 0;
 }
 
+/* ── 页头（§114「棉花糖天空」：每页顶部渐变天空 + 棉棉）── */
+.u-hero {
+  position: relative;
+  display: flex;
+  align-items: center;
+  /* 吃掉 u-page 的内边距 → 满宽天空（页面自带 padding-top 亦同理抵消） */
+  margin: -24rpx -24rpx 24rpx;
+  padding: 40rpx 24rpx 44rpx;
+  background-image: linear-gradient(180deg, #FCE8EF 0%, #FDF8F0 45%, #E9F5F1 100%);
+}
+
+/* 页头下缘点阵装饰：radial 圆点 48rpx 网格，透明度 6% */
+.u-hero::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 48rpx;
+  background-image: radial-gradient(#F2A0B5 2rpx, transparent 2.5rpx);
+  background-size: 48rpx 48rpx;
+  opacity: 0.06;
+  pointer-events: none;
+}
+
+.u-hero__text {
+  flex: 1;
+  min-width: 0;
+}
+
+.u-hero__title {
+  display: block;
+  font-size: 64rpx;              /* 32px 大标题 */
+  font-weight: 700;
+  color: #43382B;
+  line-height: 1.3;
+}
+
+.u-hero__sub {
+  display: block;
+  margin-top: 8rpx;
+  font-size: 32rpx;              /* 16px 副标题 */
+  color: #7A6C58;
+}
+
+.u-hero__mascot {
+  flex: 0 0 120rpx;
+  width: 120rpx;
+  height: 120rpx;
+}
+
 /* ── 卡片 ─────────────────────────────────────── */
 .u-card {
   background-color: #FFFFFF;
@@ -140,6 +191,9 @@ view, text, button, input, textarea, scroll-view {
 .u-btn--primary {
   min-height: 144rpx;          /* 72px 主操作 */
   background-color: #1F7A6B;
+  /* §114：2° 微渐变 + 柔影（按钮浮起一档） */
+  background-image: linear-gradient(180deg, #1F7A6B, #175E52);
+  box-shadow: 0 6rpx 16rpx rgba(31, 122, 107, 0.25);
   color: #FFFFFF;
   font-size: 36rpx;
 }
@@ -189,9 +243,10 @@ view, text, button, input, textarea, scroll-view {
 }
 
 .u-chip--on {
-  background-color: #E3F2EC;
-  color: #146054;
-  border-color: #1F7A6B;
+  /* §114：选中态改棉花粉（底 #FCE8EF + 描边 #F2A0B5，字 #A94B66 ≥4.5:1） */
+  background-color: #FCE8EF;
+  color: #A94B66;
+  border-color: #F2A0B5;
   font-weight: 600;
 }
 
@@ -307,7 +362,7 @@ view, text, button, input, textarea, scroll-view {
   align-items: flex-start;
   padding: 20rpx 24rpx;
   border-radius: 16rpx;
-  background-color: #FDF3E0;
+  background-color: #FDF0D8;
   color: #8A5A12;
   font-size: 28rpx;
   line-height: 1.5;

@@ -150,7 +150,7 @@ export default {
 
 .page-login__slogan {
   margin-top: 8rpx;
-  color: #8B929C;
+  color: #A8977E;
 }
 
 .page-login__error {

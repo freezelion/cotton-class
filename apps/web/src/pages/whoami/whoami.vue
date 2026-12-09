@@ -219,7 +219,7 @@ export default {
 .page-whoami__family {
   display: block;
   margin-top: 8rpx;
-  color: #8B929C;
+  color: #A8977E;
 }
 
 .page-whoami__grid {
@@ -276,12 +276,12 @@ export default {
   margin-top: 16rpx;
   font-size: 34rpx;
   font-weight: 600;
-  color: #1F2328;
+  color: #43382B;
 }
 
 .page-whoami__relation {
   font-size: 26rpx;
-  color: #8B929C;
+  color: #A8977E;
 }
 
 .page-whoami__foot {
@@ -346,13 +346,13 @@ export default {
   display: flex;
   align-items: center;
   justify-content: center;
-  background-color: #F7F5F1;
+  background-color: #FDF8F0;
   border-radius: 16rpx;
 }
 
 .page-whoami__key-text {
   font-size: 44rpx;
-  color: #1F2328;
+  color: #43382B;
 }
 
 .page-whoami__pad-actions {

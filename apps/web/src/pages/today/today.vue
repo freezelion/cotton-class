@@ -527,13 +527,13 @@ function addMinutes(time, minutes) {
 }
 
 .page-today__manual {
-  background-color: #FDF3E0;
+  background-color: #FDF0D8;
   color: #8A5A12;
 }
 
 .page-today__time {
   font-size: 32rpx;
-  color: #5A6069;
+  color: #7A6C58;
   margin-left: 12rpx;
 }
 

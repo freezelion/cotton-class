@@ -269,7 +269,7 @@ export default {
   text-align: center;
   border-radius: 999rpx;
   font-size: 30rpx;
-  color: #5A6069;
+  color: #7A6C58;
 }
 
 .page-calendar__switch-item--on {
@@ -296,7 +296,7 @@ export default {
   line-height: 96rpx;
   text-align: center;
   font-size: 30rpx;
-  color: #5A6069;
+  color: #7A6C58;
   background-color: #FFFFFF;
   border-radius: 16rpx;
 }
@@ -310,7 +310,7 @@ export default {
   flex: 1;
   text-align: center;
   font-size: 26rpx;
-  color: #8B929C;
+  color: #A8977E;
 }
 
 .page-calendar__grid {
@@ -343,7 +343,7 @@ export default {
 .page-calendar__day {
   display: block;
   font-size: 26rpx;
-  color: #5A6069;
+  color: #7A6C58;
   margin-bottom: 4rpx;
 }
 
@@ -387,7 +387,7 @@ export default {
 
 .page-calendar__more {
   font-size: 20rpx;
-  color: #8B929C;
+  color: #A8977E;
 }
 
 .page-calendar__week {
@@ -417,7 +417,7 @@ export default {
 .page-calendar__day-col-week {
   display: block;
   font-size: 22rpx;
-  color: #8B929C;
+  color: #A8977E;
   text-align: center;
 }
 
@@ -426,7 +426,7 @@ export default {
   font-size: 32rpx;
   font-weight: 700;
   text-align: center;
-  color: #1F2328;
+  color: #43382B;
   margin-bottom: 8rpx;
 }
 
