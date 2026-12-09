@@ -256,6 +256,19 @@ export default {
     },
     /** 从对应保存按钮中心迸出 12 颗星；600ms 后清 DOM（reduced-motion 由 CSS 降级为 ✓）。 */
     burstFrom(sessionId) {
+      // reduced-motion：完全不创建彩纸节点，只在状态卡淡入 ✓（CSS 兜底保留）
+      const reduce = typeof window !== 'undefined' && window.matchMedia &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      if (reduce) {
+        this.confetti = null
+        this.reducedMark = true
+        if (this._confettiTimer) clearTimeout(this._confettiTimer)
+        this._confettiTimer = setTimeout(() => {
+          this.reducedMark = false
+          this._confettiTimer = 0
+        }, 600)
+        return
+      }
       const emit = (x, y) => {
         this.confetti = {
           x: x,
