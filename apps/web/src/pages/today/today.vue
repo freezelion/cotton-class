@@ -25,6 +25,26 @@
       >
         <mianmian v-if="allDone" mood="wink" :size="112" class="page-today__status-mian" />
         <text class="page-today__status-text">{{ statusText }}</text>
+        <!-- reduced-motion 降级：不撒星，状态卡上淡入一个 ✓ -->
+        <text v-if="reducedMark" class="page-today__status-check">✓</text>
+      </view>
+
+      <!-- 星星彩纸：定位在保存按钮中心，pointer-events:none 不挡点击 -->
+      <view
+        v-if="confetti"
+        class="page-today__confetti"
+        :style="{ left: confetti.x + 'px', top: confetti.y + 'px' }"
+      >
+        <view
+          v-for="star in confetti.stars"
+          :key="star.id"
+          class="page-today__confetti-star"
+          :style="{
+            '--dx': star.dx + 'px',
+            '--dy': star.dy + 'px',
+            animationDelay: star.delay + 'ms'
+          }"
+        ></view>
       </view>
 
       <view v-if="!sessions.length" class="u-empty page-today__empty">
@@ -62,6 +82,7 @@
         <view class="page-today__card-foot">
           <text class="u-note">默认应到已勾上，取消勾选就是没来。</text>
           <button
+            :id="'cc-save-' + item.session.id"
             class="u-btn u-btn--primary page-today__save"
             :class="{ 'u-btn--disabled': savingId === item.session.id }"
             :disabled="savingId === item.session.id"
@@ -81,6 +102,12 @@ import { classColor } from '../../utils/palette.js'
 import { friendlyDateWithWeekday, todayText, weekdayIndex, WEEKDAY_NAMES } from '../../utils/date.js'
 import { toast } from '../../utils/notify.js'
 
+/** 12 颗星的固定迸射偏移（px，相对按钮中心）：纯 CSS 图案，不依赖动画库。 */
+const STAR_BURST = [
+  [-104, -64], [-72, -104], [-28, -124], [20, -120], [64, -100], [108, -60],
+  [-116, -12], [116, -8], [-96, 34], [96, 40], [-56, 62], [58, 66],
+]
+
 export default {
   components: { Mianmian },
   data() {
@@ -90,7 +117,13 @@ export default {
       drafts: {},
       savingId: 0,
       loading: false,
+      confetti: null,
+      reducedMark: false,
     }
+  },
+  onUnload() {
+    if (this._confettiTimer) clearTimeout(this._confettiTimer)
+    this._confettiTimer = 0
   },
   computed: {
     members() {
@@ -175,11 +208,61 @@ export default {
       try {
         await apiSetAttendees(item.session.id, item.draft)
         toast('已保存')
+        this.burstFrom(item.session.id)
         await this.load()
       } catch (err) {
         toast(err && err.message ? err.message : '保存失败，请重试')
       } finally {
         this.savingId = 0
+      }
+    },
+    /** 从对应保存按钮中心迸出 12 颗星；600ms 后清 DOM（reduced-motion 由 CSS 降级为 ✓）。 */
+    burstFrom(sessionId) {
+      const emit = (x, y) => {
+        this.confetti = {
+          x: x,
+          y: y,
+          stars: STAR_BURST.map((offset, index) => ({
+            id: index,
+            dx: offset[0],
+            dy: offset[1],
+            delay: (index % 4) * 16,
+          })),
+        }
+        this.reducedMark = true
+        if (this._confettiTimer) clearTimeout(this._confettiTimer)
+        this._confettiTimer = setTimeout(() => {
+          this.confetti = null
+          this.reducedMark = false
+          this._confettiTimer = 0
+        }, 600)
+      }
+      const fallback = () => {
+        const info = uni.getSystemInfoSync ? uni.getSystemInfoSync() : {}
+        emit((Number(info.windowWidth) || 375) - 110, (Number(info.windowHeight) || 667) - 90)
+      }
+      // H5：直接读按钮 DOM 的视口坐标（uni 包装事件的 target 不是 DOM 节点）
+      if (typeof document !== 'undefined' && document.getElementById) {
+        const el = document.getElementById('cc-save-' + sessionId)
+        if (el && typeof el.getBoundingClientRect === 'function') {
+          const rect = el.getBoundingClientRect()
+          if (rect.width) {
+            emit(rect.left + rect.width / 2, rect.top + rect.height / 2)
+            return
+          }
+        }
+      }
+      // 小程序：用 selectorQuery 取按钮位置
+      try {
+        uni.createSelectorQuery().in(this).select('#cc-save-' + sessionId).boundingClientRect((rect) => {
+          if (rect && rect.width) {
+            emit(rect.left + rect.width / 2, rect.top + rect.height / 2)
+          } else {
+            fallback()
+          }
+        }).exec()
+      } catch (err) {
+        fallback()
       }
     },
     onWizardDone() {
@@ -265,6 +348,69 @@ function addMinutes(time, minutes) {
 .page-today__status--done .page-today__status-text {
   color: #146054;
   font-weight: 700;
+}
+
+/* reduced-motion 时由 CSS 单独放出淡入 ✓；常规模式不显示 */
+.page-today__status-check {
+  display: none;
+}
+
+/* ── 星星彩纸：520ms 动画 + ≤48ms 延迟 = ≤568ms，600ms 清 DOM ── */
+.page-today__confetti {
+  position: fixed;
+  z-index: 9999;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.page-today__confetti-star {
+  position: absolute;
+  left: -14rpx;
+  top: -14rpx;
+  width: 28rpx;
+  height: 28rpx;
+  background-color: #F6BD16;
+  clip-path: polygon(50% 0%, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%);
+  pointer-events: none;
+  animation: cc-star-pop 520ms ease-out both;
+}
+
+@keyframes cc-star-pop {
+  0% {
+    opacity: 1;
+    transform: translate(0, 0) scale(0.4);
+  }
+  55% {
+    opacity: 1;
+    transform: translate(var(--dx), var(--dy)) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--dx), calc(var(--dy) + 16px)) scale(0);
+  }
+}
+
+@keyframes cc-check-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* 不播迸射动画 */
+  .page-today__confetti {
+    display: none;
+  }
+
+  .page-today__status-check {
+    display: block;
+    position: relative;
+    z-index: 1;
+    margin-left: 12rpx;
+    font-size: 40rpx;
+    color: #146054;
+    animation: cc-check-fade 300ms ease-out both;
+  }
 }
 
 .page-today__head-sub {
