@@ -1,8 +1,11 @@
 <template>
   <view class="u-page page-classes">
-    <view class="page-classes__head">
-      <text class="u-title">班级</text>
-      <button class="u-btn u-btn--primary page-classes__add" @click="openWizard">＋ 新增</button>
+    <view class="u-hero page-classes__hero">
+      <view class="u-hero__text">
+        <text class="u-hero__title">班级</text>
+        <text class="u-hero__sub">{{ classes.length }} 个班</text>
+      </view>
+      <image class="u-hero__mascot" src="/static/cotton/cotton_mascot_smile.webp" mode="aspectFit" />
     </view>
 
     <view class="page-classes__filter">
@@ -11,7 +14,7 @@
         :class="{ 'u-chip--on': showArchived }"
         @click="toggleArchived"
       >显示已归档</view>
-      <text class="u-note page-classes__count">{{ classes.length }} 个班</text>
+      <button class="u-btn u-btn--primary page-classes__add" @click="openWizard">＋ 新增</button>
     </view>
 
     <view v-if="!classes.length && !loading" class="u-empty page-classes__empty">
@@ -384,19 +387,6 @@ export default {
 </script>
 
 <style scoped>
-.page-classes__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 20rpx;
-}
-
-.page-classes__add {
-  min-width: 200rpx;
-  padding: 0 28rpx;
-  font-size: 32rpx;
-}
-
 .page-classes__filter {
   display: flex;
   align-items: center;
@@ -404,8 +394,10 @@ export default {
   margin-bottom: 12rpx;
 }
 
-.page-classes__count {
-  margin-right: 12rpx;
+.page-classes__add {
+  min-width: 200rpx;
+  padding: 0 28rpx;
+  font-size: 32rpx;
 }
 
 .page-classes__empty {

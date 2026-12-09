@@ -1,10 +1,11 @@
 <template>
   <view class="u-page page-whoami">
-    <view class="page-whoami__head">
-      <text class="u-title">我是谁？</text>
-      <text class="u-sub page-whoami__family">
-        {{ familyName }} · 点一下头像，输生日就能进去
-      </text>
+    <view class="u-hero page-whoami__hero">
+      <view class="u-hero__text">
+        <text class="u-hero__title">我是谁？</text>
+        <text class="u-hero__sub">{{ familyName }} · 点一下头像，输生日就能进去</text>
+      </view>
+      <image class="u-hero__mascot" src="/static/cotton/cotton_mascot_smile.webp" mode="aspectFit" />
     </view>
 
     <view class="page-whoami__grid">
@@ -208,20 +209,6 @@ export default {
 </script>
 
 <style scoped>
-.page-whoami {
-  padding-top: 40rpx;
-}
-
-.page-whoami__head {
-  margin-bottom: 40rpx;
-}
-
-.page-whoami__family {
-  display: block;
-  margin-top: 8rpx;
-  color: #A8977E;
-}
-
 .page-whoami__grid {
   display: flex;
   flex-wrap: wrap;

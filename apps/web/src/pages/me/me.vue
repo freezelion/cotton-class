@@ -1,9 +1,11 @@
 <template>
   <view class="u-page page-me">
-    <!-- ── 家庭信息 ─────────────────────────────── -->
-    <view class="u-card page-me__family">
-      <text class="u-strong page-me__family-name">{{ familyName }}</text>
-      <text class="u-note">账号 {{ maskedPhone }} · {{ activeMembers.length }} 位成员</text>
+    <view class="u-hero page-me__hero">
+      <view class="u-hero__text">
+        <text class="u-hero__title">{{ familyName }}</text>
+        <text class="u-hero__sub">账号 {{ maskedPhone }} · {{ activeMembers.length }} 位成员</text>
+      </view>
+      <image class="u-hero__mascot" src="/static/cotton/cotton_mascot_smile.webp" mode="aspectFit" />
     </view>
 
     <!-- ── 成员管理 ─────────────────────────────── -->
@@ -498,12 +500,6 @@ export default {
 </script>
 
 <style scoped>
-.page-me__family-name {
-  display: block;
-  font-size: 38rpx;
-  margin-bottom: 6rpx;
-}
-
 .page-me__small-btn {
   min-height: 72rpx;
   padding: 0 24rpx;

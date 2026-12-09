@@ -1,9 +1,11 @@
 <template>
   <view class="u-page page-login">
-    <view class="page-login__brand">
-      <view class="page-login__logo">🌱</view>
-      <text class="u-title">棉花-辅导班管理</text>
-      <text class="u-sub page-login__slogan">一家一号 · 选人定操作</text>
+    <view class="u-hero page-login__hero">
+      <view class="u-hero__text">
+        <text class="u-hero__title">🌱 棉花-辅导班管理</text>
+        <text class="u-hero__sub">一家一号 · 选人定操作</text>
+      </view>
+      <image class="u-hero__mascot" src="/static/cotton/cotton_mascot_smile.webp" mode="aspectFit" />
     </view>
 
     <view class="u-card">
@@ -131,28 +133,6 @@ export default {
 </script>
 
 <style scoped>
-.page-login {
-  padding-top: 80rpx;
-}
-
-.page-login__brand {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  margin-bottom: 48rpx;
-}
-
-.page-login__logo {
-  font-size: 88rpx;
-  line-height: 1.2;
-  margin-bottom: 12rpx;
-}
-
-.page-login__slogan {
-  margin-top: 8rpx;
-  color: #A8977E;
-}
-
 .page-login__error {
   margin-top: 20rpx;
   padding: 16rpx 20rpx;

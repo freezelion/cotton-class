@@ -1,6 +1,14 @@
 <template>
   <view class="u-page page-calendar">
-    <!-- 视图切换 + 区间导航 -->
+    <view class="u-hero page-calendar__hero">
+      <view class="u-hero__text">
+        <text class="u-hero__title">日历</text>
+        <text class="u-hero__sub">{{ rangeText }}</text>
+      </view>
+      <image class="u-hero__mascot" src="/static/cotton/cotton_mascot_smile.webp" mode="aspectFit" />
+    </view>
+
+    <!-- 视图切换 -->
     <view class="page-calendar__bar">
       <view class="page-calendar__switch">
         <view
@@ -14,7 +22,6 @@
           @click="switchView('week')"
         >周</view>
       </view>
-      <text class="u-strong page-calendar__range">{{ rangeText }}</text>
     </view>
 
     <view class="page-calendar__nav">
@@ -276,11 +283,7 @@ export default {
   background-color: #FFFFFF;
   color: #146054;
   font-weight: 700;
-  box-shadow: 0 2rpx 6rpx rgba(31, 35, 40, 0.08);
-}
-
-.page-calendar__range {
-  font-size: 32rpx;
+  box-shadow: 0 2rpx 6rpx rgba(67, 56, 43, 0.08);
 }
 
 .page-calendar__nav {
