@@ -28,6 +28,7 @@
       :key="item.id"
       :item="item"
       :color="colorOf(index)"
+      :soft="softOf(index)"
       :warn-threshold="warnThreshold"
       @open="openDetail"
     />
@@ -47,6 +48,10 @@
     <!-- ── 班级详情 ─────────────────────────────── -->
     <view v-if="detail" class="u-sheet__mask" @click="closeDetail"></view>
     <view v-if="detail" class="u-sheet__panel page-classes__sheet">
+      <!-- 详情头图：同款 banner 放大 200rpx（命中→插画；未命中→马卡龙淡底色块） -->
+      <view class="page-classes__detail-banner" :style="detailCover ? '' : { backgroundColor: detailSoft }">
+        <image v-if="detailCover" class="page-classes__detail-banner-img" :src="detailCover" mode="aspectFill" />
+      </view>
       <view class="u-sheet__head">
         <text class="u-strong">{{ detail.name }}</text>
         <text class="u-note">{{ detail.institution || '未填机构' }}</text>
@@ -207,7 +212,8 @@ import {
   apiListClasses, apiGetSettings,
 } from '../../api/index.js'
 import { auth } from '../../stores/auth.js'
-import { classColor } from '../../utils/palette.js'
+import { classColor, softFill } from '../../utils/palette.js'
+import { matchCover } from '../../utils/covers.js'
 import { todayText, WEEKDAY_NAMES } from '../../utils/date.js'
 import { confirm, toast } from '../../utils/notify.js'
 
@@ -235,6 +241,18 @@ export default {
     members() {
       return auth.members || []
     },
+    /** 详情弹层头图：按班级名匹配插画；未命中回落该班序号淡底色块。 */
+    detailCover() {
+      return this.detail ? matchCover(this.detail.name) : null
+    },
+    detailIndex() {
+      if (!this.detail) return 0
+      const index = this.classes.findIndex((item) => item.id === this.detail.id)
+      return index >= 0 ? index : 0
+    },
+    detailSoft() {
+      return softFill(this.detailIndex)
+    },
   },
   onShow() {
     this.load()
@@ -260,6 +278,10 @@ export default {
     colorOf(index) {
       // class-card 的 color 是 String prop → 传 fill（色点/色带用鲜色）
       return classColor(index).fill
+    },
+    softOf(index) {
+      // banner 未命中插画时的淡底（fill 压白 15%，ink 字 ≥4.5:1）
+      return softFill(index)
     },
     toggleArchived() {
       this.showArchived = !this.showArchived
@@ -398,6 +420,19 @@ export default {
   min-width: 200rpx;
   padding: 0 28rpx;
   font-size: 32rpx;
+}
+
+/* ── 详情弹层头图（200rpx，同款 banner 放大）── */
+.page-classes__detail-banner {
+  flex: 0 0 auto;
+  height: 200rpx;
+  overflow: hidden;
+}
+
+.page-classes__detail-banner-img {
+  display: block;
+  width: 100%;
+  height: 200rpx;
 }
 
 .page-classes__empty {
