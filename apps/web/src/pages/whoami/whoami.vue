@@ -41,7 +41,7 @@
     <view v-if="padMember" class="u-sheet__panel page-whoami__panel">
       <view class="u-sheet__head">
         <text class="u-strong">输入 {{ padMember.name }} 的 PIN</text>
-        <text class="u-note">默认是出生日期（月日），可改。</text>
+        <text class="u-note">默认是出生日期（月日），可改。输完点「确认」进入。</text>
       </view>
 
       <view class="u-sheet__body page-whoami__pad-body">
