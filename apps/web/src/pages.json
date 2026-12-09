@@ -50,7 +50,7 @@
 		}
 	],
 	"tabBar": {
-		"color": "#8B929C",
+		"color": "#7A6C58",
 		"selectedColor": "#1F7A6B",
 		"backgroundColor": "#FFFFFF",
 		"borderStyle": "white",
@@ -78,8 +78,8 @@
 		"navigationBarTextStyle": "white",
 		"navigationBarTitleText": "棉花-辅导班管理",
 		"navigationBarBackgroundColor": "#1F7A6B",
-		"backgroundColor": "#F7F5F1",
+		"backgroundColor": "#FDF8F0",
 		"backgroundColorTop": "#1F7A6B",
-		"backgroundColorBottom": "#F7F5F1"
+		"backgroundColorBottom": "#FDF8F0"
 	}
 }
