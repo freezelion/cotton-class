@@ -17,6 +17,16 @@
         <text class="u-sub page-today__head-sub">{{ weekdayText }}</text>
       </view>
 
+      <!-- 页顶状态卡：未打完报剩余节数；全打完云朵卡 + 棉棉眨眼 -->
+      <view
+        v-if="sessions.length"
+        class="page-today__status"
+        :class="{ 'page-today__status--done': allDone }"
+      >
+        <mianmian v-if="allDone" mood="wink" :size="112" class="page-today__status-mian" />
+        <text class="page-today__status-text">{{ statusText }}</text>
+      </view>
+
       <view v-if="!sessions.length" class="u-empty page-today__empty">
         <text class="u-empty__title">今天没有课</text>
         <text class="u-empty__desc">歇一歇，或者去安排下一门课。</text>
@@ -66,11 +76,13 @@
 <script>
 import { apiListClasses, apiListSessions, apiSetAttendees } from '../../api/index.js'
 import { auth } from '../../stores/auth.js'
+import Mianmian from '../../components/mianmian/mianmian.vue'
 import { classColor } from '../../utils/palette.js'
 import { friendlyDateWithWeekday, todayText, weekdayIndex, WEEKDAY_NAMES } from '../../utils/date.js'
 import { toast } from '../../utils/notify.js'
 
 export default {
+  components: { Mianmian },
   data() {
     return {
       classes: [],
@@ -93,6 +105,21 @@ export default {
     },
     weekdayText() {
       return WEEKDAY_NAMES[weekdayIndex(new Date())] + ' · 今天'
+    },
+    /** 今天还没打卡的课次数（attendees / attended_count 任一有值即算已打）。 */
+    remainingCount() {
+      return this.sessions.filter((session) => {
+        const attended = Number(session && session.attended_count) > 0
+        return !attended && !(session && session.attendees && session.attendees.length)
+      }).length
+    },
+    /** 有课且全部打完 → 云朵卡。 */
+    allDone() {
+      return this.sessions.length > 0 && this.remainingCount === 0
+    },
+    /** 状态卡唯一新增文案（未打完报剩余，全打完报完成）。 */
+    statusText() {
+      return this.allDone ? '今日 ✓ 全部完成' : '今天还有 ' + this.remainingCount + ' 节课'
     },
     /** 课次卡片（含颜色、默认勾选草稿）。 */
     sessionCards() {
@@ -180,6 +207,64 @@ function addMinutes(time, minutes) {
 <style scoped>
 .page-today__head {
   margin-bottom: 24rpx;
+}
+
+/* ── 页顶状态卡（§113 §4：未打报剩余 / 全打云朵印章） ── */
+.page-today__status {
+  display: flex;
+  align-items: center;
+  min-height: 96rpx;
+  padding: 16rpx 24rpx;
+  margin-bottom: 24rpx;
+  background-color: #FFFFFF;
+  border-radius: 28rpx;
+  box-shadow: 0 8rpx 24rpx rgba(203, 161, 116, 0.1);
+}
+
+.page-today__status--done {
+  position: relative;
+  justify-content: center;
+  background-color: #E3F2EC;
+  border-radius: 96rpx 96rpx 28rpx 28rpx;
+}
+
+/* 云朵左右两团：与卡同色，冒出卡片上沿 */
+.page-today__status--done::before,
+.page-today__status--done::after {
+  content: '';
+  position: absolute;
+  top: -20rpx;
+  width: 96rpx;
+  height: 96rpx;
+  border-radius: 50%;
+  background-color: #E3F2EC;
+}
+
+.page-today__status--done::before {
+  left: 8rpx;
+}
+
+.page-today__status--done::after {
+  right: 8rpx;
+}
+
+.page-today__status-mian {
+  position: relative;
+  z-index: 1;
+  margin-right: 12rpx;
+}
+
+.page-today__status-text {
+  position: relative;
+  z-index: 1;
+  font-size: 34rpx;
+  color: #43382B;
+  line-height: 1.4;
+}
+
+.page-today__status--done .page-today__status-text {
+  color: #146054;
+  font-weight: 700;
 }
 
 .page-today__head-sub {
