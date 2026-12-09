@@ -21,30 +21,38 @@
         >显示已归档</view>
       </view>
 
-      <view v-for="member in visibleMembers" :key="member.id" class="page-me__member">
-        <view class="page-me__member-info">
-          <text class="u-strong">{{ member.name }}</text>
-          <text class="u-note">
-            {{ member.relation || (member.role === 'parent' ? '家长' : '家人') }} ·
-            生日 {{ member.birth_date || '未设置' }}
-          </text>
-          <text v-if="member.archived_at" class="u-badge u-badge--plain">已归档</text>
-          <text v-if="member.is_owner" class="u-badge u-badge--owner">家长</text>
+      <view v-for="(member, index) in visibleMembers" :key="member.id" class="page-me__member">
+        <view class="page-me__avatar" :style="{ backgroundColor: avatarBg(index) }">
+          <text
+            class="page-me__avatar-text"
+            :class="{ 'page-me__avatar-text--emoji': hasAvatar(member) }"
+          >{{ avatarText(member) }}</text>
         </view>
-        <view class="page-me__member-actions">
-          <text
-            class="page-me__action"
-            @click="openEditMember(member)"
-          >编辑</text>
-          <text
-            class="page-me__action"
-            :class="{ 'page-me__action--off': !canSetPin(member.id) }"
-            @click="openPinDialog(member)"
-          >改 PIN</text>
-          <text
-            class="page-me__action page-me__action--danger"
-            @click="archiveMember(member)"
-          >{{ member.archived_at ? '取消归档' : '归档' }}</text>
+        <view class="page-me__member-body">
+          <view class="page-me__member-info">
+            <text class="u-strong">{{ member.name }}</text>
+            <text class="u-note">
+              {{ member.relation || (member.role === 'parent' ? '家长' : '家人') }} ·
+              生日 {{ member.birth_date || '未设置' }}
+            </text>
+            <text v-if="member.archived_at" class="u-badge u-badge--plain">已归档</text>
+            <text v-if="member.is_owner" class="u-badge u-badge--owner">家长</text>
+          </view>
+          <view class="page-me__member-actions">
+            <text
+              class="page-me__action"
+              @click="openEditMember(member)"
+            >编辑</text>
+            <text
+              class="page-me__action"
+              :class="{ 'page-me__action--off': !canSetPin(member.id) }"
+              @click="openPinDialog(member)"
+            >改 PIN</text>
+            <text
+              class="page-me__action page-me__action--danger"
+              @click="archiveMember(member)"
+            >{{ member.archived_at ? '取消归档' : '归档' }}</text>
+          </view>
         </view>
       </view>
 
@@ -80,45 +88,52 @@
       <text v-if="!subscriptions.length" class="u-note">还没有订阅。建一个就能把课表加到系统日历。</text>
     </view>
 
-    <!-- ── 设置 ─────────────────────────────────── -->
-    <view class="u-card">
-      <text class="u-strong">设置</text>
+    <!-- ── 设置（分组卡片：块间 ≥48rpx、行高 ≥128rpx）── -->
+    <view class="page-me__settings">
+      <view class="u-card page-me__settings-group">
+        <text class="u-strong">设置</text>
 
-      <view class="u-field">
-        <text class="u-field__label">课时预警阈值</text>
-        <view class="u-field__control page-me__inline">
-          <input
-            class="u-input page-me__num"
-            type="number"
-            :value="String(settings.warn_sessions_threshold)"
-            @input="onSettingInput('warn_sessions_threshold', $event)"
-          />
-          <text class="u-note">剩 ≤ 这个数就提醒</text>
+        <view class="u-field page-me__settings-row">
+          <text class="u-field__label">课时预警阈值</text>
+          <view class="u-field__control page-me__inline">
+            <input
+              class="u-input page-me__num"
+              type="number"
+              :value="String(settings.warn_sessions_threshold)"
+              @input="onSettingInput('warn_sessions_threshold', $event)"
+            />
+            <text class="u-note">剩 ≤ 这个数就提醒</text>
+          </view>
         </view>
       </view>
 
-      <view class="u-field page-me__setting-block">
-        <text class="u-field__label">周起始日</text>
-        <view class="page-me__weekstart">
-          <view
-            v-for="(name, index) in WEEKDAY_NAMES"
-            :key="index"
-            class="u-chip"
-            :class="{ 'u-chip--on': Number(settings.week_start) === index }"
-            @click="setWeekStart(index)"
-          >{{ name }}</view>
+      <view class="u-card page-me__settings-group">
+        <text class="u-strong">周起始日</text>
+
+        <view class="page-me__setting-block">
+          <view class="page-me__weekstart">
+            <view
+              v-for="(name, index) in WEEKDAY_NAMES"
+              :key="index"
+              class="u-chip"
+              :class="{ 'u-chip--on': Number(settings.week_start) === index }"
+              @click="setWeekStart(index)"
+            >{{ name }}</view>
+          </view>
         </view>
       </view>
 
-      <view class="page-me__setting-actions">
-        <button class="u-btn u-btn--ghost u-col" @click="saveSettings">保存设置</button>
-        <button class="u-btn u-btn--ghost u-col" @click="exportData">导出 JSON</button>
-      </view>
+      <view class="u-card page-me__settings-group">
+        <view class="page-me__setting-actions">
+          <button class="u-btn u-btn--ghost u-col" @click="saveSettings">保存设置</button>
+          <button class="u-btn u-btn--ghost u-col" @click="exportData">导出 JSON</button>
+        </view>
 
-      <view v-if="exportText" class="page-me__export">
-        <text class="u-note">H5 会直接下载文件；也可以复制下面的内容：</text>
-        <textarea class="page-me__export-box" :value="exportText" />
-        <button class="u-btn u-btn--ghost u-btn--block" @click="copyExport">复制这份 JSON</button>
+        <view v-if="exportText" class="page-me__export">
+          <text class="u-note">H5 会直接下载文件；也可以复制下面的内容：</text>
+          <textarea class="page-me__export-box" :value="exportText" />
+          <button class="u-btn u-btn--ghost u-btn--block" @click="copyExport">复制这份 JSON</button>
+        </view>
       </view>
     </view>
 
@@ -188,6 +203,7 @@ import { CAPABILITIES, memberMutationError } from '../../utils/capabilities.js'
 import { maskPhone } from '../../utils/validate.js'
 import { confirm, toast } from '../../utils/notify.js'
 import { WEEKDAY_NAMES } from '../../utils/date.js'
+import { avatarColor } from '../../utils/palette.js'
 
 const APP_VERSION = '1.0.0'
 
@@ -242,6 +258,18 @@ export default {
     },
     toggleArchived() {
       this.showArchived = !this.showArchived
+    },
+    /* ── 成员头像（pastel 圆底 + emoji，无 avatar 回落首字）── */
+    hasAvatar(member) {
+      return !!(member && typeof member.avatar === 'string' && member.avatar.trim())
+    },
+    avatarText(member) {
+      if (this.hasAvatar(member)) return String(member.avatar).trim()
+      const name = String((member && member.name) || '').trim()
+      return name ? name.slice(0, 1) : '?'
+    },
+    avatarBg(index) {
+      return avatarColor(index)
     },
     /* ── 成员 ─────────────────────────────── */
     openAddMember() {
@@ -481,8 +509,39 @@ export default {
 }
 
 .page-me__member {
+  display: flex;
+  align-items: center;
   padding: 20rpx 0;
   border-bottom: 2rpx solid #F0EDE7;
+}
+
+.page-me__avatar {
+  flex: 0 0 96rpx;
+  width: 96rpx;
+  height: 96rpx;
+  margin-right: 20rpx;
+  border-radius: 50%;
+  border: 2rpx solid #FFFFFF;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.page-me__avatar-text {
+  font-size: 40rpx;
+  font-weight: 700;
+  color: #1F2328;
+}
+
+.page-me__avatar-text--emoji {
+  font-size: 52rpx;
+  font-weight: 400;
+  line-height: 1;
+}
+
+.page-me__member-body {
+  flex: 1;
+  min-width: 0;
 }
 
 .page-me__member-info {
@@ -543,8 +602,23 @@ export default {
   margin-right: 16rpx;
 }
 
+.page-me__settings {
+  display: flex;
+  flex-direction: column;
+  gap: 48rpx;
+}
+
+.page-me__settings-group {
+  margin-bottom: 0;
+}
+
+.page-me__settings-row {
+  min-height: 128rpx;
+}
+
 .page-me__setting-block {
   display: block;
+  min-height: 128rpx;
   padding: 20rpx 0;
 }
 
