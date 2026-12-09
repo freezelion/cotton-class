@@ -275,7 +275,8 @@ async function main() {
   // ── 第二门课（4 节）→ 打卡 1 节 → 果汁瓶红态 ────
   await createClass(page, '游泳课', 4, weekdayName)
   await gotoPage(page, '/pages/today/today', '.page-today__card')
-  await page.locator('.page-today__card').filter({ hasText: '游泳课' }).locator('button').filter({ hasText: '保存' }).click()
+  // uni-app 把 <button> 编译成 <uni-button> → 必须用 .page-today__save 类选择器（btn() 同款兼容写法）
+  await page.locator('.page-today__card').filter({ hasText: '游泳课' }).locator('uni-button.page-today__save, button.page-today__save').first().click()
   await page.waitForTimeout(800)
   await gotoPage(page, '/pages/classes/classes', '.cc-classcard__bottle')
   await shot(page, '21-果汁瓶红态.png')
@@ -320,7 +321,7 @@ async function main() {
   await rmPage.emulateMedia({ reducedMotion: 'reduce' })
   await gotoPage(rmPage, '/pages/today/today', '.page-today__card')
   const rmCard = rmPage.locator('.page-today__card').filter({ hasText: '瑜伽课' })
-  await rmCard.locator('button').filter({ hasText: '保存' }).click()
+  await rmCard.locator('uni-button.page-today__save, button.page-today__save').first().click()
   await rmPage.waitForTimeout(120)
   const rmConfetti = await rmPage.locator('.page-today__confetti').count()
   const rmCheck = await rmPage.locator('.page-today__status-check').count()
