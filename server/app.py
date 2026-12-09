@@ -84,14 +84,6 @@ app.include_router(payments_router)
 app.include_router(settings_router)
 app.include_router(ical_router)
 
-# ── 可选静态托管（自部署单容器用）────────────────────────
-#   COTTON_STATIC 指向前端构建产物目录（apps/web/dist/build/h5）时，
-#   把 H5 挂在 / 上；未设置则纯 API 服务（官方实例由 Caddy 托管静态）。
-_static_dir = os.environ.get("COTTON_STATIC")
-if _static_dir and os.path.isdir(_static_dir):
-    app.mount("/", StaticFiles(directory=_static_dir, html=True), name="static")
-
-
 @app.get("/api/health")
 def health():
     """存活探测（公开端点，不查库也能 200）。"""
@@ -104,3 +96,11 @@ def root():
     """服务信息（不泄露任何家庭数据）。"""
     return {"ok": True, "service": "cotton-class", "version": __version__,
             "docs": "/docs"}
+
+
+# ── 可选静态托管（必须最后挂载：FastAPI 按注册顺序匹配）────
+#   COTTON_STATIC 指向前端构建产物目录时把 H5 挂在 / 上兜底。
+#   ⚠️ 曾因放在 /api/health 之前挂载，把后面所有路由吞掉（生产 404，本地无 env 不复现）。
+_static_dir = os.environ.get("COTTON_STATIC")
+if _static_dir and os.path.isdir(_static_dir):
+    app.mount("/", StaticFiles(directory=_static_dir, html=True), name="static")
