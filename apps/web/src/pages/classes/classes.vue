@@ -255,7 +255,8 @@ export default {
       }
     },
     colorOf(index) {
-      return classColor(index)
+      // class-card 的 color 是 String prop → 传 fill（色点/色带用鲜色）
+      return classColor(index).fill
     },
     toggleArchived() {
       this.showArchived = !this.showArchived

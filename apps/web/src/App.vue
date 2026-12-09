@@ -33,8 +33,8 @@ export default {
    ============================================================ */
 
 page {
-  background-color: #F7F5F1;
-  color: #1F2328;
+  background-color: #FDF8F0;
+  color: #43382B;
   font-size: 32rpx;
   line-height: 1.5;
   font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB",
@@ -48,7 +48,7 @@ view, text, button, input, textarea, scroll-view {
 /* ── 页面骨架 ─────────────────────────────────── */
 .u-page {
   min-height: 100vh;
-  background-color: #F7F5F1;
+  background-color: #FDF8F0;
   padding: 24rpx 24rpx 48rpx;
 }
 
@@ -60,8 +60,8 @@ view, text, button, input, textarea, scroll-view {
 /* ── 卡片 ─────────────────────────────────────── */
 .u-card {
   background-color: #FFFFFF;
-  border-radius: 20rpx;
-  box-shadow: 0 4rpx 16rpx rgba(31, 35, 40, 0.06);
+  border-radius: 28rpx;
+  box-shadow: 0 8rpx 24rpx rgba(203, 161, 116, 0.1);
   padding: 24rpx;
   margin-bottom: 24rpx;
 }
@@ -83,23 +83,23 @@ view, text, button, input, textarea, scroll-view {
 .u-title {
   font-size: 40rpx;
   font-weight: 700;
-  color: #1F2328;
+  color: #43382B;
   line-height: 1.35;
 }
 
 .u-sub {
   font-size: 30rpx;
-  color: #5A6069;
+  color: #7A6C58;
 }
 
 .u-muted {
   font-size: 28rpx;
-  color: #8B929C;
+  color: #A8977E;
 }
 
 .u-note {
   font-size: 26rpx;
-  color: #8B929C;
+  color: #A8977E;
   line-height: 1.6;
 }
 
@@ -107,12 +107,12 @@ view, text, button, input, textarea, scroll-view {
   font-size: 56rpx;
   font-weight: 700;
   line-height: 1.2;
-  color: #1F2328;
+  color: #43382B;
 }
 
 .u-strong {
   font-weight: 700;
-  color: #1F2328;
+  color: #43382B;
 }
 
 /* ── 按钮 ─────────────────────────────────────── */
@@ -129,7 +129,7 @@ view, text, button, input, textarea, scroll-view {
   line-height: 1.3;
   border: 2rpx solid transparent;
   background-color: #FFFFFF;
-  color: #1F2328;
+  color: #43382B;
 }
 
 /* uni-app button 的默认伪元素边框要清掉 */
@@ -150,19 +150,19 @@ view, text, button, input, textarea, scroll-view {
 
 .u-btn--ghost {
   border-color: #D8D3C9;
-  color: #5A6069;
+  color: #7A6C58;
   background-color: #FFFFFF;
 }
 
 .u-btn--soft {
-  background-color: #E6F2EF;
+  background-color: #E3F2EC;
   color: #146054;
 }
 
 .u-btn--danger {
   background-color: #FDECEC;
   color: #C92A2A;
-  border-color: #F5C2C2;
+  border-color: #F6C9C9;
 }
 
 .u-btn--block {
@@ -182,14 +182,14 @@ view, text, button, input, textarea, scroll-view {
   padding: 0 24rpx;
   margin: 0 12rpx 12rpx 0;
   border-radius: 999rpx;
-  background-color: #F2EFE9;
-  color: #5A6069;
+  background-color: #F5F3EE;
+  color: #7A6C58;
   font-size: 30rpx;
   border: 2rpx solid transparent;
 }
 
 .u-chip--on {
-  background-color: #E6F2EF;
+  background-color: #E3F2EC;
   color: #146054;
   border-color: #1F7A6B;
   font-weight: 600;
@@ -201,13 +201,13 @@ view, text, button, input, textarea, scroll-view {
   align-items: center;
   min-height: 104rpx;
   padding: 12rpx 0;
-  border-bottom: 2rpx solid #F0EDE7;
+  border-bottom: 2rpx solid #F3EADC;
 }
 
 .u-field__label {
   flex: 0 0 180rpx;
   font-size: 32rpx;
-  color: #5A6069;
+  color: #7A6C58;
 }
 
 .u-field__control {
@@ -217,7 +217,7 @@ view, text, button, input, textarea, scroll-view {
 
 .u-field__value {
   font-size: 32rpx;
-  color: #1F2328;
+  color: #43382B;
 }
 
 .u-field__value--placeholder {
@@ -227,7 +227,7 @@ view, text, button, input, textarea, scroll-view {
 .u-input {
   width: 100%;
   font-size: 32rpx;
-  color: #1F2328;
+  color: #43382B;
   height: 56rpx;
 }
 
@@ -263,7 +263,7 @@ view, text, button, input, textarea, scroll-view {
 .u-sheet__head {
   flex: 0 0 auto;
   padding: 28rpx 24rpx 16rpx;
-  border-bottom: 2rpx solid #F0EDE7;
+  border-bottom: 2rpx solid #F3EADC;
 }
 
 .u-sheet__body {
@@ -278,7 +278,7 @@ view, text, button, input, textarea, scroll-view {
   flex: 0 0 auto;
   padding: 16rpx 24rpx calc(16rpx + constant(safe-area-inset-bottom));
   padding-bottom: calc(16rpx + env(safe-area-inset-bottom));
-  border-top: 2rpx solid #F0EDE7;
+  border-top: 2rpx solid #F3EADC;
   background-color: #FFFFFF;
 }
 
@@ -291,13 +291,13 @@ view, text, button, input, textarea, scroll-view {
 .u-empty__title {
   font-size: 36rpx;
   font-weight: 600;
-  color: #1F2328;
+  color: #43382B;
   margin-bottom: 12rpx;
 }
 
 .u-empty__desc {
   font-size: 30rpx;
-  color: #8B929C;
+  color: #A8977E;
   line-height: 1.6;
 }
 
@@ -327,12 +327,12 @@ view, text, button, input, textarea, scroll-view {
   border-radius: 999rpx;
   font-size: 24rpx;
   line-height: 1;
-  background-color: #F2EFE9;
-  color: #5A6069;
+  background-color: #F5F3EE;
+  color: #7A6C58;
 }
 
 .u-badge--owner {
-  background-color: #E6F2EF;
+  background-color: #E3F2EC;
   color: #146054;
 }
 
@@ -347,14 +347,14 @@ view, text, button, input, textarea, scroll-view {
 }
 
 .u-badge--plain {
-  background-color: #F2EFE9;
-  color: #8B929C;
+  background-color: #F5F3EE;
+  color: #A8977E;
 }
 
 /* ── 分隔线 ───────────────────────────────────── */
 .u-divider {
   height: 2rpx;
-  background-color: #F0EDE7;
+  background-color: #F3EADC;
   margin: 20rpx 0;
 }
 

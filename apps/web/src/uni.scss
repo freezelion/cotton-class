@@ -84,22 +84,24 @@ $uni-font-size-paragraph: 15px;
 /* 品牌色 */
 $cc-primary: #1F7A6B;            // 主色（沉稳青绿）
 $cc-primary-deep: #146054;       // 主色按下态
-$cc-primary-soft: #E6F2EF;       // 主色浅底
+$cc-primary-soft: #E3F2EC;       // 主色浅底
 $cc-accent: #1971C2;             // 强调蓝（共享池标记）
 $cc-accent-soft: #E7F0FA;
 $cc-danger: #C92A2A;             // 危险 / 预警（余额不足）
 $cc-danger-soft: #FDECEC;
+$cc-danger-border: #F6C9C9;      // 危险色描边
 $cc-warn: #B7791F;               // 一般提醒
 $cc-warn-soft: #FDF3E0;
 
 /* 中性色 */
-$cc-bg: #F7F5F1;                 // 页面底（暖纸色）
+$cc-bg: #FDF8F0;                 // 页面底（奶油白）
 $cc-surface: #FFFFFF;            // 卡片面
-$cc-line: #E5E1DA;               // 分隔线
-$cc-text: #1F2328;               // 主文字
-$cc-text-2: #5A6069;             // 次文字
-$cc-text-3: #8B929C;             // 弱文字 / 占位
+$cc-line: #F3EADC;               // 分隔线
+$cc-text: #43382B;               // 主文字（暖棕黑）
+$cc-text-2: #7A6C58;             // 次文字
+$cc-text-3: #A8977E;             // 弱文字 / 占位
 $cc-disabled: #C3C7CD;
+$cc-neutral: #F5F3EE;            // 中性块底（chip / badge）
 
 /* 字号（老人可读：正文 ≥16px） */
 $cc-fs-body: 32rpx;              // 16px 正文
@@ -123,10 +125,10 @@ $cc-gap-lg: 32rpx;
 $cc-gap-xl: 48rpx;
 
 /* 圆角与阴影 */
-$cc-radius: 20rpx;
+$cc-radius: 28rpx;
 $cc-radius-lg: 28rpx;
 $cc-radius-pill: 999rpx;
-$cc-shadow: 0 4rpx 16rpx rgba(31, 35, 40, 0.06);
+$cc-shadow: 0 8rpx 24rpx rgba(203, 161, 116, 0.1);
 $cc-shadow-up: 0 -6rpx 24rpx rgba(31, 35, 40, 0.10);
 
 /* 班级调色板（family 内序号取色，8 色调色板） */
