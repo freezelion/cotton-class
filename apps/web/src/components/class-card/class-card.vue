@@ -23,6 +23,17 @@
       <text class="cc-classcard__schedule">{{ scheduleText }}</text>
     </view>
 
+    <!-- 果汁瓶：已用课时=液面高度；剩≤阈值转红+角标；「不限」态不画瓶 -->
+    <view v-if="showBottle" class="cc-classcard__bottle-row">
+      <view class="cc-classcard__bottle" :class="{ 'cc-classcard__bottle--low': bottleLow }">
+        <view class="cc-classcard__bottle-neck"></view>
+        <view class="cc-classcard__bottle-body">
+          <view class="cc-classcard__bottle-liquid" :style="{ height: bottleFill }"></view>
+        </view>
+      </view>
+      <text v-if="bottleLow" class="cc-classcard__bottle-flag">快见底啦</text>
+    </view>
+
     <view v-if="progressPct !== null" class="cc-classcard__progress">
       <view class="cc-classcard__progress-bg">
         <view
@@ -87,6 +98,25 @@ export default {
     },
     unlimited() {
       return this.item.remaining ? this.item.remaining.quota_text === '不限' : true
+    },
+    /** 果汁瓶只在「有限课时」且 total_sessions 是有效数字时出现；None=不限态不画瓶。 */
+    bottleTotal() {
+      const total = this.item.total_sessions
+      return typeof total === 'number' && total > 0 ? total : null
+    },
+    showBottle() {
+      return !this.unlimited && this.bottleTotal !== null
+    },
+    /** 液面高度 = 已用 / 总数（0~100%）。 */
+    bottleFill() {
+      if (!this.showBottle) return '0%'
+      const used = Number(this.item.used_sessions) || 0
+      const pct = Math.round(used * 1000 / this.bottleTotal) / 10
+      return Math.min(100, Math.max(0, pct)) + '%'
+    },
+    /** 剩≤预警阈值（默认 3 节）→ 红色液面 + 角标。 */
+    bottleLow() {
+      return this.showBottle && this.remaining !== null && this.remaining <= this.warnThreshold
     },
     /** 余额胶囊文案。 */
     quotaText() {
@@ -200,7 +230,7 @@ export default {
 
 .cc-classcard__quota--plain {
   background-color: #F2EFE9;
-  color: #8B929C;
+  color: #5A6069;
 }
 
 .cc-classcard__schedule {
@@ -209,6 +239,68 @@ export default {
   text-align: right;
   flex: 1;
   margin-left: 16rpx;
+}
+
+/* 果汁瓶：瓶口 + 圆角矩形瓶身 + 液面（纯 CSS，无图片/动画依赖） */
+.cc-classcard__bottle-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  margin-top: 16rpx;
+}
+
+.cc-classcard__bottle {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 56rpx;
+  height: 104rpx;
+}
+
+.cc-classcard__bottle-neck {
+  width: 24rpx;
+  height: 16rpx;
+  border: 3rpx solid #B9C7C0;
+  border-bottom: none;
+  border-radius: 8rpx 8rpx 0 0;
+  background-color: #FFFFFF;
+}
+
+.cc-classcard__bottle-body {
+  position: relative;
+  width: 56rpx;
+  height: 84rpx;
+  overflow: hidden;
+  border: 3rpx solid #B9C7C0;
+  border-radius: 12rpx 12rpx 18rpx 18rpx;
+  background-color: #F7F5F1;
+}
+
+.cc-classcard__bottle-liquid {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background-color: #61C3A5;
+}
+
+.cc-classcard__bottle--low .cc-classcard__bottle-neck,
+.cc-classcard__bottle--low .cc-classcard__bottle-body {
+  border-color: #C92A2A;
+}
+
+.cc-classcard__bottle--low .cc-classcard__bottle-liquid {
+  background-color: #C92A2A;
+}
+
+.cc-classcard__bottle-flag {
+  margin: 0 0 8rpx 12rpx;
+  padding: 4rpx 14rpx;
+  border-radius: 999rpx;
+  background-color: #FDECEC;
+  color: #A32020;
+  font-size: 24rpx;
+  line-height: 1.4;
 }
 
 .cc-classcard__progress {

@@ -463,7 +463,7 @@ function addMinutes(time, minutes) {
 .page-today__head-sub {
   display: block;
   margin-top: 4rpx;
-  color: #8B929C;
+  color: #7A6C58;
 }
 
 .page-today__guide-head {
@@ -473,7 +473,7 @@ function addMinutes(time, minutes) {
 .page-today__guide-sub {
   display: block;
   margin-top: 8rpx;
-  color: #8B929C;
+  color: #7A6C58;
 }
 
 .page-today__empty {
@@ -542,5 +542,10 @@ function addMinutes(time, minutes) {
   min-width: 200rpx;
   padding: 0 24rpx;
   font-size: 32rpx;
+}
+
+/* 对比度 ≥4.5:1（§113 §7.5）：本页辅助文字加深到 ink-2 */
+.page-today :deep(.u-note) {
+  color: #7A6C58;
 }
 </style>

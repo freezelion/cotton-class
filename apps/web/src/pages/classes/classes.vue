@@ -475,4 +475,17 @@ export default {
   text-align: center;
   margin-top: 12rpx;
 }
+
+/* 对比度 ≥4.5:1（§113 §7.5）：本页及其卡片内提示字/徽标统一加深 */
+.page-classes :deep(.u-note) {
+  color: #7A6C58;
+}
+
+.page-classes :deep(.u-badge--plain) {
+  color: #5A6069;
+}
+
+.page-classes :deep(.u-badge--shared) {
+  color: #175E9E;
+}
 </style>
