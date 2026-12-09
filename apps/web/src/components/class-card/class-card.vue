@@ -1,14 +1,18 @@
 <template>
   <view class="u-card cc-classcard" @click="$emit('open', item)">
-    <!-- 头部：名称 + 徽标 -->
-    <view class="cc-classcard__head">
-      <view class="cc-classcard__title">
-        <view class="cc-classcard__dot" :style="{ backgroundColor: color }"></view>
-        <text class="u-strong cc-classcard__name">{{ item.name }}</text>
-      </view>
-      <view class="cc-classcard__badges">
-        <text v-if="item.shared" class="u-badge u-badge--shared">⇄ 共享</text>
-        <text v-if="item.status === 'archived'" class="u-badge u-badge--plain">已归档</text>
+    <!-- 头图 banner（§114）：命中关键词→插画铺满+白字浮层；未命中→马卡龙淡底色块（ink 字） -->
+    <view class="cc-classcard__banner" :style="cover ? '' : { backgroundColor: soft }">
+      <image v-if="cover" class="cc-classcard__banner-img" :src="cover" mode="aspectFill" />
+      <view class="cc-classcard__banner-row">
+        <view class="cc-classcard__dot" :style="{ backgroundColor: cover ? '#FFFFFF' : color }"></view>
+        <text
+          class="cc-classcard__name"
+          :class="{ 'cc-classcard__name--cover': !!cover }"
+        >{{ item.name }}</text>
+        <view class="cc-classcard__badges">
+          <text v-if="item.shared" class="u-badge u-badge--shared">⇄ 共享</text>
+          <text v-if="item.status === 'archived'" class="u-badge u-badge--plain">已归档</text>
+        </view>
       </view>
     </view>
 
@@ -80,6 +84,7 @@
 
 <script>
 import { WEEKDAY_NAMES } from '../../utils/date.js'
+import { matchCover } from '../../utils/covers.js'
 
 export default {
   props: {
@@ -87,11 +92,17 @@ export default {
     item: { type: Object, required: true },
     /** 该班在本家庭的序号色。 */
     color: { type: String, default: '#2E7D6F' },
+    /** 未命中插画时的 banner 淡底（softFill：fill 压白 15%，保证 ink 字 ≥4.5:1）。 */
+    soft: { type: String, default: '#F3EADC' },
     /** 课时预警阈值（settings.warn_sessions_threshold）。 */
     warnThreshold: { type: Number, default: 3 },
   },
   emits: ['open'],
   computed: {
+    /** 班级名 → 插画封面；未命中 null → 马卡龙色块 banner。 */
+    cover() {
+      return matchCover(this.item.name)
+    },
     remaining() {
       const left = this.item.remaining ? this.item.remaining.sessions_left : null
       return typeof left === 'number' ? left : null
@@ -169,13 +180,29 @@ export default {
 </script>
 
 <style scoped>
-.cc-classcard__head {
+/* ── 头图 banner：140rpx，顶到卡边（u-card 内边距 24rpx 用负 margin 抵消）── */
+.cc-classcard__banner {
+  position: relative;
   display: flex;
-  align-items: center;
-  justify-content: space-between;
+  align-items: flex-end;
+  min-height: 140rpx;
+  margin: -24rpx -24rpx 20rpx;
+  padding: 16rpx 24rpx;
+  border-radius: 28rpx 28rpx 0 0;   /* 卡面圆角 28rpx 不变，banner 只圆上角 */
+  overflow: hidden;
 }
 
-.cc-classcard__title {
+.cc-classcard__banner-img {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.cc-classcard__banner-row {
+  position: relative;
+  z-index: 1;
   display: flex;
   align-items: center;
   flex: 1;
@@ -187,15 +214,30 @@ export default {
   height: 20rpx;
   border-radius: 50%;
   margin-right: 12rpx;
+  flex-shrink: 0;
 }
 
 .cc-classcard__name {
   font-size: 36rpx;
+  font-weight: 700;
+  color: #43382B;
+  flex: 1;
+  min-width: 0;
+}
+
+/* 插画上白字浮层：深棕半透明胶囊兜底，白字对混合底 ≥4.5:1 */
+.cc-classcard__name--cover {
+  flex: 0 1 auto;
+  padding: 6rpx 20rpx;
+  border-radius: 999rpx;
+  background-color: rgba(67, 56, 43, 0.75);
+  color: #FFFFFF;
 }
 
 .cc-classcard__badges {
   display: flex;
   align-items: center;
+  flex-shrink: 0;
 }
 
 .cc-classcard__org {
