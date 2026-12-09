@@ -168,6 +168,8 @@ export default {
         birth_date: this.form.birthDate,
         role: this.form.role,
         is_owner: this.member ? !!this.member.is_owner : false,
+        // 动物头像透传：编辑时沿用原头像，新建时为 None（None 合法）
+        avatar: this.member && this.member.avatar ? this.member.avatar : null,
       })
     },
   },

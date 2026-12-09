@@ -264,6 +264,7 @@ export default {
               relation: payload.relation,
               birth_date: payload.birth_date,
               role: payload.role,
+              avatar: payload.avatar || null,
             },
           })
         } else {
@@ -274,6 +275,7 @@ export default {
               relation: payload.relation,
               birth_date: payload.birth_date,
               role: payload.role,
+              avatar: payload.avatar || null,
             },
           })
         }

@@ -158,6 +158,58 @@ def test_me_returns_family_and_members(client, register, login):
     assert kid["has_default_pin"] is True
 
 
+# ── 动物头像（§113 §3）────────────────────────────────
+def test_register_avatar_roundtrip(client, register, login, db_env):
+    """注册带 avatar → 落库 → 回读一致（注册响应 / /api/me / 库里都是同一只）。"""
+    payload = register(members=[
+        {"name": "小明", "birth_date": "2015-11-02", "role": "student", "avatar": "🐰"},
+        {"name": "小红", "birth_date": "2016-03-04", "role": "student", "avatar": "🦊"},
+    ])
+    kid = [m for m in payload["members"] if m["name"] == "小明"][0]
+    fox = [m for m in payload["members"] if m["name"] == "小红"][0]
+    assert kid["avatar"] == "🐰"
+    assert fox["avatar"] == "🦊"
+
+    token = login()
+    resp = client.get("/api/me", headers={"Authorization": "Bearer %s" % token})
+    assert resp.status_code == 200
+    members = resp.json()["members"]
+    assert [m for m in members if m["name"] == "小明"][0]["avatar"] == "🐰"
+    assert [m for m in members if m["name"] == "小红"][0]["avatar"] == "🦊"
+
+    conn = db.connect()
+    try:
+        rows = {r["name"]: r["avatar"] for r in
+                conn.execute("SELECT name, avatar FROM members").fetchall()}
+    finally:
+        conn.close()
+    assert rows["小明"] == "🐰"
+    assert rows["小红"] == "🦊"
+
+
+def test_avatar_absent_is_null_everywhere(client, register, login, db_env):
+    """老 payload（没有 avatar）→ 全链 NULL，不报错（向后兼容）。"""
+    payload = register(members=[
+        {"name": "小明", "birth_date": "2015-11-02", "role": "student"},
+    ])
+    kid = [m for m in payload["members"] if m["name"] == "小明"][0]
+    assert kid["avatar"] is None
+
+    token = login()
+    resp = client.get("/api/me", headers={"Authorization": "Bearer %s" % token})
+    assert resp.status_code == 200
+    members = resp.json()["members"]
+    assert [m for m in members if m["name"] == "小明"][0]["avatar"] is None
+
+    conn = db.connect()
+    try:
+        row = conn.execute("SELECT avatar FROM members WHERE name = ?",
+                           ("小明",)).fetchone()
+    finally:
+        conn.close()
+    assert row["avatar"] is None
+
+
 def test_me_sliding_renewal(client, register, login, db_env):
     """剩余不足 7 天 → 自动续到 30 天后。"""
     register()
