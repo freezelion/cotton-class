@@ -1,0 +1,4 @@
+# 反代示例：把 class.example.com 指到本机 :8300（Caddy 自动 HTTPS）
+class.example.com {
+	reverse_proxy 127.0.0.1:8300
+}

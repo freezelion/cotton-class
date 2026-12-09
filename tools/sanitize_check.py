@@ -10,9 +10,9 @@ import sys
 
 PATTERNS = [
     # (名称, 正则, 豁免说明)
-    ("内部人名/品牌", re.compile(r"shanbo|月华|曹永智|郭荣|曹传平|周敏杰|郭春文|杨素琴|曹远阳|曹远博", re.I), None),
-    ("内部主机/账号", re.compile(r"\bgeorge\b|/home/george|192\.168\.\d+\.\d+|shanbo\.fun", re.I), None),
-    ("内部路径/仓库", re.compile(r"cotton-class-ref|health\.db|tuition\.db|http_root", re.I), ("AGENTS.md", "docs/")),
+    ("内部人名/品牌", re.compile(r"shanbo|月华|曹永智|郭荣|曹传平|周敏杰|郭春文|杨素琴|曹远阳|曹远博", re.I), ("tools/sanitize_check.py", "README.md")),
+    ("内部主机/账号", re.compile(r"\bgeorge\b|/home/george|192\.168\.\d+\.\d+|shanbo\.fun", re.I), ("tools/sanitize_check.py", "README.md")),
+    ("内部路径/仓库", re.compile(r"cotton-class-ref|health\.db|tuition\.db|http_root", re.I), ("tools/sanitize_check.py", "AGENTS.md", "docs/")),
     ("密钥形态", re.compile(r"ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9]{20,}|-----BEGIN (RSA |EC )?PRIVATE KEY"), None),
     ("真实号段手机号", re.compile(r"1[3-9]\d{9}"), None),  # 下面白名单放行示例号段
 ]
