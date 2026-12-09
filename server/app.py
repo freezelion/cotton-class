@@ -7,10 +7,12 @@
     否则 401 —— **不存在"某个路由忘了加依赖"的漏网可能**。
 """
 
+import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 from . import __version__, config, db, deps, helpers
 from .attendance import router as attendance_router
@@ -81,6 +83,13 @@ app.include_router(attendance_router)
 app.include_router(payments_router)
 app.include_router(settings_router)
 app.include_router(ical_router)
+
+# ── 可选静态托管（自部署单容器用）────────────────────────
+#   COTTON_STATIC 指向前端构建产物目录（apps/web/dist/build/h5）时，
+#   把 H5 挂在 / 上；未设置则纯 API 服务（官方实例由 Caddy 托管静态）。
+_static_dir = os.environ.get("COTTON_STATIC")
+if _static_dir and os.path.isdir(_static_dir):
+    app.mount("/", StaticFiles(directory=_static_dir, html=True), name="static")
 
 
 @app.get("/api/health")

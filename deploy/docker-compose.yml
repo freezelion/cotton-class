@@ -1,0 +1,14 @@
+services:
+  cotton:
+    build: .
+    ports:
+      - "127.0.0.1:8300:8300"     # 只绑本机，反代(Caddy/Nginx)在前面出 HTTPS
+    environment:
+      COTTON_DB: /data/cotton.db
+      COTTON_REG_RATE_PER_HOUR: "5"   # 公开实例防滥用；自用改 0 关闭
+    volumes:
+      - cotton-data:/data
+    restart: unless-stopped
+
+volumes:
+  cotton-data:
