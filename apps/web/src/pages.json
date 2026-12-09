@@ -13,6 +13,12 @@
 			}
 		},
 		{
+			"path": "pages/register-success/register-success",
+			"style": {
+				"navigationBarTitleText": "注册"
+			}
+		},
+		{
 			"path": "pages/whoami/whoami",
 			"style": {
 				"navigationBarTitleText": "我是谁"

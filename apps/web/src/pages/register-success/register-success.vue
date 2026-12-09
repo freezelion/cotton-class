@@ -1,0 +1,62 @@
+<template>
+  <view class="u-page page-regsuccess">
+    <!-- 3 颗静态星（纯 CSS 图形，无图片 / 无文案） -->
+    <view class="page-regsuccess__stars">
+      <view class="page-regsuccess__star"></view>
+      <view class="page-regsuccess__star"></view>
+      <view class="page-regsuccess__star"></view>
+    </view>
+
+    <mianmian mood="wink" :size="240" />
+
+    <!-- 复用注册页已有的成功文案，不新增文案 -->
+    <text class="u-title page-regsuccess__title">注册成功，欢迎加入</text>
+
+    <button class="u-btn u-btn--primary u-btn--block page-regsuccess__ok" @click="goWhoami">确定</button>
+  </view>
+</template>
+
+<script>
+import Mianmian from '../../components/mianmian/mianmian.vue'
+
+export default {
+  components: { Mianmian },
+  methods: {
+    goWhoami() {
+      uni.redirectTo({ url: '/pages/whoami/whoami' })
+    },
+  },
+}
+</script>
+
+<style scoped>
+.page-regsuccess {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-top: 120rpx;
+}
+
+.page-regsuccess__stars {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 24rpx;
+}
+
+.page-regsuccess__star {
+  width: 48rpx;
+  height: 48rpx;
+  margin: 0 16rpx;
+  background-color: #F6BD16;
+  clip-path: polygon(50% 0%, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%);
+}
+
+.page-regsuccess__title {
+  margin-top: 32rpx;
+  text-align: center;
+}
+
+.page-regsuccess__ok {
+  margin-top: 64rpx;
+}
+</style>
