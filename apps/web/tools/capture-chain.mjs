@@ -184,7 +184,11 @@ async function main() {
 
   await gotoPage(page, '/pages/register/register', 'input.uni-input-input')
   const reg = page.locator('input.uni-input-input')
-  await reg.nth(0).fill('13800138009')
+  // ⚠️ 手机号必须**每次运行唯一**（库是持久化的）：固定号第二次跑会撞
+  //    「409 手机号已注册」→ 提交失败 → 页面不跳转 → waitForURL 超时，
+  //    看起来像注册功能坏了，其实是测试数据污染。
+  const uniqPhone = '138' + String(Date.now()).slice(-8)
+  await reg.nth(0).fill(uniqPhone)
   await reg.nth(1).fill('abc12345')
   await reg.nth(2).fill('abc12345')
   await reg.nth(3).fill('截图验收家庭')
@@ -309,7 +313,8 @@ async function main() {
   // ── 对比度扫描（今天 + 班级两页）─────────────────
   const contrast = {}
   for (const [name, route, ready] of [
-    ['今天', '/pages/today/today', '.page-today__status'],
+    // ⚠️ 状态卡只在「全部完成」时出现 → 不能拿它当就绪标记（可能一直不出现）
+    ['今天', '/pages/today/today', '.page-today__card'],
     ['班级', '/pages/classes/classes', '.cc-classcard'],
   ]) {
     await gotoPage(page, route, ready)
@@ -319,20 +324,34 @@ async function main() {
   }
 
   // ── reduced-motion：新页模拟，不创建彩纸节点 ────
+  // ⚠️ 状态卡语义已改为「**仅全部完成时出现**」（未完成时不再重复报数），
+  //    所以降级 ✓ 的断言必须先把所有课打完，状态卡才会渲染。
   await createClass(page, '瑜伽课', 2, weekdayName)
   const rmPage = await context.newPage()
   rmPage.on('pageerror', err => log('RM_PAGE_ERR ' + err.message))
   await rmPage.emulateMedia({ reducedMotion: 'reduce' })
   await gotoPage(rmPage, '/pages/today/today', '.page-today__card')
-  const rmCard = rmPage.locator('.page-today__card').filter({ hasText: '瑜伽课' })
-  await rmCard.locator('uni-button.page-today__save, button.page-today__save').first().click()
-  await rmPage.waitForTimeout(120)
+  // 逐张课程卡点击保存 → 全部打卡完成 → 状态卡（完成态）出现
+  const rmCards = rmPage.locator('.page-today__card')
+  const rmCardCount = await rmCards.count()
+  for (let i = 0; i < rmCardCount; i++) {
+    const card = rmCards.nth(i)
+    const saveBtn = card.locator('uni-button.page-today__save, button.page-today__save').first()
+    if (await saveBtn.count()) {
+      await saveBtn.click()
+      await rmPage.waitForTimeout(200)
+    }
+  }
+  await rmPage.waitForTimeout(300)
   const rmConfetti = await rmPage.locator('.page-today__confetti').count()
+  const rmStatus = await rmPage.locator('.page-today__status').count()
   const rmCheck = await rmPage.locator('.page-today__status-check').count()
   const rmCheckText = rmCheck ? await rmPage.locator('.page-today__status-check').innerText() : ''
   assert(rmConfetti === 0, 'reduced-motion 下无彩纸节点（实测 ' + rmConfetti + '）')
+  assert(rmStatus === 1, '全部打卡完成后状态卡出现（实测 ' + rmStatus + '）')
   assert(rmCheck === 1 && rmCheckText.includes('✓'), 'reduced-motion 下状态卡显示 ✓')
-  log('REDUCED_MOTION confettiNodes=' + rmConfetti + ' check=' + JSON.stringify(rmCheckText))
+  log('REDUCED_MOTION confettiNodes=' + rmConfetti + ' statusCards=' + rmStatus +
+    ' check=' + JSON.stringify(rmCheckText))
   await rmPage.screenshot({ path: join(DIAG, 'reduced-motion-✓.png') })
 
   // ── 结果落盘 ─────────────────────────────────────

@@ -54,13 +54,14 @@
 import { apiAddAttendee, apiDeleteSession, apiRemoveAttendee } from '../../api/index.js'
 import { friendlyDateWithWeekday } from '../../utils/date.js'
 import { confirm, toast } from '../../utils/notify.js'
+import { DEFAULT_CLASS_COLOR } from '../../utils/palette.js'
 
 export default {
   props: {
     /** 课次对象（/api/sessions 返回的结构）。 */
     session: { type: Object, default: null },
     /** 该课次所属班级的颜色。 */
-    color: { type: String, default: '#2E7D6F' },
+    color: { type: String, default: DEFAULT_CLASS_COLOR },
   },
   emits: ['close', 'changed'],
   data() {
@@ -153,26 +154,26 @@ export default {
 }
 
 .cc-session__dot {
-  width: 20rpx;
-  height: 20rpx;
+  width: 10px;
+  height: 10px;
   border-radius: 50%;
-  margin-right: 12rpx;
+  margin-right: 6px;
 }
 
 .cc-session__name {
-  font-size: 36rpx;
-  margin-right: 12rpx;
+  font-size: 18px;
+  margin-right: 6px;
 }
 
 .cc-session__manual {
-  background-color: #FDF0D8;
-  color: #8A5A12;
+  background-color: var(--cc-warn-soft);
+  color: var(--cc-warn-ink);
 }
 
 .cc-session__section {
   display: block;
-  font-size: 32rpx;
-  margin: 8rpx 0 12rpx;
+  font-size: 16px;
+  margin: 4px 0 6px;
 }
 
 .cc-session__chips {
@@ -182,18 +183,18 @@ export default {
 
 .cc-session__hint {
   display: block;
-  margin-top: 8rpx;
+  margin-top: 4px;
 }
 
 .cc-session__note {
-  background-color: #FDF8F0;
-  border-radius: 16rpx;
-  padding: 20rpx;
-  font-size: 30rpx;
-  color: #43382B;
+  background-color: var(--cc-bg);
+  border-radius: 8px;
+  padding: 10px;
+  font-size: 15px;
+  color: var(--cc-text);
 }
 
 .cc-session__danger {
-  margin-top: 32rpx;
+  margin-top: 16px;
 }
 </style>

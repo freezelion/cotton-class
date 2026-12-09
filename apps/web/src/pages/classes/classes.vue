@@ -48,7 +48,7 @@
     <!-- ── 班级详情 ─────────────────────────────── -->
     <view v-if="detail" class="u-sheet__mask" @click="closeDetail"></view>
     <view v-if="detail" class="u-sheet__panel page-classes__sheet">
-      <!-- 详情头图：同款 banner 放大 200rpx（命中→插画；未命中→马卡龙淡底色块） -->
+      <!-- 详情头图：同款 banner 放大 100px（命中→插画；未命中→马卡龙淡底色块） -->
       <view class="page-classes__detail-banner" :style="detailCover ? '' : { backgroundColor: detailSoft }">
         <image v-if="detailCover" class="page-classes__detail-banner-img" :src="detailCover" mode="aspectFill" />
       </view>
@@ -413,37 +413,37 @@ export default {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 12rpx;
+  margin-bottom: 6px;
 }
 
 .page-classes__add {
-  min-width: 200rpx;
-  padding: 0 28rpx;
-  font-size: 32rpx;
+  min-width: 100px;
+  padding: 0 14px;
+  font-size: 16px;
 }
 
-/* ── 详情弹层头图（200rpx，同款 banner 放大）── */
+/* ── 详情弹层头图（100px，同款 banner 放大）── */
 .page-classes__detail-banner {
   flex: 0 0 auto;
-  height: 200rpx;
+  height: 100px;
   overflow: hidden;
 }
 
 .page-classes__detail-banner-img {
   display: block;
   width: 100%;
-  height: 200rpx;
+  height: 100px;
 }
 
 .page-classes__empty {
-  background-color: #FFFFFF;
-  border-radius: 20rpx;
-  padding: 72rpx 24rpx;
+  background-color: var(--cc-surface);
+  border-radius: 10px;
+  padding: 36px 12px;
 }
 
 .page-classes__quick {
-  margin: 16rpx auto 0;
-  min-width: 300rpx;
+  margin: 8px auto 0;
+  min-width: 150px;
 }
 
 .page-classes__sheet {
@@ -452,45 +452,45 @@ export default {
 
 .page-classes__section {
   display: block;
-  margin: 24rpx 0 12rpx;
-  font-size: 32rpx;
+  margin: 12px 0 6px;
+  font-size: 16px;
 }
 
 .page-classes__section-note {
   display: block;
-  margin-bottom: 12rpx;
+  margin-bottom: 6px;
 }
 
 .page-classes__schedule {
-  background-color: #FDF8F0;
-  border-radius: 16rpx;
-  padding: 20rpx;
+  background-color: var(--cc-bg);
+  border-radius: 8px;
+  padding: 10px;
 }
 
 .page-classes__slot {
   display: flex;
   flex-direction: column;
-  padding: 10rpx 0;
+  padding: 5px 0;
 }
 
 .page-classes__pay-summary {
-  margin-bottom: 12rpx;
+  margin-bottom: 6px;
 }
 
 .page-classes__pay {
   display: flex;
   align-items: center;
-  padding: 16rpx 0;
-  border-bottom: 2rpx solid #F0EDE7;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--cc-line-strong);
 }
 
 .page-classes__pay-add {
-  margin-top: 24rpx;
+  margin-top: 12px;
 }
 
 .page-classes__pay-form {
-  background-color: #FDF8F0;
-  margin-top: 16rpx;
+  background-color: var(--cc-bg);
+  margin-top: 8px;
 }
 
 .page-classes__picker {
@@ -500,19 +500,19 @@ export default {
 .page-classes__archive-note {
   display: block;
   text-align: center;
-  margin-top: 12rpx;
+  margin-top: 6px;
 }
 
 /* 对比度 ≥4.5:1（§113 §7.5）：本页及其卡片内提示字/徽标统一加深 */
 .page-classes :deep(.u-note) {
-  color: #7A6C58;
+  color: var(--cc-text-2);
 }
 
 .page-classes :deep(.u-badge--plain) {
-  color: #7A6C58;
+  color: var(--cc-text-2);
 }
 
 .page-classes :deep(.u-badge--shared) {
-  color: #175E9E;
+  color: var(--cc-accent-deep);
 }
 </style>

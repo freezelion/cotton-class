@@ -76,67 +76,15 @@ $uni-color-paragraph: #3f536e; // 文章段落颜色
 $uni-font-size-paragraph: 15px;
 
 /* ============================================================
-   棉花-辅导班管理 · 设计令牌（750 设计稿 → rpx）
-   换算口径：设计稿基准宽 375px，1px = 2rpx。
-   触控目标：主操作 72px=144rpx / 决策 52px=104rpx / 导航 48px=96rpx
+   棉花-辅导班管理 · 主题变量
+   ============================================================
+   🚨 本项目的**样式唯一真相**是 `src/styles/tokens.css`（CSS 变量）与
+      `src/styles/global.css`（全局工具类），两者由 App.vue 引入。
+
+   本文件（uni.scss）只是 uni-app 的**内置默认变量** + 少量构建期变量，
+   **不要**在这里定义设计令牌：
+   · 历史教训：这里曾定义 $cc-palette-1..8（深青系），与 utils/palette.js 的
+     马卡龙色板是两套完全不同的色板并存；而所有 <style> 都是纯 CSS，
+     这些 $cc-* 变量**从未被任何文件引用**（grep 零命中）⇒ 纯野生色来源。
+   · 现在要改颜色/字号/间距 → 改 styles/tokens.css。
    ============================================================ */
-
-/* 品牌色 */
-$cc-primary: #1F7A6B;            // 主色（沉稳青绿）
-$cc-primary-deep: #146054;       // 主色按下态
-$cc-primary-soft: #E3F2EC;       // 主色浅底
-$cc-accent: #1971C2;             // 强调蓝（共享池标记）
-$cc-accent-soft: #E7F0FA;
-$cc-danger: #C92A2A;             // 危险 / 预警（余额不足）
-$cc-danger-soft: #FDECEC;
-$cc-danger-border: #F6C9C9;      // 危险色描边
-$cc-warn: #B7791F;               // 一般提醒
-$cc-warn-soft: #FDF0D8;
-
-/* 中性色 */
-$cc-bg: #FDF8F0;                 // 页面底（奶油白）
-$cc-surface: #FFFFFF;            // 卡片面
-$cc-line: #F3EADC;               // 分隔线
-$cc-text: #43382B;               // 主文字（暖棕黑）
-$cc-text-2: #7A6C58;             // 次文字
-$cc-text-3: #A8977E;             // 弱文字 / 占位
-$cc-disabled: #C3C7CD;
-$cc-neutral: #F5F3EE;            // 中性块底（chip / badge）
-
-/* 字号（老人可读：正文 ≥16px） */
-$cc-fs-body: 32rpx;              // 16px 正文
-$cc-fs-strong: 34rpx;            // 17px 强调正文
-$cc-fs-title: 40rpx;             // 20px 区块标题
-$cc-fs-sub: 30rpx;               // 15px 副标题
-$cc-fs-note: 26rpx;              // 13px 脚注
-$cc-fs-key: 56rpx;               // 28px 关键数字
-$cc-fs-hero: 72rpx;              // 36px 巨型数字 / 头像字
-
-/* 触控目标 */
-$cc-tap-primary: 144rpx;         // 72px 主操作
-$cc-tap-decision: 104rpx;        // 52px 决策按钮
-$cc-tap-nav: 96rpx;              // 48px 导航项
-
-/* 间距 */
-$cc-gap-xs: 8rpx;
-$cc-gap-sm: 16rpx;
-$cc-gap: 24rpx;
-$cc-gap-lg: 32rpx;
-$cc-gap-xl: 48rpx;
-
-/* 圆角与阴影 */
-$cc-radius: 28rpx;
-$cc-radius-lg: 28rpx;
-$cc-radius-pill: 999rpx;
-$cc-shadow: 0 8rpx 24rpx rgba(203, 161, 116, 0.1);
-$cc-shadow-up: 0 -6rpx 24rpx rgba(31, 35, 40, 0.10);
-
-/* 班级调色板（family 内序号取色，8 色调色板） */
-$cc-palette-1: #2E7D6F;
-$cc-palette-2: #3B6FB6;
-$cc-palette-3: #8E5AB5;
-$cc-palette-4: #C25E3A;
-$cc-palette-5: #3E8F5E;
-$cc-palette-6: #B03A6B;
-$cc-palette-7: #7A6A2F;
-$cc-palette-8: #4A6C8F;

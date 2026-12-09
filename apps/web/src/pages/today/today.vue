@@ -24,7 +24,7 @@
 
       <!-- 页顶状态卡：未打完报剩余节数；全打完云朵卡 + 棉棉 celebrate -->
       <view
-        v-if="sessions.length"
+        v-if="sessions.length && allDone"
         class="page-today__status"
         :class="{ 'page-today__status--done': allDone }"
       >
@@ -39,6 +39,12 @@
         <text v-if="reducedMark" class="page-today__status-check">✓</text>
         <!-- 近 30 天连续有打卡的天数（前端现算，N≥2 才显示） -->
         <text v-if="streak >= 2" class="page-today__streak">🔥×{{ streak }}</text>
+      </view>
+
+      <!-- 区块标题（轻量，不占卡片）：今日课程 · N 节 -->
+      <view v-if="sessionCards.length" class="u-section page-today__section">
+        <text class="u-section__title">今日课程</text>
+        <text class="u-section__meta">{{ sessionCards.length }} 节</text>
       </view>
 
       <!-- 星星彩纸：定位在保存按钮中心，pointer-events:none 不挡点击 -->
@@ -86,6 +92,7 @@
         </view>
 
         <view class="page-today__chips">
+          <text class="page-today__chips-label">成员</text>
           <view
             v-for="member in item.students"
             :key="member.id"
@@ -100,7 +107,7 @@
           <text class="u-note">默认应到已勾上，取消勾选就是没来。</text>
           <button
             :id="'cc-save-' + item.session.id"
-            class="u-btn u-btn--primary page-today__save"
+            class="u-btn u-btn--primary u-btn--sm page-today__save"
             :class="{ 'u-btn--disabled': savingId === item.session.id }"
             :disabled="savingId === item.session.id"
             @click="save(item)"
@@ -180,7 +187,7 @@ export default {
       return friendlyDateWithWeekday(todayText())
     },
     weekdayText() {
-      return WEEKDAY_NAMES[weekdayIndex(new Date())] + ' · 今天'
+      return WEEKDAY_NAMES[weekdayIndex(new Date())]
     },
     /** 今天还没打卡的课次数（attendees / attended_count 任一有值即算已打）。 */
     remainingCount() {
@@ -193,9 +200,9 @@ export default {
     allDone() {
       return this.sessions.length > 0 && this.remainingCount === 0
     },
-    /** 状态卡唯一新增文案（未打完报剩余，全打完报完成）。 */
+    /** 状态卡文案（卡片只在「全部完成」时出现，故为完成态）。 */
     statusText() {
-      return this.allDone ? '今日 ✓ 全部完成' : '今天还有 ' + this.remainingCount + ' 节课'
+      return '今日 ✓ 全部完成'
     },
     /** 近 30 天连续有打卡天数（不落库，N≥2 才显示）。 */
     streak() {
@@ -352,22 +359,22 @@ function addMinutes(time, minutes) {
 </script>
 
 <style scoped>
-/* ── 页头日期云朵胶囊（白底 999rpx 柔影）── */
+/* ── 页头日期云朵胶囊（白底 499.5px 柔影）── */
 .page-today__date-pill {
   display: inline-flex;
   align-items: center;
   max-width: 100%;
-  padding: 8rpx 32rpx;
-  border-radius: 999rpx;
-  background-color: #FFFFFF;
-  box-shadow: 0 8rpx 24rpx rgba(203, 161, 116, 0.18);
+  padding: 3px 14px;
+  border-radius: var(--cc-r-pill);
+  background-color: var(--cc-surface);
+  box-shadow: var(--cc-shadow-card);
 }
 
 .page-today__date {
-  font-size: 64rpx;
+  font-size: var(--cc-fs-hero);
   font-weight: 700;
-  color: #43382B;
-  line-height: 1.3;
+  color: var(--cc-text);
+  line-height: var(--cc-lh-tight);
   white-space: nowrap;
 }
 
@@ -375,19 +382,18 @@ function addMinutes(time, minutes) {
 .page-today__status {
   display: flex;
   align-items: center;
-  min-height: 96rpx;
-  padding: 16rpx 24rpx;
-  margin-bottom: 24rpx;
-  background-color: #FFFFFF;
-  border-radius: 28rpx;
-  box-shadow: 0 8rpx 24rpx rgba(203, 161, 116, 0.1);
+  min-height: 56px;
+  padding: var(--cc-s-3) var(--cc-s-4);
+  margin-bottom: var(--cc-s-2);
+  background-color: var(--cc-primary-soft);
+  border-radius: var(--cc-r-lg);
 }
 
 .page-today__status--done {
   position: relative;
   justify-content: center;
-  background-color: #E3F2EC;
-  border-radius: 96rpx 96rpx 28rpx 28rpx;
+  background-color: var(--cc-primary-soft);
+  border-radius: var(--cc-r-pill) var(--cc-r-pill) var(--cc-r-lg) var(--cc-r-lg);
 }
 
 /* 云朵左右两团：与卡同色，冒出卡片上沿 */
@@ -395,48 +401,48 @@ function addMinutes(time, minutes) {
 .page-today__status--done::after {
   content: '';
   position: absolute;
-  top: -20rpx;
-  width: 96rpx;
-  height: 96rpx;
+  top: -10px;
+  width: 48px;
+  height: 48px;
   border-radius: 50%;
-  background-color: #E3F2EC;
+  background-color: var(--cc-primary-soft);
 }
 
 .page-today__status--done::before {
-  left: 8rpx;
+  left: 4px;
 }
 
 .page-today__status--done::after {
-  right: 8rpx;
+  right: 4px;
 }
 
 .page-today__status-mian {
   position: relative;
   z-index: 1;
-  width: 112rpx;
-  height: 112rpx;
-  margin-right: 12rpx;
+  width: 56px;
+  height: 56px;
+  margin-right: var(--cc-s-2);
   flex-shrink: 0;
 }
 
-/* 空态：棉棉 sleep 大图 280rpx */
+/* 空态：棉棉 sleep 大图 140px */
 .page-today__empty-mian {
   display: block;
-  width: 280rpx;
-  height: 280rpx;
-  margin: 0 auto 16rpx;
+  width: 140px;
+  height: 140px;
+  margin: 0 auto 8px;
 }
 
 .page-today__status-text {
   position: relative;
   z-index: 1;
-  font-size: 34rpx;
-  color: #43382B;
-  line-height: 1.4;
+  font-size: var(--cc-fs-body);
+  color: var(--cc-text);
+  line-height: var(--cc-lh-base);
 }
 
 .page-today__status--done .page-today__status-text {
-  color: #146054;
+  color: var(--cc-primary-deep);
   font-weight: 700;
 }
 
@@ -449,8 +455,8 @@ function addMinutes(time, minutes) {
   position: relative;
   z-index: 1;
   margin-left: auto;
-  font-size: 32rpx;
-  color: #8A5A12;
+  font-size: var(--cc-fs-sub);
+  color: var(--cc-warn-ink);
   white-space: nowrap;
 }
 
@@ -465,11 +471,11 @@ function addMinutes(time, minutes) {
 
 .page-today__confetti-star {
   position: absolute;
-  left: -14rpx;
-  top: -14rpx;
-  width: 28rpx;
-  height: 28rpx;
-  background-color: #F6BD16;
+  left: -7px;
+  top: -7px;
+  width: 14px;
+  height: 14px;
+  background-color: var(--cc-cls-2-fill);
   clip-path: polygon(50% 0%, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%);
   pointer-events: none;
   animation: cc-star-pop 520ms ease-out both;
@@ -505,45 +511,45 @@ function addMinutes(time, minutes) {
     display: block;
     position: relative;
     z-index: 1;
-    margin-left: 12rpx;
-    font-size: 40rpx;
-    color: #146054;
+    margin-left: 6px;
+    font-size: 20px;
+    color: var(--cc-primary-deep);
     animation: cc-check-fade 300ms ease-out both;
   }
 }
 
 .page-today__head-sub {
   display: block;
-  margin-top: 4rpx;
-  color: #7A6C58;
+  margin-top: 2px;
+  color: var(--cc-text-2);
 }
 
 .page-today__guide-head {
-  margin-bottom: 24rpx;
+  margin-bottom: 12px;
 }
 
 .page-today__guide-sub {
   display: block;
-  margin-top: 8rpx;
-  color: #7A6C58;
+  margin-top: 4px;
+  color: var(--cc-text-2);
 }
 
 .page-today__empty {
-  background-color: #FFFFFF;
-  border-radius: 20rpx;
-  padding: 72rpx 24rpx;
+  background-color: var(--cc-surface);
+  border-radius: var(--cc-r-xl);
+  padding: var(--cc-s-10) var(--cc-s-3);
 }
 
 .page-today__quick {
-  margin: 16rpx auto 0;
-  min-width: 320rpx;
+  margin: 8px auto 0;
+  min-width: 160px;
 }
 
 .page-today__card-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 20rpx;
+  margin-bottom: var(--cc-s-3);
 }
 
 .page-today__card-title {
@@ -554,50 +560,60 @@ function addMinutes(time, minutes) {
 }
 
 .page-today__dot {
-  width: 20rpx;
-  height: 20rpx;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
-  margin-right: 12rpx;
+  margin-right: var(--cc-s-2);
 }
 
 .page-today__class-name {
-  font-size: 36rpx;
-  margin-right: 12rpx;
+  font-size: var(--cc-fs-lead);
+  margin-right: var(--cc-s-2);
 }
 
 .page-today__manual {
-  background-color: #FDF0D8;
-  color: #8A5A12;
+  background-color: var(--cc-warn-soft);
+  color: var(--cc-warn-ink);
 }
 
 .page-today__time {
-  font-size: 32rpx;
-  color: #7A6C58;
-  margin-left: 12rpx;
+  font-size: var(--cc-fs-sub);
+  color: var(--cc-text-2);
+  margin-left: var(--cc-s-2);
 }
 
 .page-today__chips {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
+}
+
+/* 「成员」前缀：把 chip 降级为元数据，避免被误读成筛选器 */
+.page-today__chips-label {
+  font-size: var(--cc-fs-note);
+  color: var(--cc-text-3);
+  margin-right: var(--cc-s-2);
+  margin-bottom: var(--cc-s-2);
 }
 
 .page-today__card-foot {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-top: 12rpx;
-  padding-top: 20rpx;
-  border-top: 2rpx solid #F0EDE7;
+  gap: var(--cc-s-3);
+  margin-top: var(--cc-s-3);
+  padding-top: var(--cc-s-3);
+  border-top: 1px solid var(--cc-line-strong);
 }
 
+/* 保存按钮：44px 决策档（不再 72px 压过课程名） */
 .page-today__save {
-  min-width: 200rpx;
-  padding: 0 24rpx;
-  font-size: 32rpx;
+  flex: 0 0 auto;
+  min-width: 76px;
 }
 
-/* 对比度 ≥4.5:1（§113 §7.5）：本页辅助文字加深到 ink-2 */
+/* 对比度 ≥4.5:1：脚注用 ink-2，不用 ink-3（米白底上 #A8977E 只有 2.6:1） */
 .page-today :deep(.u-note) {
-  color: #7A6C58;
+  color: var(--cc-text-2);
 }
 </style>

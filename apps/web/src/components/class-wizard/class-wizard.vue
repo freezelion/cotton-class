@@ -434,48 +434,48 @@ export default {
 .cc-wizard__steps {
   display: flex;
   align-items: center;
-  margin-bottom: 28rpx;
+  margin-bottom: 14px;
 }
 
 .cc-wizard__step {
   display: flex;
   align-items: center;
-  color: #A8977E;
-  font-size: 26rpx;
-  margin-right: 8rpx;
+  color: var(--cc-text-3);
+  font-size: 13px;
+  margin-right: 4px;
 }
 
 .cc-wizard__step--on {
-  color: #146054;
+  color: var(--cc-primary-deep);
   font-weight: 700;
 }
 
 .cc-wizard__step-index {
-  width: 40rpx;
-  height: 40rpx;
-  line-height: 40rpx;
+  width: 20px;
+  height: 20px;
+  line-height: 20px;
   text-align: center;
   border-radius: 50%;
-  background-color: #E5E1DA;
-  color: #7A6C58;
-  font-size: 24rpx;
-  margin-right: 8rpx;
+  background-color: var(--cc-neutral-3);
+  color: var(--cc-text-2);
+  font-size: 12px;
+  margin-right: 4px;
 }
 
 .cc-wizard__step--on .cc-wizard__step-index {
-  background-color: #1F7A6B;
-  color: #FFFFFF;
+  background-color: var(--cc-primary);
+  color: var(--cc-surface);
 }
 
 .cc-wizard__panel {
-  padding-bottom: 8rpx;
+  padding-bottom: 4px;
 }
 
 .cc-wizard__label {
   display: block;
-  font-size: 30rpx;
-  color: #7A6C58;
-  margin: 20rpx 0 12rpx;
+  font-size: 15px;
+  color: var(--cc-text-2);
+  margin: 10px 0 6px;
 }
 
 .cc-wizard__days,
@@ -487,10 +487,10 @@ export default {
 }
 
 .cc-wizard__slot {
-  background-color: #FDF8F0;
-  border-radius: 16rpx;
-  padding: 20rpx;
-  margin-bottom: 20rpx;
+  background-color: var(--cc-bg);
+  border-radius: 8px;
+  padding: 10px;
+  margin-bottom: 10px;
 }
 
 .cc-wizard__slot-head {
@@ -500,9 +500,9 @@ export default {
 }
 
 .cc-wizard__slot-remove {
-  font-size: 28rpx;
-  color: #C92A2A;
-  padding: 8rpx 12rpx;
+  font-size: 14px;
+  color: var(--cc-danger);
+  padding: 4px 6px;
 }
 
 .cc-wizard__picker {
@@ -511,58 +511,58 @@ export default {
 
 .cc-wizard__tip {
   display: block;
-  margin-top: 16rpx;
+  margin-top: 8px;
 }
 
 .cc-wizard__confirm {
-  background-color: #FDF8F0;
+  background-color: var(--cc-bg);
 }
 
 .cc-wizard__confirm-name {
   display: block;
-  font-size: 38rpx;
-  margin-bottom: 4rpx;
+  font-size: 19px;
+  margin-bottom: 2px;
 }
 
 .cc-wizard__confirm-line {
   display: flex;
   align-items: baseline;
   flex-wrap: wrap;
-  margin-top: 16rpx;
+  margin-top: 8px;
 }
 
 .cc-wizard__confirm-line .u-key {
-  margin: 0 10rpx;
+  margin: 0 5px;
 }
 
 .cc-wizard__footnote {
   display: block;
-  margin-top: 20rpx;
-  padding: 16rpx 20rpx;
-  border-radius: 12rpx;
-  background-color: #E6F2EF;
-  color: #146054;
+  margin-top: 10px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background-color: var(--cc-primary-soft-2);
+  color: var(--cc-primary-deep);
 }
 
 .cc-wizard__actions {
   position: sticky;
   bottom: 0;
-  background-color: #FFFFFF;
-  padding-top: 20rpx;
-  margin-top: 20rpx;
-  border-top: 2rpx solid #F0EDE7;
+  background-color: var(--cc-surface);
+  padding-top: 10px;
+  margin-top: 10px;
+  border-top: 1px solid var(--cc-line-strong);
 }
 
 .cc-wizard__back {
-  margin-bottom: 16rpx;
+  margin-bottom: 8px;
 }
 
 /* ── 场景分类引导 ── */
 .cc-wizard__scen {
-  margin-bottom: 24rpx;
-  background-color: #FDF0D8;
-  border-radius: 24rpx;
-  padding: 20rpx 24rpx;
+  margin-bottom: 12px;
+  background-color: var(--cc-warn-soft);
+  border-radius: 12px;
+  padding: 10px 12px;
 }
 .cc-wizard__scen-head {
   display: flex;
@@ -570,18 +570,18 @@ export default {
   justify-content: space-between;
 }
 .cc-wizard__scen-toggle {
-  font-size: 26rpx;
-  color: #8A5A12;
+  font-size: 13px;
+  color: var(--cc-warn-ink);
 }
 .cc-wizard__scen-list {
-  margin-top: 12rpx;
+  margin-top: 6px;
 }
 .cc-wizard__scen-row {
   display: flex;
   flex-direction: column;
-  gap: 4rpx;
-  padding: 12rpx 0;
-  border-bottom: 2rpx solid #F0E3C8;
+  gap: 2px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--cc-line-warm);
 }
 .cc-wizard__scen-row:last-child {
   border-bottom: none;

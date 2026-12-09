@@ -17,7 +17,7 @@
     </g>
 
     <!-- 云朵身体（白 + 奶油填色） -->
-    <g fill="#FFFFFF">
+    <g fill="var(--cc-surface)">
       <ellipse cx="100" cy="132" rx="66" ry="30" />
       <circle cx="60" cy="116" r="34" />
       <circle cx="100" cy="96" r="40" />
@@ -31,18 +31,18 @@
 
     <!-- 表情：smile 双眼弯嘴 / wink 单眼眨眼 / sleepy 闭眼小嘴 -->
     <template v-if="mood === 'wink'">
-      <ellipse cx="80" cy="110" rx="5.5" ry="8" fill="#43382B" />
+      <ellipse cx="80" cy="110" rx="5.5" ry="8" fill="var(--cc-text)" />
       <path
         d="M 112 110 Q 120 118 128 110"
         fill="none"
-        stroke="#43382B"
+        stroke="var(--cc-text)"
         stroke-width="3.5"
         stroke-linecap="round"
       />
       <path
         d="M 88 126 Q 100 140 112 126"
         fill="none"
-        stroke="#43382B"
+        stroke="var(--cc-text)"
         stroke-width="3.5"
         stroke-linecap="round"
       />
@@ -51,26 +51,26 @@
       <path
         d="M 72 110 Q 80 118 88 110"
         fill="none"
-        stroke="#43382B"
+        stroke="var(--cc-text)"
         stroke-width="3.5"
         stroke-linecap="round"
       />
       <path
         d="M 112 110 Q 120 118 128 110"
         fill="none"
-        stroke="#43382B"
+        stroke="var(--cc-text)"
         stroke-width="3.5"
         stroke-linecap="round"
       />
-      <ellipse cx="100" cy="128" rx="5" ry="4" fill="#43382B" />
+      <ellipse cx="100" cy="128" rx="5" ry="4" fill="var(--cc-text)" />
     </template>
     <template v-else>
-      <ellipse cx="80" cy="110" rx="5.5" ry="8" fill="#43382B" />
-      <ellipse cx="120" cy="110" rx="5.5" ry="8" fill="#43382B" />
+      <ellipse cx="80" cy="110" rx="5.5" ry="8" fill="var(--cc-text)" />
+      <ellipse cx="120" cy="110" rx="5.5" ry="8" fill="var(--cc-text)" />
       <path
         d="M 90 128 Q 100 138 110 128"
         fill="none"
-        stroke="#43382B"
+        stroke="var(--cc-text)"
         stroke-width="3.5"
         stroke-linecap="round"
       />

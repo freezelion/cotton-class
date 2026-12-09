@@ -1,0 +1,128 @@
+/**
+ * ============================================================
+ * 棉花-辅导班管理 · 设计令牌（唯一样式真相 source of truth）
+ * ============================================================
+ * 本文件是**所有**颜色/字号/间距/圆角/阴影/动效的唯一出处。
+ *
+ * 🚨 为什么改成 CSS 变量（而不是 uni.scss 的 $cc-* 变量）：
+ *   本项目所有 <style> 块都是**纯 CSS**（无 lang="scss"），
+ *   uni.scss 里的 $cc-* 变量因此从未被任何文件引用（grep 零命中），
+ *   而各家组件又各自硬编码 hex ⇒ 全站 14 种野生色、两套色板并存。
+ *   CSS 变量（:root / page 上定义）不依赖预处理器，任何 <style> 都能用，
+ *   且运行时可被探针读到 → 纪律可量测、可回归。
+ *
+ * ⚠️ 改色板只改这里；页面/组件里出现 hex 即为野生色（design-audit 会抓）。
+ * ⚠️ 小程序端不支持 :root ⇒ 同一组变量同时定义在 `page` 上。
+ */
+
+page,
+:root {
+  /* ── 品牌色 ─────────────────────────────────── */
+  --cc-primary: #1F7A6B;            /* 主色（沉稳青绿） */
+  --cc-primary-deep: #146054;       /* 主色按下/强调字 */
+  --cc-primary-soft: #E3F2EC;       /* 主色浅底 */
+  --cc-primary-soft-2: #E6F2EF;     /* 主色浅底 2（额度/进度条底） */
+  --cc-primary-line: #B9C7C0;       /* 主色系描边（果汁瓶等插画） */
+
+  --cc-accent: #1968B3;             /* 强调蓝（共享池标记）—— 全浅底 ≥4.88:1 */
+  --cc-accent-deep: #175E9E;       /* 强调蓝加深（浅底上要 ≥4.5:1 时用） */
+  --cc-accent-soft: #E7F0FA;
+
+  --cc-danger: #C92A2A;             /* 危险 */
+  --cc-danger-ink: #A32020;         /* 危险字（压浅红底） */
+  --cc-danger-soft: #FDECEC;
+  --cc-danger-border: #F6C9C9;
+
+  --cc-warn: #B7791F;
+  --cc-warn-ink: #8A5A12;
+  --cc-warn-soft: #FDF0D8;
+
+  /* ── 棉花糖天空（页头/吉祥物体系）────────────── */
+  --cc-sky-1: #FCE8EF;              /* 粉 */
+  --cc-sky-2: #FDF8F0;              /* 奶油 */
+  --cc-sky-3: #E9F5F1;              /* 薄荷 */
+  --cc-sky-line: #F2A0B5;           /* 天空描边 */
+  --cc-sky-ink: #A94B66;            /* 天空深字（压粉底 ≥4.5:1） */
+
+  /* ── 中性色 ─────────────────────────────────── */
+  --cc-bg: #FDF8F0;                 /* 页面底（奶油白） */
+  --cc-surface: #FFFFFF;            /* 卡片面 */
+  --cc-surface-sunken: #FAF9F6;     /* 下沉面（日历格/次级区） */
+  --cc-line: #F3EADC;               /* 分隔线（主） */
+  --cc-line-strong: #F0EDE7;        /* 分隔线（强，用于进度槽） */
+  --cc-line-border: #D8D3C9;        /* 描边（ghost 按钮） */
+  --cc-line-muted: #EDEAE3;         /* 极弱分隔 */
+  --cc-text: #43382B;               /* 主文字 */
+  --cc-text-2: #73654F;             /* 次文字（脚注/说明）—— 全浅底 ≥4.84:1 */
+  /* ⚠️ 弱文字：原 #A8977E 在米白底只有 2.69:1（不达 AA），
+     改为与 text-2 同值（≥4.8:1）。层级不再靠"更浅的颜色"区分，
+     而靠**字号 + 字重**（u-note 13px vs u-sub 15px vs u-title 20px）。 */
+  --cc-text-3: #73654F;             /* 弱文字/占位（已达 4.5:1） */
+  --cc-text-disabled: #73654F;      /* 禁用态用 opacity 表达灰，不换色 */
+  --cc-neutral: #F5F3EE;            /* 中性块底（chip/badge） */
+  --cc-neutral-2: #F2EFE9;          /* 中性块底 2 */
+  --cc-neutral-3: #E5E1DA;          /* 中性块底 3（输入框底/分割块） */
+  --cc-line-warm: #F0E3C8;          /* 暖色分割线（向导步骤条） */
+  --cc-text-faint: #C3C7CD;         /* 极弱文字（禁用态描述） */
+  --cc-overlay: rgba(31, 35, 40, 0.45);
+
+  /* ── 班级调色板 ────────────────────────────────
+     ⚠️ 班级色板**不在这里定义**：它是运行时数据（按家庭内班级序号取色），
+     唯一真相在 `utils/palette.js` 的 CLASS_PALETTE（fill 底 / ink 字成对）。
+     页面里要用具体某一色 → 调 classColor(index).fill / .ink，不要写死 hex。 */
+
+  /* ── 字阶（设计基准 375px ⇒ 1px = 2rpx）────────── */
+  --cc-fs-hero: 32px;      /* 页头大标题 */
+  --cc-fs-title: 20px;     /* 区块标题 */
+  --cc-fs-lead: 18px;      /* 内容主标题（课程名） */
+  --cc-fs-body: 16px;      /* 正文 */
+  --cc-fs-sub: 15px;       /* 副标题 */
+  --cc-fs-note: 13px;      /* 脚注 */
+  --cc-fs-badge: 12px;     /* 徽标（唯一允许的 12px） */
+
+  --cc-lh-tight: 1.3;
+  --cc-lh-base: 1.5;
+  --cc-lh-loose: 1.6;
+
+  /* ── 间距级数（4 的倍数）──────────────────────── */
+  --cc-s-1: 4px;
+  --cc-s-2: 8px;
+  --cc-s-3: 12px;
+  --cc-s-4: 16px;
+  --cc-s-5: 20px;
+  --cc-s-6: 24px;
+  --cc-s-8: 32px;
+  --cc-s-10: 40px;
+  --cc-s-12: 48px;
+
+  /* ── 圆角级数 ─────────────────────────────────── */
+  --cc-r-sm: 8px;
+  --cc-r-md: 12px;
+  --cc-r-lg: 16px;
+  --cc-r-xl: 20px;
+  --cc-r-pill: 999px;
+
+  /* ── 阴影（两级：卡片浮起 / 按钮浮起）───────────── */
+  --cc-shadow-card: 0 4px 16px rgba(203, 161, 116, 0.12);
+  --cc-shadow-raise: 0 3px 8px rgba(31, 122, 107, 0.22);
+  --cc-shadow-sheet: 0 -6px 24px rgba(31, 35, 40, 0.10);
+
+  /* ── 触控目标（分级；正文交互一律 ≥44px）────────── */
+  --cc-tap-sm: 36px;       /* 芯片/小徽标 */
+  --cc-tap-md: 44px;       /* 行内动作/次级按钮（AA 2.5.8 与 2.5.5 之间取 44） */
+  --cc-tap-lg: 52px;       /* 决策按钮 */
+  --cc-tap-xl: 72px;       /* 主操作 */
+
+  /* ── 动效 ───────────────────────────────────── */
+  --cc-ease: cubic-bezier(0.32, 0.72, 0, 1);
+  --cc-dur-fast: 120ms;
+  --cc-dur-base: 200ms;
+}
+
+/* 尊重系统减弱动效偏好 */
+@media (prefers-reduced-motion: reduce) {
+  page {
+    --cc-dur-fast: 0ms;
+    --cc-dur-base: 0ms;
+  }
+}

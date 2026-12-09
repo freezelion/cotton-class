@@ -23,38 +23,35 @@
         >显示已归档</view>
       </view>
 
-      <view v-for="(member, index) in visibleMembers" :key="member.id" class="page-me__member">
-        <view class="page-me__avatar" :style="{ backgroundColor: avatarBg(index) }">
+      <view v-for="(member, index) in visibleMembers" :key="member.id" class="u-rowitem page-me__member">
+        <view class="u-rowitem__avatar page-me__avatar" :style="{ backgroundColor: avatarBg(index) }">
           <text
             class="page-me__avatar-text"
             :class="{ 'page-me__avatar-text--emoji': hasAvatar(member) }"
           >{{ avatarText(member) }}</text>
         </view>
-        <view class="page-me__member-body">
-          <view class="page-me__member-info">
-            <text class="u-strong">{{ member.name }}</text>
-            <text class="u-note">
-              {{ member.relation || (member.role === 'parent' ? '家长' : '家人') }} ·
-              生日 {{ member.birth_date || '未设置' }}
-            </text>
+        <view class="u-rowitem__body">
+          <view class="page-me__member-title">
+            <text class="u-rowitem__title">{{ member.name }}</text>
+            <text class="u-badge page-me__relation">{{ relationLabel(member) }}</text>
             <text v-if="member.archived_at" class="u-badge u-badge--plain">已归档</text>
-            <text v-if="member.is_owner" class="u-badge u-badge--owner">家长</text>
           </view>
-          <view class="page-me__member-actions">
-            <text
-              class="page-me__action"
-              @click="openEditMember(member)"
-            >编辑</text>
-            <text
-              class="page-me__action"
-              :class="{ 'page-me__action--off': !canSetPin(member.id) }"
-              @click="openPinDialog(member)"
-            >改 PIN</text>
-            <text
-              class="page-me__action page-me__action--danger"
-              @click="archiveMember(member)"
-            >{{ member.archived_at ? '取消归档' : '归档' }}</text>
-          </view>
+          <text class="u-rowitem__sub">生日 {{ member.birth_date || '未设置' }}</text>
+        </view>
+        <view class="u-rowitem__aside page-me__member-actions">
+          <text
+            class="u-action page-me__action"
+            @click="openEditMember(member)"
+          >编辑</text>
+          <text
+            class="u-action page-me__action"
+            :class="{ 'page-me__action--off': !canEditPin(member.id) }"
+            @click="openPinDialog(member)"
+          >改 PIN</text>
+          <text
+            class="u-action page-me__action page-me__action--danger"
+            @click="archiveMember(member)"
+          >{{ member.archived_at ? '取消归档' : '归档' }}</text>
         </view>
       </view>
 
@@ -90,7 +87,7 @@
       <text v-if="!subscriptions.length" class="u-note">还没有订阅。建一个就能把课表加到系统日历。</text>
     </view>
 
-    <!-- ── 设置（分组卡片：块间 ≥48rpx、行高 ≥128rpx）── -->
+    <!-- ── 设置（分组卡片：块间 ≥24px、行高 ≥64px）── -->
     <view class="page-me__settings">
       <view class="u-card page-me__settings-group">
         <text class="u-strong">设置</text>
@@ -104,7 +101,7 @@
               :value="String(settings.warn_sessions_threshold)"
               @input="onSettingInput('warn_sessions_threshold', $event)"
             />
-            <text class="u-note">剩 ≤ 这个数就提醒</text>
+            <text class="u-note">剩余课时不多于这个数时提醒</text>
           </view>
         </view>
       </view>
@@ -127,7 +124,8 @@
 
       <view class="u-card page-me__settings-group">
         <view class="page-me__setting-actions">
-          <button class="u-btn u-btn--ghost u-col" @click="saveSettings">保存设置</button>
+          <!-- 主次分层：保存=唯一实心主操作；导出=低频工具，次级描边 -->
+          <button class="u-btn u-btn--primary u-col" @click="saveSettings">保存设置</button>
           <button class="u-btn u-btn--ghost u-col" @click="exportData">导出 JSON</button>
         </view>
 
@@ -146,7 +144,8 @@
         棉花-辅导班管理 · v{{ appVersion }}
         一家人一个账号，登录后选「我是谁」，输入生日（PIN）开始记课时。
       </text>
-      <button class="u-btn u-btn--danger u-btn--block page-me__logout" @click="doLogout">退出登录</button>
+      <!-- 危险操作降级：文字按钮，不占满卡片（避免比主操作更抢眼） -->
+      <button class="u-btn u-btn--danger-text u-btn--block page-me__logout" @click="doLogout">退出登录</button>
     </view>
 
     <!-- 成员弹窗：必须 v-if 控制显示（曾无条件渲染 → 进页面就弹、取消关不掉） -->
@@ -209,6 +208,17 @@ import { WEEKDAY_NAMES } from '../../utils/date.js'
 import { avatarColor } from '../../utils/palette.js'
 
 const APP_VERSION = '1.0.0'
+
+/**
+ * 关系英文枚举 → 中文（与后端 server/auth.py 的 _normalize_relation 保持一致）。
+ * ⚠️ 兜底用途：库里可能已存着旧数据（parent/child…），显示层必须挡住。
+ */
+const RELATION_ZH = {
+  parent: '家长', father: '爸爸', dad: '爸爸', mother: '妈妈', mom: '妈妈',
+  child: '孩子', son: '儿子', daughter: '女儿', brother: '哥哥', sister: '姐姐',
+  grandpa: '爷爷', grandma: '奶奶', maternal_grandpa: '外公',
+  maternal_grandma: '外婆', student: '学生', guardian: '监护人', family: '家人',
+}
 
 export default {
   data() {
@@ -274,6 +284,23 @@ export default {
     },
     avatarBg(index) {
       return avatarColor(index)
+    },
+    /**
+     * 关系标签文案：**只出中文**，绝不把后端 role/relation 字段（parent/child…）露给用户。
+     * 优先级：自定义关系（中文）→ 英文枚举映射 → role 映射 → 「家人」。
+     * ⚠️ 两层都做：后端 _normalize_relation 拦新数据，这里兜住库里已存在的脏数据。
+     */
+    relationLabel(member) {
+      const custom = String((member && member.relation) || '').trim()
+      if (custom) {
+        const mapped = RELATION_ZH[custom.toLowerCase()]
+        return mapped || custom
+      }
+      const byRole = { parent: '家长', child: '孩子', student: '学生', guardian: '监护人' }
+      const role = String((member && member.role) || '').trim()
+      if (byRole[role]) return byRole[role]
+      if (member && member.is_owner) return '家长'
+      return '家人'
     },
     /* ── 成员 ─────────────────────────────── */
     openAddMember() {
@@ -345,6 +372,15 @@ export default {
       } catch (err) {
         toast(memberMutationError(err, archiving ? '归档' : '取消归档'))
       }
+    },
+    /**
+     * 能否改该成员的 PIN。
+     * ⚠️ 必须在 methods 里包一层：canSetPin 是**模块级导入函数**，
+     * 模板里直接写 canSetPin(...) 会因未定义而让整个节点渲染成 <!---->，
+     * 表现为「成员行的操作按钮整排消失」（真出现过：编辑/改PIN/归档全不见）。
+     */
+    canEditPin(memberId) {
+      return canSetPin(memberId)
     },
     /* ── PIN ─────────────────────────────── */
     openPinDialog(member) {
@@ -501,86 +537,83 @@ export default {
 
 <style scoped>
 .page-me__small-btn {
-  min-height: 72rpx;
-  padding: 0 24rpx;
-  font-size: 28rpx;
+  min-height: var(--cc-tap-sm);
+  padding: 0 var(--cc-s-3);
+  font-size: var(--cc-fs-sub);
 }
 
 .page-me__filter {
-  margin-bottom: 8rpx;
+  margin-bottom: var(--cc-s-1);
 }
 
+/* 成员行：头像 + 两行信息 + 右侧动作（u-rowitem 已定义骨架） */
 .page-me__member {
-  display: flex;
-  align-items: center;
-  padding: 20rpx 0;
-  border-bottom: 2rpx solid #F0EDE7;
+  gap: var(--cc-s-3);
 }
 
 .page-me__avatar {
-  flex: 0 0 96rpx;
-  width: 96rpx;
-  height: 96rpx;
-  margin-right: 20rpx;
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
   border-radius: 50%;
-  border: 2rpx solid #FFFFFF;
+  border: 2px solid var(--cc-surface);
   display: flex;
   align-items: center;
   justify-content: center;
 }
 
 .page-me__avatar-text {
-  font-size: 40rpx;
+  font-size: 20px;
   font-weight: 700;
-  color: #43382B;
+  color: var(--cc-text);
 }
 
 .page-me__avatar-text--emoji {
-  font-size: 52rpx;
+  font-size: 24px;
   font-weight: 400;
   line-height: 1;
 }
 
-.page-me__member-body {
-  flex: 1;
-  min-width: 0;
-}
-
-.page-me__member-info {
+/* 姓名行：姓名 + 关系徽标（不再把姓名关系生日挤成一行） */
+.page-me__member-title {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
+  gap: var(--cc-s-2);
 }
 
-.page-me__member-info .u-note {
-  margin: 0 16rpx 0 0;
+.page-me__relation {
+  background-color: var(--cc-neutral);
+  color: var(--cc-text-2);
 }
 
 .page-me__member-actions {
   display: flex;
-  margin-top: 12rpx;
+  align-items: center;
+  gap: var(--cc-s-1);
 }
 
+/* 动作文字：命中区由 u-action 提供（≥44px） */
 .page-me__action {
-  font-size: 30rpx;
-  color: #1971C2;
-  margin-right: 32rpx;
-  padding: 8rpx 0;
+  font-size: var(--cc-fs-sub);
+  color: var(--cc-accent);
+  margin-right: var(--cc-s-2);
+  padding: 0;
 }
 
 .page-me__action--danger {
-  color: #C92A2A;
+  color: var(--cc-danger);
 }
 
 .page-me__action--off {
-  color: #C3C7CD;
+  color: var(--cc-text-faint);
 }
 
 .page-me__sub {
   display: flex;
   align-items: center;
-  padding: 20rpx 0;
-  border-bottom: 2rpx solid #F0EDE7;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--cc-line-strong);
 }
 
 .page-me__sub-url {
@@ -591,23 +624,26 @@ export default {
 .page-me__sub-actions {
   display: flex;
   align-items: center;
-  margin-left: 16rpx;
+  margin-left: 8px;
 }
 
 .page-me__inline {
   display: flex;
   align-items: center;
+  gap: var(--cc-s-2);
 }
 
+/* 数值输入：固定宽度 + 右对齐，数字不跳动 */
 .page-me__num {
-  max-width: 160rpx;
-  margin-right: 16rpx;
+  max-width: 72px;
+  text-align: right;
 }
 
+/* 设置项：标签不再被挤成两行（label 允许收缩但 nowrap） */
 .page-me__settings {
   display: flex;
   flex-direction: column;
-  gap: 48rpx;
+  gap: var(--cc-s-6);
 }
 
 .page-me__settings-group {
@@ -615,18 +651,25 @@ export default {
 }
 
 .page-me__settings-row {
-  min-height: 128rpx;
+  min-height: 64px;
+  flex-wrap: wrap;
+  row-gap: var(--cc-s-1);
+}
+
+.page-me__settings-row .u-field__label {
+  flex: 0 0 auto;
+  white-space: nowrap;
 }
 
 .page-me__setting-block {
   display: block;
-  min-height: 128rpx;
-  padding: 20rpx 0;
+  min-height: 64px;
+  padding: var(--cc-s-3) 0;
 }
 
 .page-me__setting-block .u-field__label {
   display: block;
-  margin-bottom: 12rpx;
+  margin-bottom: var(--cc-s-2);
 }
 
 .page-me__weekstart {
@@ -636,35 +679,39 @@ export default {
 
 .page-me__setting-actions {
   display: flex;
-  margin-top: 16rpx;
+  gap: var(--cc-s-2);
+  margin-top: var(--cc-s-3);
 }
 
 .page-me__setting-actions .u-btn {
-  margin: 0 8rpx;
+  margin: 0;
 }
 
 .page-me__export {
-  margin-top: 20rpx;
+  margin-top: var(--cc-s-4);
 }
 
 .page-me__export-box {
   width: 100%;
-  height: 260rpx;
-  margin: 12rpx 0;
-  padding: 16rpx;
-  background-color: #FDF8F0;
-  border-radius: 12rpx;
-  font-size: 24rpx;
-  color: #43382B;
+  height: 130px;
+  margin: var(--cc-s-2) 0;
+  padding: var(--cc-s-2);
+  background-color: var(--cc-bg);
+  border-radius: var(--cc-r-sm);
+  font-size: var(--cc-fs-note);
+  color: var(--cc-text);
 }
 
 .page-me__about {
   display: block;
-  margin-top: 12rpx;
+  margin-top: var(--cc-s-2);
 }
 
+/* 退出：文字按钮，视觉重量低于主操作 */
 .page-me__logout {
-  margin-top: 24rpx;
+  margin-top: var(--cc-s-3);
+  justify-content: flex-start;
+  padding-left: 0;
 }
 
 .page-me__pin-sheet {
@@ -673,8 +720,8 @@ export default {
 
 .page-me__pin-error {
   display: block;
-  margin-top: 12rpx;
-  color: #C92A2A;
-  font-size: 30rpx;
+  margin-top: var(--cc-s-2);
+  color: var(--cc-danger);
+  font-size: var(--cc-fs-sub);
 }
 </style>

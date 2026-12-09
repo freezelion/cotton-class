@@ -219,67 +219,67 @@ export default {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 24rpx 0;
+  padding: 12px 0;
 }
 
 .page-whoami__avatar {
   position: relative;
-  width: 176rpx;
-  height: 176rpx;
+  width: 88px;
+  height: 88px;
   border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
-  border: 4rpx solid #FFFFFF;
-  box-shadow: 0 6rpx 20rpx rgba(31, 35, 40, 0.1);
+  border: 2px solid var(--cc-surface);
+  box-shadow: 0 3px 10px rgba(31, 35, 40, 0.1);
 }
 
 .page-whoami__avatar-text {
-  font-size: 72rpx;
+  font-size: 36px;
   font-weight: 700;
-  color: #43382B;
+  color: var(--cc-text);
 }
 
 /* 动物 emoji 在大头像里放大、去掉首字的加粗 */
 .page-whoami__avatar-text--emoji {
-  font-size: 88rpx;
+  font-size: 44px;
   font-weight: 400;
   line-height: 1;
 }
 
 .page-whoami__owner {
   position: absolute;
-  right: -8rpx;
-  bottom: -4rpx;
-  padding: 4rpx 16rpx;
-  border-radius: 999rpx;
-  background-color: #1F7A6B;
-  color: #FFFFFF;
-  font-size: 22rpx;
+  right: -4px;
+  bottom: -2px;
+  padding: 2px 8px;
+  border-radius: 499.5px;
+  background-color: var(--cc-primary);
+  color: var(--cc-surface);
+  font-size: 12px;
   line-height: 1.6;
 }
 
 .page-whoami__name {
-  margin-top: 16rpx;
-  font-size: 34rpx;
+  margin-top: 8px;
+  font-size: 17px;
   font-weight: 600;
-  color: #43382B;
+  color: var(--cc-text);
 }
 
 .page-whoami__relation {
-  font-size: 26rpx;
-  color: #A8977E;
+  font-size: 13px;
+  color: var(--cc-text-3);
 }
 
 .page-whoami__foot {
-  margin-top: 48rpx;
+  margin-top: 24px;
   text-align: center;
 }
 
 .page-whoami__skip {
   display: block;
-  margin-top: 24rpx;
-  color: #1971C2;
+  margin-top: 12px;
+  color: var(--cc-accent);
   text-decoration: underline;
 }
 
@@ -295,25 +295,25 @@ export default {
 .page-whoami__dots {
   display: flex;
   justify-content: center;
-  padding: 12rpx 0 20rpx;
+  padding: 6px 0 10px;
 }
 
 .page-whoami__dot {
-  width: 28rpx;
-  height: 28rpx;
+  width: 14px;
+  height: 14px;
   border-radius: 50%;
-  background-color: #E5E1DA;
-  margin: 0 10rpx;
+  background-color: var(--cc-neutral-3);
+  margin: 0 5px;
 }
 
 .page-whoami__dot--on {
-  background-color: #1F7A6B;
+  background-color: var(--cc-primary);
 }
 
 .page-whoami__error {
   text-align: center;
-  color: #C92A2A;
-  font-size: 30rpx;
+  color: var(--cc-danger);
+  font-size: 15px;
 }
 
 .page-whoami__tip {
@@ -321,25 +321,25 @@ export default {
 }
 
 .page-whoami__keys {
-  margin-top: 20rpx;
+  margin-top: 10px;
   display: flex;
   flex-wrap: wrap;
 }
 
 .page-whoami__key {
   width: 33.33%;
-  height: 104rpx;
+  height: 52px;
   margin: 0.33% 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  background-color: #FDF8F0;
-  border-radius: 16rpx;
+  background-color: var(--cc-bg);
+  border-radius: 8px;
 }
 
 .page-whoami__key-text {
-  font-size: 44rpx;
-  color: #43382B;
+  font-size: 22px;
+  color: var(--cc-text);
 }
 
 .page-whoami__pad-actions {
@@ -347,10 +347,10 @@ export default {
 }
 
 .page-whoami__pad-actions .u-btn {
-  margin: 0 8rpx;
+  margin: 0 4px;
 }
 
 .page-whoami__pad-ok {
-  margin-left: 16rpx !important;
+  margin-left: 8px !important;
 }
 </style>

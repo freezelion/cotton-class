@@ -4,7 +4,7 @@
     <view class="cc-classcard__banner" :style="cover ? '' : { backgroundColor: soft }">
       <image v-if="cover" class="cc-classcard__banner-img" :src="cover" mode="aspectFill" />
       <view class="cc-classcard__banner-row">
-        <view class="cc-classcard__dot" :style="{ backgroundColor: cover ? '#FFFFFF' : color }"></view>
+        <view class="cc-classcard__dot" :style="{ backgroundColor: cover ? 'var(--cc-surface)' : color }"></view>
         <text
           class="cc-classcard__name"
           :class="{ 'cc-classcard__name--cover': !!cover }"
@@ -85,15 +85,16 @@
 <script>
 import { WEEKDAY_NAMES } from '../../utils/date.js'
 import { matchCover } from '../../utils/covers.js'
+import { DEFAULT_CLASS_COLOR } from '../../utils/palette.js'
 
 export default {
   props: {
     /** 班级对象（后端 /api/classes 返回的原始结构）。 */
     item: { type: Object, required: true },
     /** 该班在本家庭的序号色。 */
-    color: { type: String, default: '#2E7D6F' },
+    color: { type: String, default: DEFAULT_CLASS_COLOR },
     /** 未命中插画时的 banner 淡底（softFill：fill 压白 15%，保证 ink 字 ≥4.5:1）。 */
-    soft: { type: String, default: '#F3EADC' },
+    soft: { type: String, default: 'var(--cc-line)' },
     /** 课时预警阈值（settings.warn_sessions_threshold）。 */
     warnThreshold: { type: Number, default: 3 },
   },
@@ -180,15 +181,15 @@ export default {
 </script>
 
 <style scoped>
-/* ── 头图 banner：140rpx，顶到卡边（u-card 内边距 24rpx 用负 margin 抵消）── */
+/* ── 头图 banner：70px，顶到卡边（u-card 内边距 12px 用负 margin 抵消）── */
 .cc-classcard__banner {
   position: relative;
   display: flex;
   align-items: flex-end;
-  min-height: 140rpx;
-  margin: -24rpx -24rpx 20rpx;
-  padding: 16rpx 24rpx;
-  border-radius: 28rpx 28rpx 0 0;   /* 卡面圆角 28rpx 不变，banner 只圆上角 */
+  min-height: 70px;
+  margin: -12px -12px 10px;
+  padding: 8px 12px;
+  border-radius: 14px 14px 0 0;   /* 卡面圆角 14px 不变，banner 只圆上角 */
   overflow: hidden;
 }
 
@@ -210,17 +211,17 @@ export default {
 }
 
 .cc-classcard__dot {
-  width: 20rpx;
-  height: 20rpx;
+  width: 10px;
+  height: 10px;
   border-radius: 50%;
-  margin-right: 12rpx;
+  margin-right: 6px;
   flex-shrink: 0;
 }
 
 .cc-classcard__name {
-  font-size: 36rpx;
+  font-size: 18px;
   font-weight: 700;
-  color: #43382B;
+  color: var(--cc-text);
   flex: 1;
   min-width: 0;
 }
@@ -228,10 +229,10 @@ export default {
 /* 插画上白字浮层：深棕半透明胶囊兜底，白字对混合底 ≥4.5:1 */
 .cc-classcard__name--cover {
   flex: 0 1 auto;
-  padding: 6rpx 20rpx;
-  border-radius: 999rpx;
+  padding: 3px 10px;
+  border-radius: 499.5px;
   background-color: rgba(67, 56, 43, 0.75);
-  color: #FFFFFF;
+  color: var(--cc-surface);
 }
 
 .cc-classcard__badges {
@@ -242,45 +243,45 @@ export default {
 
 .cc-classcard__org {
   display: block;
-  margin-top: 6rpx;
+  margin-top: 3px;
 }
 
 .cc-classcard__balance {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-top: 18rpx;
+  margin-top: 9px;
 }
 
 .cc-classcard__quota {
   display: inline-block;
-  padding: 8rpx 22rpx;
-  border-radius: 999rpx;
-  font-size: 32rpx;
+  padding: 4px 11px;
+  border-radius: 499.5px;
+  font-size: 16px;
   font-weight: 700;
 }
 
 .cc-classcard__quota--normal {
-  background-color: #E6F2EF;
-  color: #146054;
+  background-color: var(--cc-primary-soft-2);
+  color: var(--cc-primary-deep);
 }
 
 .cc-classcard__quota--danger {
-  background-color: #FDECEC;
-  color: #A32020;
+  background-color: var(--cc-danger-soft);
+  color: var(--cc-danger-ink);
 }
 
 .cc-classcard__quota--plain {
-  background-color: #F2EFE9;
-  color: #7A6C58;
+  background-color: var(--cc-neutral-2);
+  color: var(--cc-text-2);
 }
 
 .cc-classcard__schedule {
-  font-size: 28rpx;
-  color: #7A6C58;
+  font-size: 14px;
+  color: var(--cc-text-2);
   text-align: right;
   flex: 1;
-  margin-left: 16rpx;
+  margin-left: 8px;
 }
 
 /* 果汁瓶：瓶口 + 圆角矩形瓶身 + 液面（纯 CSS，无图片/动画依赖） */
@@ -288,34 +289,34 @@ export default {
   display: flex;
   align-items: flex-end;
   justify-content: flex-end;
-  margin-top: 16rpx;
+  margin-top: 8px;
 }
 
 .cc-classcard__bottle {
   display: flex;
   flex-direction: column;
   align-items: center;
-  width: 56rpx;
-  height: 104rpx;
+  width: 28px;
+  height: 52px;
 }
 
 .cc-classcard__bottle-neck {
-  width: 24rpx;
-  height: 16rpx;
-  border: 3rpx solid #B9C7C0;
+  width: 12px;
+  height: 8px;
+  border: 1.5px solid var(--cc-primary-line);
   border-bottom: none;
-  border-radius: 8rpx 8rpx 0 0;
-  background-color: #FFFFFF;
+  border-radius: 4px 4px 0 0;
+  background-color: var(--cc-surface);
 }
 
 .cc-classcard__bottle-body {
   position: relative;
-  width: 56rpx;
-  height: 84rpx;
+  width: 28px;
+  height: 42px;
   overflow: hidden;
-  border: 3rpx solid #B9C7C0;
-  border-radius: 12rpx 12rpx 18rpx 18rpx;
-  background-color: #FDF8F0;
+  border: 1.5px solid var(--cc-primary-line);
+  border-radius: 6px 6px 9px 9px;
+  background-color: var(--cc-bg);
 }
 
 .cc-classcard__bottle-liquid {
@@ -323,82 +324,82 @@ export default {
   left: 0;
   right: 0;
   bottom: 0;
-  background-color: #61C3A5;
+  background-color: var(--cc-cls-4-fill);
 }
 
 .cc-classcard__bottle--low .cc-classcard__bottle-neck,
 .cc-classcard__bottle--low .cc-classcard__bottle-body {
-  border-color: #C92A2A;
+  border-color: var(--cc-danger);
 }
 
 .cc-classcard__bottle--low .cc-classcard__bottle-liquid {
-  background-color: #C92A2A;
+  background-color: var(--cc-danger);
 }
 
 .cc-classcard__bottle-flag {
-  margin: 0 0 8rpx 12rpx;
-  padding: 4rpx 14rpx;
-  border-radius: 999rpx;
-  background-color: #FDECEC;
-  color: #A32020;
-  font-size: 24rpx;
+  margin: 0 0 4px 6px;
+  padding: 2px 7px;
+  border-radius: 499.5px;
+  background-color: var(--cc-danger-soft);
+  color: var(--cc-danger-ink);
+  font-size: 12px;
   line-height: 1.4;
 }
 
 .cc-classcard__progress {
-  margin-top: 16rpx;
+  margin-top: 8px;
 }
 
 .cc-classcard__progress-bg {
-  height: 14rpx;
-  border-radius: 999rpx;
-  background-color: #F0EDE7;
+  height: 7px;
+  border-radius: 499.5px;
+  background-color: var(--cc-line-strong);
   overflow: hidden;
 }
 
 .cc-classcard__progress-fill {
   height: 100%;
-  background-color: #1F7A6B;
-  border-radius: 999rpx;
+  background-color: var(--cc-primary);
+  border-radius: 499.5px;
 }
 
 .cc-classcard__progress-fill--danger {
-  background-color: #C92A2A;
+  background-color: var(--cc-danger);
 }
 
 .cc-classcard__progress-text {
   display: block;
-  margin-top: 8rpx;
+  margin-top: 4px;
 }
 
 .cc-classcard__members {
   display: flex;
   flex-wrap: wrap;
-  margin-top: 16rpx;
+  margin-top: 8px;
 }
 
 .cc-classcard__member {
-  margin: 0 8rpx 8rpx 0;
+  margin: 0 4px 4px 0;
 }
 
 .cc-classcard__money {
   display: flex;
   flex-wrap: wrap;
-  margin-top: 12rpx;
+  margin-top: 6px;
 }
 
 .cc-classcard__money-item {
-  margin-right: 32rpx;
+  margin-right: 16px;
 }
 
 .cc-classcard__money-value {
   display: block;
-  font-size: 32rpx;
+  font-size: 16px;
   font-weight: 600;
-  color: #43382B;
+  color: var(--cc-text);
 }
 
 .cc-classcard__warn {
-  margin-top: 16rpx;
+  margin-top: 8px;
 }
 </style>
