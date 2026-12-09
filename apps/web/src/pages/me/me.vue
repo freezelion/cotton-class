@@ -162,7 +162,7 @@
     <view v-if="pinMember" class="u-sheet__panel page-me__pin-sheet">
       <view class="u-sheet__head">
         <text class="u-strong">修改 {{ pinMember.name }} 的 PIN</text>
-        <text class="u-note">4~6 位数字，不能是 0000 / 123456 这类常见弱 PIN。</text>
+        <text class="u-note">4~8 位数字，不能是 0000 / 123456 这类常见弱 PIN。</text>
       </view>
       <view class="u-sheet__body">
         <view class="u-field">
@@ -173,7 +173,7 @@
               password
               type="number"
               maxlength="6"
-              placeholder="4~6 位数字"
+              placeholder="4~8 位数字"
               placeholder-class="u-field__value--placeholder"
               :value="pinValue"
               @input="onPinInput"
@@ -368,7 +368,7 @@ export default {
     async savePin() {
       const pin = this.pinValue
       if (!/^\d{4,6}$/.test(pin)) {
-        this.pinError = 'PIN 要是 4~6 位数字'
+        this.pinError = 'PIN 要是 4~8 位数字'
         return
       }
       this.savingPin = true

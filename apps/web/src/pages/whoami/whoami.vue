@@ -42,20 +42,20 @@
     <view v-if="padMember" class="u-sheet__panel page-whoami__panel">
       <view class="u-sheet__head">
         <text class="u-strong">输入 {{ padMember.name }} 的 PIN</text>
-        <text class="u-note">默认是出生日期（月日），可改。输完点「确认」进入。</text>
+        <text class="u-note">默认是出生日期（月日），可改。输完点「确定」进入。</text>
       </view>
 
       <view class="u-sheet__body page-whoami__pad-body">
         <view class="page-whoami__dots">
           <view
-            v-for="index in 6"
+            v-for="index in 4"
             :key="index"
             class="page-whoami__dot"
             :class="{ 'page-whoami__dot--on': index <= pin.length }"
           ></view>
         </view>
         <text v-if="padError" class="page-whoami__error">{{ padError }}</text>
-        <text v-else class="u-note page-whoami__tip">还可以输 {{ 6 - pin.length }} 位</text>
+        <text v-else class="u-note page-whoami__tip">生日 4 位（月日，如 11 月 2 日 → 1102）</text>
 
         <view class="page-whoami__keys">
           <view
