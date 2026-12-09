@@ -134,25 +134,25 @@ export default {
 
 <style scoped>
 .page-login__error {
-  margin-top: 20rpx;
-  padding: 16rpx 20rpx;
-  border-radius: 12rpx;
-  background-color: #FDECEC;
-  color: #A32020;
-  font-size: 30rpx;
+  margin-top: 10px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background-color: var(--cc-danger-soft);
+  color: var(--cc-danger-ink);
+  font-size: 15px;
 }
 
 .page-login__actions {
-  margin-top: 32rpx;
+  margin-top: 16px;
 }
 
 .page-login__secondary {
-  margin-top: 20rpx;
+  margin-top: 10px;
 }
 
 .page-login__foot {
   display: block;
-  margin-top: 40rpx;
+  margin-top: 20px;
   text-align: center;
 }
 </style>

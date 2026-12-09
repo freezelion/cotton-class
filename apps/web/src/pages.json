@@ -50,27 +50,37 @@
 		}
 	],
 	"tabBar": {
-		"color": "#7A6C58",
+		"color": "#73654F",
 		"selectedColor": "#1F7A6B",
 		"backgroundColor": "#FFFFFF",
 		"borderStyle": "white",
-		"fontSize": "16px",
+		"fontSize": "15px",
+		"iconWidth": "24px",
+		"spacing": "3px",
 		"list": [
 			{
 				"pagePath": "pages/today/today",
-				"text": "今天"
+				"text": "今天",
+				"iconPath": "static/tabbar/today-normal.png",
+				"selectedIconPath": "static/tabbar/today-active.png"
 			},
 			{
 				"pagePath": "pages/calendar/calendar",
-				"text": "日历"
+				"text": "日历",
+				"iconPath": "static/tabbar/calendar-normal.png",
+				"selectedIconPath": "static/tabbar/calendar-active.png"
 			},
 			{
 				"pagePath": "pages/classes/classes",
-				"text": "班级"
+				"text": "班级",
+				"iconPath": "static/tabbar/classes-normal.png",
+				"selectedIconPath": "static/tabbar/classes-active.png"
 			},
 			{
 				"pagePath": "pages/me/me",
-				"text": "我的"
+				"text": "我的",
+				"iconPath": "static/tabbar/me-normal.png",
+				"selectedIconPath": "static/tabbar/me-active.png"
 			}
 		]
 	},

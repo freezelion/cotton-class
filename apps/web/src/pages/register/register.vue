@@ -329,113 +329,113 @@ export default {
 .page-register__step {
   display: inline-flex;
   align-items: center;
-  padding: 8rpx 20rpx 8rpx 10rpx;
-  border-radius: 999rpx;
-  background-color: #F5F3EE;
-  border: 2rpx solid transparent;
-  color: #7A6C58;
-  font-size: 30rpx;
+  padding: 4px 10px 4px 5px;
+  border-radius: 499.5px;
+  background-color: var(--cc-neutral);
+  border: 1px solid transparent;
+  color: var(--cc-text-2);
+  font-size: 15px;
 }
 
 .page-register__step--on {
-  background-color: #FCE8EF;
-  border-color: #F2A0B5;
-  color: #A94B66;
+  background-color: var(--cc-sky-1);
+  border-color: var(--cc-sky-line);
+  color: var(--cc-sky-ink);
   font-weight: 700;
 }
 
 .page-register__step-index {
-  width: 44rpx;
-  height: 44rpx;
-  line-height: 44rpx;
+  width: 22px;
+  height: 22px;
+  line-height: 22px;
   text-align: center;
   border-radius: 50%;
-  background-color: #E5E1DA;
-  color: #7A6C58;
-  font-size: 28rpx;
-  margin-right: 10rpx;
+  background-color: var(--cc-neutral-3);
+  color: var(--cc-text-2);
+  font-size: 14px;
+  margin-right: 5px;
 }
 
 .page-register__step--on .page-register__step-index {
-  background-color: #A94B66;
-  color: #FFFFFF;
+  background-color: var(--cc-sky-ink);
+  color: var(--cc-surface);
 }
 
 .page-register__step-text {
-  font-size: 30rpx;
+  font-size: 15px;
 }
 
 .page-register__step-line {
   flex: 1;
-  min-width: 24rpx;
-  height: 2rpx;
-  background-color: #E5E1DA;
-  margin: 0 12rpx;
+  min-width: 12px;
+  height: 1px;
+  background-color: var(--cc-neutral-3);
+  margin: 0 6px;
 }
 
 .page-register__step-line--on {
-  background-color: #F2A0B5;
+  background-color: var(--cc-sky-line);
 }
 
 .page-register__hint {
   display: block;
-  margin-top: 16rpx;
+  margin-top: 8px;
 }
 
 .page-register__members-head {
-  margin-bottom: 20rpx;
+  margin-bottom: 10px;
 }
 
 .page-register__member {
-  padding-top: 20rpx;
+  padding-top: 10px;
 }
 
 .page-register__animals {
   width: 100%;
   white-space: nowrap;
-  margin-bottom: 12rpx;
+  margin-bottom: 6px;
 }
 
 .page-register__animal {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 96rpx;
-  height: 96rpx;
-  margin-right: 16rpx;
+  width: 48px;
+  height: 48px;
+  margin-right: 8px;
   border-radius: 50%;
-  border: 2rpx solid transparent;
-  background-color: #F5F3EE;
-  font-size: 52rpx;
+  border: 1px solid transparent;
+  background-color: var(--cc-neutral);
+  font-size: 26px;
   line-height: 1;
 }
 
 .page-register__animal--on {
-  background-color: #E3F2EC;
-  border-color: #1F7A6B;
+  background-color: var(--cc-primary-soft);
+  border-color: var(--cc-primary);
 }
 
 .page-register__member-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 12rpx;
+  margin-bottom: 6px;
 }
 
 .page-register__remove {
-  font-size: 30rpx;
-  color: #C92A2A;
-  padding: 8rpx 12rpx;
+  font-size: 15px;
+  color: var(--cc-danger);
+  padding: 4px 6px;
 }
 
 .page-register__field--column {
   display: block;
-  padding: 16rpx 0;
+  padding: 8px 0;
 }
 
 .page-register__field--column .u-field__label {
   display: block;
-  margin-bottom: 12rpx;
+  margin-bottom: 6px;
 }
 
 .page-register__relations {
@@ -444,7 +444,7 @@ export default {
 }
 
 .page-register__relation-custom {
-  margin-top: 8rpx;
+  margin-top: 4px;
 }
 
 .page-register__picker {
@@ -453,33 +453,33 @@ export default {
 
 .page-register__pin-hint {
   display: block;
-  margin-top: 12rpx;
-  color: #146054;
+  margin-top: 6px;
+  color: var(--cc-primary-deep);
 }
 
 .page-register__error {
-  margin-top: 8rpx;
-  padding: 16rpx 20rpx;
-  border-radius: 12rpx;
-  background-color: #FDECEC;
-  color: #A32020;
-  font-size: 30rpx;
+  margin-top: 4px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background-color: var(--cc-danger-soft);
+  color: var(--cc-danger-ink);
+  font-size: 15px;
 }
 
 .page-register__actions {
-  margin-top: 24rpx;
+  margin-top: 12px;
 }
 
 .page-register__back {
-  margin-bottom: 20rpx;
+  margin-bottom: 10px;
 }
 
 .page-register__intro {
   display: block;
-  margin-bottom: 20rpx;
-  padding: 16rpx 20rpx;
-  background-color: #FDF0D8;
-  border-radius: 16rpx;
+  margin-bottom: 10px;
+  padding: 8px 10px;
+  background-color: var(--cc-warn-soft);
+  border-radius: 8px;
   line-height: 1.6;
 }
 </style>

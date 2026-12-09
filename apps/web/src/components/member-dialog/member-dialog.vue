@@ -179,12 +179,12 @@ export default {
 <style scoped>
 .cc-member__column {
   display: block;
-  padding: 16rpx 0;
+  padding: 8px 0;
 }
 
 .cc-member__column .u-field__label {
   display: block;
-  margin-bottom: 12rpx;
+  margin-bottom: 6px;
 }
 
 .cc-member__relations {
@@ -193,7 +193,7 @@ export default {
 }
 
 .cc-member__custom {
-  margin-top: 8rpx;
+  margin-top: 4px;
 }
 
 .cc-member__picker {
@@ -202,15 +202,15 @@ export default {
 
 .cc-member__hint {
   display: block;
-  margin-top: 12rpx;
-  color: #146054;
+  margin-top: 6px;
+  color: var(--cc-primary-deep);
 }
 
 .cc-member__error {
   display: block;
-  margin-top: 16rpx;
-  color: #C92A2A;
-  font-size: 30rpx;
+  margin-top: 8px;
+  color: var(--cc-danger);
+  font-size: 15px;
 }
 
 .cc-member__actions {
@@ -218,10 +218,10 @@ export default {
 }
 
 .cc-member__actions .u-btn {
-  margin: 0 8rpx;
+  margin: 0 4px;
 }
 
 .cc-member__ok {
-  margin-left: 16rpx !important;
+  margin-left: 8px !important;
 }
 </style>

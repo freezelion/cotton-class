@@ -24,6 +24,9 @@ export const CLASS_PALETTE = [
   { fill: '#EED87A', ink: '#7D6A12' },   // 柠檬
 ]
 
+/** 默认班级色（未指定序号时用第一色）——组件 prop 默认值从这里取，避免写死 hex。 */
+export const DEFAULT_CLASS_COLOR = CLASS_PALETTE[0].fill
+
 /** 成员头像 pastel 底色（8 色，与班级色同源、更淡；emoji 落在上面对比度 >12:1）。 */
 export const MEMBER_PASTEL = [
   '#FCE4EC',   // 草莓

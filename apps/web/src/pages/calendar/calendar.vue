@@ -114,7 +114,7 @@
 
 <script>
 import { apiGetSettings, apiListClasses, apiListSessions } from '../../api/index.js'
-import { classColor, softFill } from '../../utils/palette.js'
+import { classColor, softFill, DEFAULT_CLASS_COLOR } from '../../utils/palette.js'
 import {
   monthGrid, weekCells, weekStartOf, WEEKDAY_NAMES, WEEKDAY_SHORT,
 } from '../../utils/date.js'
@@ -248,7 +248,7 @@ export default {
     },
     activeColor() {
       // session-dialog 的 color 是 String prop → 必须传字符串色值（fill），不能传色对对象
-      return this.activeSession ? this.colorOf(this.activeSession).fill : '#F2789F'
+      return this.activeSession ? this.colorOf(this.activeSession).fill : DEFAULT_CLASS_COLOR
     },
   },
 }
@@ -259,99 +259,99 @@ export default {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 16rpx;
+  margin-bottom: 8px;
 }
 
 .page-calendar__switch {
   display: flex;
-  background-color: #EDEAE3;
-  border-radius: 999rpx;
-  padding: 4rpx;
+  background-color: var(--cc-line-muted);
+  border-radius: 499.5px;
+  padding: 2px;
 }
 
 .page-calendar__switch-item {
-  min-width: 96rpx;
-  height: 72rpx;
-  line-height: 72rpx;
+  min-width: 48px;
+  height: 36px;
+  line-height: 36px;
   text-align: center;
-  border-radius: 999rpx;
-  font-size: 30rpx;
-  color: #7A6C58;
+  border-radius: 499.5px;
+  font-size: 15px;
+  color: var(--cc-text-2);
 }
 
 .page-calendar__switch-item--on {
-  background-color: #FFFFFF;
-  color: #146054;
+  background-color: var(--cc-surface);
+  color: var(--cc-primary-deep);
   font-weight: 700;
-  box-shadow: 0 2rpx 6rpx rgba(67, 56, 43, 0.08);
+  box-shadow: 0 1px 3px rgba(67, 56, 43, 0.08);
 }
 
 .page-calendar__nav {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 16rpx;
+  margin-bottom: 8px;
 }
 
 .page-calendar__nav-btn {
-  min-height: 96rpx;
-  min-width: 160rpx;
-  line-height: 96rpx;
+  min-height: 48px;
+  min-width: 80px;
+  line-height: 48px;
   text-align: center;
-  font-size: 30rpx;
-  color: #7A6C58;
-  background-color: #FFFFFF;
-  border-radius: 16rpx;
+  font-size: 15px;
+  color: var(--cc-text-2);
+  background-color: var(--cc-surface);
+  border-radius: 8px;
 }
 
 .page-calendar__head {
   display: flex;
-  margin-bottom: 8rpx;
+  margin-bottom: 4px;
 }
 
 .page-calendar__head-cell {
   flex: 1;
   text-align: center;
-  font-size: 26rpx;
-  color: #A8977E;
+  font-size: 13px;
+  color: var(--cc-text-3);
 }
 
 .page-calendar__grid {
   display: flex;
   flex-wrap: wrap;
-  background-color: #FFFFFF;
-  border-radius: 20rpx;
+  background-color: var(--cc-surface);
+  border-radius: 10px;
   overflow: hidden;
 }
 
 .page-calendar__cell {
   width: 14.28%;
-  height: 116rpx;
-  padding: 6rpx;
-  border-right: 2rpx solid #F0EDE7;
-  border-bottom: 2rpx solid #F0EDE7;
+  height: 58px;
+  padding: 3px;
+  border-right: 1px solid var(--cc-line-strong);
+  border-bottom: 1px solid var(--cc-line-strong);
   overflow: hidden;
 }
 
 .page-calendar__cell--out {
-  background-color: #FAF9F6;
+  background-color: var(--cc-surface-sunken);
 }
 
 .page-calendar__cell--today {
-  background-color: #E3F2EC;
+  background-color: var(--cc-primary-soft);
   /* 今日格：主色描边（inset 不改变格子尺寸） */
-  box-shadow: inset 0 0 0 2rpx #1F7A6B;
+  box-shadow: inset 0 0 0 1px var(--cc-primary);
 }
 
 .page-calendar__day {
   display: block;
-  font-size: 26rpx;
-  color: #7A6C58;
-  margin-bottom: 4rpx;
+  font-size: 13px;
+  color: var(--cc-text-2);
+  margin-bottom: 2px;
 }
 
 .page-calendar__cell--today .page-calendar__day {
-  color: #146054;
+  color: var(--cc-primary-deep);
   font-weight: 700;
 }
 
@@ -363,11 +363,11 @@ export default {
 .page-calendar__item {
   display: flex;
   align-items: center;
-  height: 32rpx;
-  border-radius: 6rpx;
-  padding: 0 6rpx;
-  margin-bottom: 4rpx;
-  border: 2rpx solid transparent;
+  height: 16px;
+  border-radius: 3px;
+  padding: 0 3px;
+  margin-bottom: 2px;
+  border: 1px solid transparent;
   overflow: hidden;
 }
 
@@ -376,7 +376,10 @@ export default {
 }
 
 .page-calendar__item-text {
-  font-size: 20rpx;
+  /* ⚠️ 日历格窄，中文课程名放不下曾被压到 10px（低于可读底线）。
+     现在抬到 12px + 超出省略：完整名靠点击课次弹窗查看，不靠缩字塞。 */
+  font-size: 12px;
+  line-height: 1.25;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -384,27 +387,29 @@ export default {
 }
 
 .page-calendar__item-pen {
-  font-size: 20rpx;
-  margin-left: 2rpx;
+  font-size: 12px;
+  line-height: 1.25;
+  margin-left: 1px;
 }
 
 .page-calendar__more {
-  font-size: 20rpx;
-  color: #A8977E;
+  font-size: 12px;
+  line-height: 1.25;
+  color: var(--cc-text-3);
 }
 
 .page-calendar__week {
   display: flex;
-  background-color: #FFFFFF;
-  border-radius: 20rpx;
-  padding: 12rpx 6rpx;
+  background-color: var(--cc-surface);
+  border-radius: 10px;
+  padding: 6px 3px;
 }
 
 .page-calendar__day-col {
   flex: 1;
   min-width: 0;
-  padding: 8rpx 4rpx;
-  border-right: 2rpx solid #F0EDE7;
+  padding: 4px 2px;
+  border-right: 1px solid var(--cc-line-strong);
 }
 
 .page-calendar__day-col:last-child {
@@ -412,25 +417,25 @@ export default {
 }
 
 .page-calendar__day-col--today {
-  background-color: #E3F2EC;
-  border-radius: 12rpx;
-  box-shadow: inset 0 0 0 2rpx #1F7A6B;
+  background-color: var(--cc-primary-soft);
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1px var(--cc-primary);
 }
 
 .page-calendar__day-col-week {
   display: block;
-  font-size: 22rpx;
-  color: #A8977E;
+  font-size: 12px;
+  color: var(--cc-text-3);
   text-align: center;
 }
 
 .page-calendar__day-col-num {
   display: block;
-  font-size: 32rpx;
+  font-size: 16px;
   font-weight: 700;
   text-align: center;
-  color: #43382B;
-  margin-bottom: 8rpx;
+  color: var(--cc-text);
+  margin-bottom: 4px;
 }
 
 .page-calendar__day-col-items {
@@ -441,10 +446,10 @@ export default {
 .page-calendar__week-item {
   display: flex;
   flex-direction: column;
-  border-radius: 8rpx;
-  padding: 6rpx;
-  margin-bottom: 8rpx;
-  border: 2rpx solid transparent;
+  border-radius: 4px;
+  padding: 3px;
+  margin-bottom: 4px;
+  border: 1px solid transparent;
   overflow: hidden;
 }
 
@@ -453,7 +458,8 @@ export default {
 }
 
 .page-calendar__week-time {
-  font-size: 20rpx;
+  font-size: 12px;
+  line-height: 1.25;
   opacity: 0.9;
 }
 
@@ -464,7 +470,7 @@ export default {
 
 .page-calendar__legend {
   display: block;
-  margin-top: 20rpx;
+  margin-top: 10px;
   text-align: center;
 }
 </style>

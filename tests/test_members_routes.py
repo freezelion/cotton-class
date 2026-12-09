@@ -61,3 +61,15 @@ def test_member_endpoints_not_405(client, register):
         "name": "甲", "birth_date": "2010-01-02", "role": "student"})
     assert r.status_code != 405, r.text
     assert r.status_code == 200
+
+
+def test_relation_english_enum_is_normalized_to_chinese(client, register):
+    """历史事故：注册某些路径把 role 枚举（parent/child…）当 relation 存库，
+    「我的」页直接渲染出 "parent"。后端必须在写库前归一成中文。"""
+    register()
+    r = client.post("/api/register", json={
+        "phone": "13800138007", "password": "test1234", "nickname": "枚举测试",
+        "members": [{"name": "甲", "relation": "parent", "birth_date": "2010-01-02", "role": "parent"}]})
+    assert r.status_code == 200, r.text
+    m = r.json()["members"][0]
+    assert m["relation"] == "家长", m

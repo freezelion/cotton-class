@@ -32,34 +32,34 @@ export default {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding-top: 120rpx;
+  padding-top: 60px;
 }
 
 .page-regsuccess__mian {
-  width: 240rpx;
-  height: 240rpx;
+  width: 120px;
+  height: 120px;
 }
 
 .page-regsuccess__stars {
   display: flex;
   justify-content: center;
-  margin-bottom: 24rpx;
+  margin-bottom: 12px;
 }
 
 .page-regsuccess__star {
-  width: 48rpx;
-  height: 48rpx;
-  margin: 0 16rpx;
-  background-color: #F6BD16;
+  width: 24px;
+  height: 24px;
+  margin: 0 8px;
+  background-color: var(--cc-cls-2-fill);
   clip-path: polygon(50% 0%, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%);
 }
 
 .page-regsuccess__title {
-  margin-top: 32rpx;
+  margin-top: 16px;
   text-align: center;
 }
 
 .page-regsuccess__ok {
-  margin-top: 64rpx;
+  margin-top: 32px;
 }
 </style>

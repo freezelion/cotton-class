@@ -161,7 +161,7 @@ def _validate_member(raw, index):
     if role is None:
         return None, ("E_ROLE",
                       "第 %d 个成员的 role 只能是 student 或 parent" % (index + 1))
-    relation = str(raw.get("relation") or "").strip() or None
+    relation = _normalize_relation(raw.get("relation"))
     return {
         "name": name,
         "relation": relation,
@@ -170,6 +170,25 @@ def _validate_member(raw, index):
         "is_owner": bool(raw.get("is_owner")),
         "avatar": _normalize_avatar(raw.get("avatar")),
     }, None
+
+
+def _normalize_relation(raw):
+    """关系文案归一：**英文枚举绝不存进库、也绝不显示给用户**。
+
+    历史事故：注册页某些路径把 role 枚举（parent/child…）当成 relation 存了下来，
+    于是「我的」页直接渲染出 "parent" 这种内部字段名。
+    这里把常见英文枚举映射成中文；已是中文的（妈妈/女儿/哥哥…）原样保留。
+    """
+    text = str(raw or "").strip()
+    if not text:
+        return None
+    mapping = {
+        "parent": "家长", "father": "爸爸", "dad": "爸爸", "mother": "妈妈", "mom": "妈妈",
+        "child": "孩子", "son": "儿子", "daughter": "女儿", "brother": "哥哥", "sister": "姐姐",
+        "grandpa": "爷爷", "grandma": "奶奶", "maternal_grandpa": "外公",
+        "maternal_grandma": "外婆", "student": "学生", "guardian": "监护人", "family": "家人",
+    }
+    return mapping.get(text.lower(), text)
 
 
 def authenticate(phone, password):
