@@ -124,7 +124,8 @@ server {
     }
 }
 EOF"
-  sshv "sudo bash -c '$CONF'"
+  CONF_B64=$(printf '%s' "$CONF" | base64 | tr -d '\n')
+  sshv "echo $CONF_B64 | base64 -d | sudo tee /etc/nginx/conf.d/cotton-class.conf >/dev/null"
   sshv "sudo docker exec nginx nginx -t && sudo docker exec nginx nginx -s reload"
 fi
 
