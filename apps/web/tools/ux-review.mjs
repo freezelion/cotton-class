@@ -3,21 +3,37 @@
  *  不修任何东西，只产出证据（截图 + JSON 报告）。
  */
 import { createRequire } from 'node:module'
-import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const require = createRequire(import.meta.url)
 const HOME = process.env.HOME
-const { chromium } = require('/Users/shanbo_family/.npm/_npx/e41f203b7505f1fb/node_modules/playwright')
-const BASE = process.env.COTTON_H5_BASE || 'https://class.shanbo.fun/'
+function loadPlaywright() {
+  for (const id of ['playwright', 'playwright-core']) { try { return require(id) } catch (e) {} }
+  const npxRoot = join(HOME, '.npm/_npx')
+  if (existsSync(npxRoot)) {
+    for (const dir of readdirSync(npxRoot)) {
+      for (const pkg of ['playwright', 'playwright-core']) {
+        const q = join(npxRoot, dir, 'node_modules', pkg)
+        if (existsSync(q)) return require(q)
+      }
+    }
+  }
+  throw new Error('未找到 Playwright（npx 缓存或 node_modules）')
+}
+const { chromium } = loadPlaywright()
+const CHROME = process.env.COTTON_CHROME || join(
+  HOME, 'Library/Caches/ms-playwright/chromium-1248/chrome-mac-arm64',
+  'Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing')
+const BASE = process.env.COTTON_H5_BASE || 'http://localhost:8300/'
 const OUT = join(HOME, 'Documents/cotton-class-taskbooks/ux-review')
 mkdirSync(OUT, { recursive: true })
 
 const findings = []
 const F = (sev, area, what, evidence) => { findings.push({ sev, area, what, evidence }); console.log(`[${sev}] ${area}: ${what}`) }
 
-const b = await chromium.launch({ executablePath: '/Users/shanbo_family/Library/Caches/ms-playwright/chromium-1248/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing', headless: true })
+const b = await chromium.launch({ executablePath: CHROME, headless: true })
 const ctx = await b.newContext({ viewport: { width: 390, height: 844 } })
 const p = await ctx.newPage()
 const btn = (page, t) => page.locator('uni-button, button').filter({ hasText: t }).first()
