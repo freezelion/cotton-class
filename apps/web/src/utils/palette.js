@@ -42,7 +42,7 @@ const SOFT_RATIO = 0.15
 /** #RRGGBB 与白色按比例混合（淡出不透明色）。 */
 function mixWhite(hex, ratio) {
   const text = String(hex || '').replace('#', '')
-  if (text.length !== 6) return '#F7F5F1'
+  if (text.length !== 6) return '#FDF8F0'
   const out = []
   for (let i = 0; i < 6; i += 2) {
     const value = parseInt(text.slice(i, i + 2), 16)

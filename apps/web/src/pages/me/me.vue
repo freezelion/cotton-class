@@ -536,7 +536,7 @@ export default {
 .page-me__avatar-text {
   font-size: 40rpx;
   font-weight: 700;
-  color: #1F2328;
+  color: #43382B;
 }
 
 .page-me__avatar-text--emoji {
@@ -656,10 +656,10 @@ export default {
   height: 260rpx;
   margin: 12rpx 0;
   padding: 16rpx;
-  background-color: #F7F5F1;
+  background-color: #FDF8F0;
   border-radius: 12rpx;
   font-size: 24rpx;
-  color: #1F2328;
+  color: #43382B;
 }
 
 .page-me__about {

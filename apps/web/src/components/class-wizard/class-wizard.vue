@@ -440,7 +440,7 @@ export default {
 .cc-wizard__step {
   display: flex;
   align-items: center;
-  color: #8B929C;
+  color: #A8977E;
   font-size: 26rpx;
   margin-right: 8rpx;
 }
@@ -457,7 +457,7 @@ export default {
   text-align: center;
   border-radius: 50%;
   background-color: #E5E1DA;
-  color: #5A6069;
+  color: #7A6C58;
   font-size: 24rpx;
   margin-right: 8rpx;
 }
@@ -474,7 +474,7 @@ export default {
 .cc-wizard__label {
   display: block;
   font-size: 30rpx;
-  color: #5A6069;
+  color: #7A6C58;
   margin: 20rpx 0 12rpx;
 }
 
@@ -487,7 +487,7 @@ export default {
 }
 
 .cc-wizard__slot {
-  background-color: #F7F5F1;
+  background-color: #FDF8F0;
   border-radius: 16rpx;
   padding: 20rpx;
   margin-bottom: 20rpx;
@@ -515,7 +515,7 @@ export default {
 }
 
 .cc-wizard__confirm {
-  background-color: #F7F5F1;
+  background-color: #FDF8F0;
 }
 
 .cc-wizard__confirm-name {
@@ -560,7 +560,7 @@ export default {
 /* ── 场景分类引导 ── */
 .cc-wizard__scen {
   margin-bottom: 24rpx;
-  background-color: #FDF3E0;
+  background-color: #FDF0D8;
   border-radius: 24rpx;
   padding: 20rpx 24rpx;
 }

@@ -38,7 +38,7 @@ export function confirm(content, opts = {}) {
       confirmText: options.confirmText,
       cancelText: options.cancelText,
       confirmColor: options.confirmColor,
-      cancelColor: '#5A6069',
+      cancelColor: '#7A6C58',
       success: (res) => resolve(!!res.confirm),
       fail: () => resolve(false),
     })

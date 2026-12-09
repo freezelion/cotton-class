@@ -165,7 +165,7 @@ export default {
 }
 
 .cc-session__manual {
-  background-color: #FDF3E0;
+  background-color: #FDF0D8;
   color: #8A5A12;
 }
 
@@ -186,11 +186,11 @@ export default {
 }
 
 .cc-session__note {
-  background-color: #F7F5F1;
+  background-color: #FDF8F0;
   border-radius: 16rpx;
   padding: 20rpx;
   font-size: 30rpx;
-  color: #1F2328;
+  color: #43382B;
 }
 
 .cc-session__danger {

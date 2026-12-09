@@ -230,12 +230,12 @@ export default {
 
 .cc-classcard__quota--plain {
   background-color: #F2EFE9;
-  color: #5A6069;
+  color: #7A6C58;
 }
 
 .cc-classcard__schedule {
   font-size: 28rpx;
-  color: #5A6069;
+  color: #7A6C58;
   text-align: right;
   flex: 1;
   margin-left: 16rpx;
@@ -273,7 +273,7 @@ export default {
   overflow: hidden;
   border: 3rpx solid #B9C7C0;
   border-radius: 12rpx 12rpx 18rpx 18rpx;
-  background-color: #F7F5F1;
+  background-color: #FDF8F0;
 }
 
 .cc-classcard__bottle-liquid {
@@ -353,7 +353,7 @@ export default {
   display: block;
   font-size: 32rpx;
   font-weight: 600;
-  color: #1F2328;
+  color: #43382B;
 }
 
 .cc-classcard__warn {
