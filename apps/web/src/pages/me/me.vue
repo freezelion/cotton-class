@@ -101,8 +101,8 @@
               :value="String(settings.warn_sessions_threshold)"
               @input="onSettingInput('warn_sessions_threshold', $event)"
             />
-            <text class="u-note">剩余课时不多于这个数时提醒</text>
           </view>
+          <text class="u-note page-me__warn-hint">剩余课时 ≤ 该数时提醒</text>
         </view>
       </view>
 
@@ -658,6 +658,13 @@ export default {
 
 .page-me__settings-row .u-field__label {
   flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+/* 说明独占一行，不被数字输入挤压断字 */
+.page-me__warn-hint {
+  display: block;
+  width: 100%;
   white-space: nowrap;
 }
 

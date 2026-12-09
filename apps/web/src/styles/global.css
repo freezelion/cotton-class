@@ -369,6 +369,8 @@ view, text, button, input, textarea, scroll-view {
   font-size: var(--cc-fs-note);
   color: var(--cc-text-3);
   line-height: var(--cc-lh-base);
+  /* ⚠️ 日期不能折行：390px 下 "2016-03-04" 会断成两行 */
+  white-space: nowrap;
 }
 
 .u-rowitem__aside {
