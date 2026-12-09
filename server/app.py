@@ -91,11 +91,13 @@ def health():
             "version": __version__}
 
 
-@app.get("/")
-def root():
-    """服务信息（不泄露任何家庭数据）。"""
-    return {"ok": True, "service": "cotton-class", "version": __version__,
-            "docs": "/docs"}
+# 根路径：纯 API 模式给服务元信息；开启静态托管时让 H5 的 index.html 接管
+if not os.environ.get("COTTON_STATIC"):
+    @app.get("/")
+    def root():
+        """服务信息（不泄露任何家庭数据）。"""
+        return {"ok": True, "service": "cotton-class", "version": __version__,
+                "docs": "/docs"}
 
 
 # ── 可选静态托管（必须最后挂载：FastAPI 按注册顺序匹配）────

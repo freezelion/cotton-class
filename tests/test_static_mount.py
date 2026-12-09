@@ -21,8 +21,8 @@ def test_static_mount_does_not_swallow_api(tmp_path, monkeypatch):
     with TestClient(appmod.app) as c:
         assert c.get("/api/health").status_code == 200
         assert c.get("/api/health").json()["ok"] is True
-        # 根路径是 API 元信息（有意保留）；静态产物经 /index.html 可达
-        r = c.get("/index.html")
+        # 根路径必须出 H5 页面（不是 API 元信息）——生产首页就是这个
+        r = c.get("/")
         assert r.status_code == 200 and "棉花" in r.text
     monkeypatch.delenv("COTTON_STATIC", raising=False)
     importlib.reload(appmod)
