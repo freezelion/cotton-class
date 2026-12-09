@@ -17,7 +17,7 @@
           <view class="page-today__date-pill">
             <text class="page-today__date">{{ dateText }}</text>
           </view>
-          <text class="u-hero__sub page-today__head-sub">{{ weekdayText }}</text>
+          <text v-if="!sessionCards.length" class="u-hero__sub page-today__head-sub">{{ weekdayText }} · 今天没课</text>
         </view>
         <image class="u-hero__mascot" src="/static/cotton/cotton_mascot_smile.webp" mode="aspectFit" />
       </view>
@@ -111,7 +111,7 @@
             :class="{ 'u-btn--disabled': savingId === item.session.id }"
             :disabled="savingId === item.session.id"
             @click="save(item)"
-          >{{ savingId === item.session.id ? '保存中…' : '保存' }}</button>
+          >{{ saveLabel(item.session.id) }}</button>
         </view>
       </view>
     </block>
@@ -166,6 +166,7 @@ export default {
       recentSessions: [],
       drafts: {},
       savingId: 0,
+      savedId: 0,      // 刚保存成功的课次 id（按钮原位显示 ✓ 已保存）
       loading: false,
       confetti: null,
       reducedMark: false,
@@ -261,11 +262,22 @@ export default {
       }
       this.drafts = Object.assign({}, this.drafts, { [item.session.id]: draft })
     },
+    /** 保存按钮三态文案：保存中 / ✓ 已保存（1.6s）/ 保存。 */
+    saveLabel(sessionId) {
+      if (this.savingId === sessionId) return '保存中…'
+      if (this.savedId === sessionId) return '✓ 已保存'
+      return '保存'
+    },
     async save(item) {
       this.savingId = item.session.id
       try {
         await apiSetAttendees(item.session.id, item.draft)
-        toast('已保存')
+        // ✅ 不弹 toast：uni 的 toast 是居中浮层，会盖住旁边的成员 chip
+        //    （chip 的「✓ 已选」态是本页最需要看清的东西）。
+        //    改成**按钮原位**变成「✓ 已保存」，1.6s 后复原。
+        this.savedId = item.session.id
+        if (this._savedTimer) clearTimeout(this._savedTimer)
+        this._savedTimer = setTimeout(() => { this.savedId = 0; this._savedTimer = 0 }, 1600)
         this.burstFrom(item.session.id)
         await this.load()
       } catch (err) {
