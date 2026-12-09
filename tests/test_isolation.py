@@ -183,3 +183,34 @@ def test_register_rate_limit_off_by_default(client_factory):
         "phone": "13800138001", "password": "test1234", "nickname": "自部署2",
         "members": [{"name": "小红", "birth_date": "2016-03-04", "role": "student"}],
     }).status_code == 200
+
+
+def test_trust_proxy_uses_xff(client, monkeypatch):
+    """COTTON_TRUST_PROXY=1：XFF 第一跳算不同 IP → 不被限流误伤（反代场景）。"""
+    monkeypatch.setenv("COTTON_REG_RATE_PER_HOUR", "1")
+    monkeypatch.setenv("COTTON_TRUST_PROXY", "1")
+    auth.reset_register_rate()
+    payload = {"phone": "13800138000", "password": "test1234",
+               "members": [{"name": "小明", "birth_date": "2015-11-02", "role": "student"}]}
+    a = client.post("/api/register", json=payload,
+                    headers={"X-Forwarded-For": "1.2.3.4, 172.18.0.1"})
+    b = client.post("/api/register", json=dict(payload, phone="13800138001"),
+                    headers={"X-Forwarded-For": "5.6.7.8, 172.18.0.1"})
+    assert a.status_code == 200, a.text
+    assert b.status_code == 200, b.text  # 不同 IP，各占自己的额度
+
+
+def test_no_trust_proxy_ignores_xff(client, monkeypatch):
+    """默认关闭：XFF 可伪造，必须忽略（自部署安全）。"""
+    monkeypatch.setenv("COTTON_REG_RATE_PER_HOUR", "1")
+    monkeypatch.delenv("COTTON_TRUST_PROXY", raising=False)
+    auth.reset_register_rate()
+    payload = {"phone": "13800138000", "password": "test1234",
+               "members": [{"name": "小明", "birth_date": "2015-11-02", "role": "student"}]}
+    a = client.post("/api/register", json=payload,
+                    headers={"X-Forwarded-For": "1.2.3.4"})
+    b = client.post("/api/register", json=dict(payload, phone="13800138001"),
+                    headers={"X-Forwarded-For": "5.6.7.8"})
+    assert a.status_code == 200, a.text
+    assert b.status_code == 429, b.text  # 同一 socket IP（testclient），XFF 无效
+

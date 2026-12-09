@@ -246,6 +246,16 @@ def list_members(family_id):
 
 
 # ── 接口 ────────────────────────────────────────────────
+def client_ip(request) -> str:
+    """真实客户端 IP。默认只认 socket 对端；COTTON_TRUST_PROXY=1（官方实例
+    在 nginx 后）时取 X-Forwarded-For 第一段。头部可伪造，故开关默认关。"""
+    if config.trust_proxy():
+        xff = request.headers.get("x-forwarded-for", "")
+        if xff:
+            return xff.split(",")[0].strip() or "unknown"
+    return request.client.host if request.client else "unknown"
+
+
 @router.post("/api/register")
 def register(request: Request, body: dict = Body(default=None)):
     """注册一家一号。
@@ -253,7 +263,7 @@ def register(request: Request, body: dict = Body(default=None)):
     body: {phone, password(≥6), nickname?, family_name?,
            members: [{name, relation?, birth_date, role}]}
     """
-    ip = request.client.host if request.client else "unknown"
+    ip = client_ip(request)
     allowed, retry_after = check_register_rate(ip)
     if not allowed:
         return _fail(429, "E_RATE_LIMIT",
