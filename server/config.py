@@ -67,6 +67,19 @@ def reg_rate_per_hour() -> int:
     return _int_env("COTTON_REG_RATE_PER_HOUR", REG_RATE_PER_HOUR)
 
 
+TRUST_PROXY = False
+"""是否信任 X-Forwarded-For 取真实客户端 IP。**默认 False**（自部署直连时
+头部可伪造）；官方实例跑在 nginx 反代后面必须设 True（systemd Environment），
+否则所有用户共用网关 IP，注册限流会全站误伤。"""
+
+
+def trust_proxy() -> bool:
+    val = os.environ.get("COTTON_TRUST_PROXY")
+    if val is None:
+        return TRUST_PROXY
+    return val.strip().lower() in ("1", "true", "yes", "on")
+
+
 # ── PIN ────────────────────────────────────────────────
 PIN_TOKEN_TTL_SECONDS = 300
 """个人视图票 TTL（秒）。5 分钟，票在有效期内**可重复使用**（对齐 §39）。"""
