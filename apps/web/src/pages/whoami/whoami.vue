@@ -15,7 +15,10 @@
         @click="openPad(member)"
       >
         <view class="page-whoami__avatar" :style="{ backgroundColor: avatarBg(index) }">
-          <text class="page-whoami__avatar-text">{{ avatarText(member) }}</text>
+          <text
+            class="page-whoami__avatar-text"
+            :class="{ 'page-whoami__avatar-text--emoji': hasAnimal(member) }"
+          >{{ avatarText(member) }}</text>
           <text v-if="member.is_owner" class="page-whoami__owner">家长</text>
         </view>
         <text class="page-whoami__name">{{ member.name }}</text>
@@ -129,11 +132,14 @@ export default {
     goMain() {
       uni.switchTab({ url: '/pages/today/today' })
     },
+    /** 是否有可用的动物头像（没有就回落首字）。 */
+    hasAnimal(member) {
+      return !!(member && typeof member.avatar === 'string' && member.avatar.trim())
+    },
     avatarText(member) {
-      // 有动物头像就用头像，没有就回落首字（后端 avatar 可空）
-      const avatar = member && member.avatar ? String(member.avatar).trim() : ''
-      if (avatar) return avatar
-      const name = String(member.name || '').trim()
+      // 有动物头像就用头像，没有就回落首字（后端 avatar 可空）——首字兜底不能删
+      if (this.hasAnimal(member)) return String(member.avatar).trim()
+      const name = String((member && member.name) || '').trim()
       return name ? name.slice(0, 1) : '?'
     },
     avatarBg(index) {
@@ -244,7 +250,14 @@ export default {
 .page-whoami__avatar-text {
   font-size: 72rpx;
   font-weight: 700;
-  color: #1F2328;
+  color: #43382B;
+}
+
+/* 动物 emoji 在大头像里放大、去掉首字的加粗 */
+.page-whoami__avatar-text--emoji {
+  font-size: 88rpx;
+  font-weight: 400;
+  line-height: 1;
 }
 
 .page-whoami__owner {
