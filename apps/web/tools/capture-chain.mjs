@@ -17,7 +17,7 @@ const require = createRequire(import.meta.url)
 const HOME = process.env.HOME
 const BASE = process.env.COTTON_H5_BASE || 'http://localhost:5173/'
 const SHOTS = join(HOME, 'Documents/cotton-class-taskbooks/shots')
-const PRE = join(SHOTS, 'pre-113')
+const PRE = join(SHOTS, 'pre-114')
 const DIAG = join(HOME, 'Documents/cotton-class-taskbooks/chain-diag')
 const CHROME = process.env.COTTON_CHROME || join(
   HOME, 'Library/Caches/ms-playwright/chromium-1248/chrome-mac-arm64',
@@ -169,7 +169,7 @@ async function main() {
   if (!existsSync(CHROME)) throw new Error('Chrome 不存在：' + CHROME)
   mkdirSync(DIAG, { recursive: true })
   const oldShots = readdirSync(SHOTS).filter(f => f.endsWith('.png'))
-  assert(oldShots.length >= 13 && existsSync(join(PRE, oldShots[0])), '旧 13 张已备份到 pre-113')
+  assert(oldShots.length >= 16 && existsSync(join(PRE, oldShots[0])), '旧 16 张已备份到 pre-114')
 
   const browser = await chromium.launch({ executablePath: CHROME, headless: true })
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1 })
@@ -248,6 +248,10 @@ async function main() {
   // ── 打卡 + 彩纸两帧 ───────────────────────────────
   await gotoPage(page, '/pages/today/today', '.page-today__save')
   await shot(page, '09-今天打卡.png')
+  // §114：页头特写（天空渐变 + 日期云朵胶囊 + 棉棉）
+  await page.locator('.page-today__hero').screenshot({ path: join(SHOTS, '30-页头特写.png') })
+  shotList.push(join(SHOTS, '30-页头特写.png'))
+  log('SHOT 30-页头特写.png')
   // 先预热截图通道（首帧含编码初始化会偏慢），保证彩纸帧落在 200ms 内
   await page.screenshot({ path: join(DIAG, 'warm.png') })
   const t0 = Date.now()
