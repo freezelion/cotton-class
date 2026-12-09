@@ -125,12 +125,28 @@ try {
 
   await p.goto(BASE + '#/pages/classes/classes', { waitUntil: 'domcontentloaded' })
   await p.waitForTimeout(1800)
-  const banner = await p.evaluate(() => {
-    const img = document.querySelector('.cc-classcard__banner-img')
-    if (!img) return 'no-cover'
-    return img.naturalWidth > 0 ? 'loaded' : 'broken'
+  const banner = await p.evaluate(async () => {
+    // uni-app 的 <image> 在 H5 是 uni-image 包装组件：取真实图片 URL，用探针图解码验 naturalWidth>0
+    const el = document.querySelector('.cc-classcard__banner-img')
+    if (!el) return 'no-cover'
+    let url = el.getAttribute('src') || ''
+    if (!url) {
+      const inner = el.querySelector('img, div[style*="background-image"]')
+      if (!inner) return 'no-url'
+      url = inner.getAttribute('src')
+        || (getComputedStyle(inner).backgroundImage.match(/url\("?([^")]+)"?\)/) || [])[1]
+        || ''
+    }
+    if (!url) return 'no-url'
+    return await new Promise((resolve) => {
+      const probe = new Image()
+      probe.onload = () => resolve('loaded naturalWidth=' + probe.naturalWidth)
+      probe.onerror = () => resolve('broken')
+      probe.src = url
+      setTimeout(() => resolve('timeout'), 8000)
+    })
   })
-  F(banner === 'loaded' ? 'ok' : 'P0', '§114班级卡', `插画 banner 图加载=${banner}`, '')
+  F(/^loaded naturalWidth=\d+$/.test(banner) ? 'ok' : 'P0', '§114班级卡', `插画 banner 图加载=${banner}`, '')
 
   const OLD_COLOR = /#(F7F5F1|8B929C|5A6069|1F2328|FDF3E0)/i
   const colorHits = []
@@ -145,7 +161,7 @@ try {
       }
     }
   }
-  walkSrc(fileURLToPath(new URL('../../src', import.meta.url)))
+  walkSrc(fileURLToPath(new URL('../src', import.meta.url)))
   F(colorHits.length === 0 ? 'ok' : 'P0', '§114色板', `旧色残留 grep=${colorHits.length}`, colorHits.join(', ').slice(0, 200))
 
   // ── 9. tabBar 导航一致性 ──
