@@ -86,6 +86,17 @@
           >删除</text>
         </view>
 
+        <!-- 12 动物横滑选择器：默认随机一只，可点选 -->
+        <scroll-view class="page-register__animals" scroll-x :show-scrollbar="false">
+          <view
+            v-for="animal in ANIMALS"
+            :key="animal"
+            class="page-register__animal"
+            :class="{ 'page-register__animal--on': member.avatar === animal }"
+            @click="setAvatar(index, animal)"
+          >{{ animal }}</view>
+        </scroll-view>
+
         <view class="u-field">
           <text class="u-field__label">姓名</text>
           <view class="u-field__control">
@@ -171,6 +182,7 @@ import { register } from '../../stores/auth.js'
 import { isPassword, isPhone } from '../../utils/validate.js'
 import { toast } from '../../utils/notify.js'
 import { todayText } from '../../utils/date.js'
+import { ANIMAL_AVATARS, randomAnimal } from '../../utils/animals.js'
 
 /** 关系候选（第一个是家长类，其余是同辈 / 晚辈）。 */
 const RELATION_OPTIONS = [
@@ -186,6 +198,7 @@ function emptyMember(isOwner) {
     relation: '',
     relationCustom: '',
     birthDate: '',
+    avatar: randomAnimal(),
     role: isOwner ? 'parent' : 'student',
     isOwner: !!isOwner,
   }
@@ -195,6 +208,7 @@ export default {
   data() {
     return {
       RELATION_OPTIONS: RELATION_OPTIONS,
+      ANIMALS: ANIMAL_AVATARS,
       todayText: todayText(),
       step: 1,
       form: { phone: '', password: '', confirm: '', familyName: '' },
@@ -219,6 +233,9 @@ export default {
     },
     onBirthChange(index, event) {
       this.members[index].birthDate = event.detail.value
+    },
+    setAvatar(index, animal) {
+      this.members[index].avatar = animal
     },
     addMember() {
       this.members.push(emptyMember(false))
@@ -255,6 +272,7 @@ export default {
           name: String(member.name || '').trim(),
           relation: relation,
           birth_date: member.birthDate,
+          avatar: member.avatar,
           role: member.role,
           is_owner: index === 0,
         }
@@ -280,7 +298,7 @@ export default {
       try {
         await register(payload)
         toast('注册成功，欢迎加入')
-        uni.redirectTo({ url: '/pages/whoami/whoami' })
+        uni.redirectTo({ url: '/pages/register-success/register-success' })
       } catch (err) {
         // 错误文案原样展示
         this.errorText = err && err.message ? err.message : '注册失败，请重试'
@@ -361,6 +379,31 @@ export default {
 
 .page-register__member {
   padding-top: 20rpx;
+}
+
+.page-register__animals {
+  width: 100%;
+  white-space: nowrap;
+  margin-bottom: 12rpx;
+}
+
+.page-register__animal {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 96rpx;
+  height: 96rpx;
+  margin-right: 16rpx;
+  border-radius: 50%;
+  border: 2rpx solid transparent;
+  background-color: #F5F3EE;
+  font-size: 52rpx;
+  line-height: 1;
+}
+
+.page-register__animal--on {
+  background-color: #E3F2EC;
+  border-color: #1F7A6B;
 }
 
 .page-register__member-head {
