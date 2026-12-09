@@ -27,7 +27,7 @@ sshv(){ ssh "$VPS" "$@"; }
 
 step "0/6 本地前置检查"
 [ -z "$(git -C "$REPO" status --porcelain)" ] || { echo "本地工作区不干净，先 commit"; exit 1; }
-git -C "$REPO" fetch origin
+git -C "$REPO" fetch origin 2>/dev/null || echo "⚠️ fetch 暂时失败（网络），沿用本地已知的 origin/main 引用"
 LOCAL=$(git -C "$REPO" rev-parse HEAD); REMOTE=$(git -C "$REPO" rev-parse origin/main)
 [ "$LOCAL" = "$REMOTE" ] || { echo "本地 HEAD ≠ origin/main，先 push/pull"; exit 1; }
 echo "origin/main = ${REMOTE:0:8}"
