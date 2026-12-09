@@ -318,7 +318,14 @@ view, text, button, input, textarea, scroll-view {
 .u-sheet__head {
   flex: 0 0 auto;
   padding: 28rpx 24rpx 16rpx;
+  /* §114：弹层顶部浅粉头区（含标题），圆角 28rpx 由 panel 保留 */
+  background-color: #FCE8EF;
   border-bottom: 2rpx solid #F3EADC;
+}
+
+/* 粉头区里的提示字加深到 ink-2（弱字 #A8977E 压粉底太浅） */
+.u-sheet__head .u-note {
+  color: #7A6C58;
 }
 
 .u-sheet__body {

@@ -7,7 +7,8 @@
       <view class="page-regsuccess__star"></view>
     </view>
 
-    <mianmian mood="wink" :size="240" />
+    <!-- §114：棉棉 wink 插画（彩纸星保留） -->
+    <image class="page-regsuccess__mian" src="/static/cotton/cotton_mascot_wink.webp" mode="aspectFit" />
 
     <!-- 复用注册页已有的成功文案，不新增文案 -->
     <text class="u-title page-regsuccess__title">注册成功，欢迎加入</text>
@@ -17,10 +18,7 @@
 </template>
 
 <script>
-import Mianmian from '../../components/mianmian/mianmian.vue'
-
 export default {
-  components: { Mianmian },
   methods: {
     goWhoami() {
       uni.redirectTo({ url: '/pages/whoami/whoami' })
@@ -35,6 +33,11 @@ export default {
   flex-direction: column;
   align-items: center;
   padding-top: 120rpx;
+}
+
+.page-regsuccess__mian {
+  width: 240rpx;
+  height: 240rpx;
 }
 
 .page-regsuccess__stars {

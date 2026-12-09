@@ -22,13 +22,18 @@
         <image class="u-hero__mascot" src="/static/cotton/cotton_mascot_smile.webp" mode="aspectFit" />
       </view>
 
-      <!-- 页顶状态卡：未打完报剩余节数；全打完云朵卡 + 棉棉眨眼 -->
+      <!-- 页顶状态卡：未打完报剩余节数；全打完云朵卡 + 棉棉 celebrate -->
       <view
         v-if="sessions.length"
         class="page-today__status"
         :class="{ 'page-today__status--done': allDone }"
       >
-        <mianmian v-if="allDone" mood="wink" :size="112" class="page-today__status-mian" />
+        <image
+          v-if="allDone"
+          class="page-today__status-mian"
+          src="/static/cotton/cotton_mascot_celebrate.webp"
+          mode="aspectFit"
+        />
         <text class="page-today__status-text">{{ statusText }}</text>
         <!-- reduced-motion 降级：不撒星，状态卡上淡入一个 ✓ -->
         <text v-if="reducedMark" class="page-today__status-check">✓</text>
@@ -55,7 +60,12 @@
       </view>
 
       <view v-if="!sessions.length" class="u-empty page-today__empty">
-        <text class="u-empty__title">今天没有课</text>
+        <image
+          class="page-today__empty-mian"
+          src="/static/cotton/cotton_mascot_sleep.webp"
+          mode="aspectFit"
+        />
+        <text class="u-empty__title">今天没有课呀～</text>
         <text class="u-empty__desc">歇一歇，或者去安排下一门课。</text>
         <button class="u-btn u-btn--soft page-today__quick" @click="goClasses">去班级页看看</button>
         <button class="u-btn u-btn--ghost page-today__quick" @click="goCalendar">看日历</button>
@@ -104,7 +114,6 @@
 <script>
 import { apiListClasses, apiListSessions, apiSetAttendees } from '../../api/index.js'
 import { auth } from '../../stores/auth.js'
-import Mianmian from '../../components/mianmian/mianmian.vue'
 import { classColor } from '../../utils/palette.js'
 import {
   addDays, friendlyDateWithWeekday, toDateText, todayDate, todayText,
@@ -143,7 +152,6 @@ function attendedStreak(sessions) {
 }
 
 export default {
-  components: { Mianmian },
   data() {
     return {
       classes: [],
@@ -405,7 +413,18 @@ function addMinutes(time, minutes) {
 .page-today__status-mian {
   position: relative;
   z-index: 1;
+  width: 112rpx;
+  height: 112rpx;
   margin-right: 12rpx;
+  flex-shrink: 0;
+}
+
+/* 空态：棉棉 sleep 大图 280rpx */
+.page-today__empty-mian {
+  display: block;
+  width: 280rpx;
+  height: 280rpx;
+  margin: 0 auto 16rpx;
 }
 
 .page-today__status-text {
