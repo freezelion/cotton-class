@@ -7,7 +7,8 @@
     存 **TEXT**，读写一律经 `json_loads` / `json_dumps`（None-safe：None→None，
     不是字符串 'null'）。
   · **每张业务表都带 family_id 且建索引**；所有业务查询强制带 family_id。
-  · 主键类型：账号/家庭/成员/成员PIN/session = uuid4 TEXT；
+  · 主键类型：账号/家庭/成员/成员PIN/session/新护栏表（agent_audit_log）
+    = uuid4 TEXT；幂等键表 = (key, family_id) 复合主键；
     业务表（classes/class_sessions/session_attendees/payments/class_slot_skips）
     = INTEGER AUTOINCREMENT。
 
@@ -279,12 +280,41 @@ CREATE TABLE IF NOT EXISTS ical_subscriptions (
     created_at TEXT DEFAULT (datetime('now','localtime'))
 );
 CREATE INDEX IF NOT EXISTS idx_ical_family ON ical_subscriptions(family_id);
+
+-- ── AI 护栏（审计只增不改 / 幂等键）───────────────────────
+-- AI 动作审计（只增不改）：谁（actor）在什么时候、经哪个渠道、
+-- AI 建议了什么（preview）、用户确认后执行了什么（result）、影响几条。
+CREATE TABLE IF NOT EXISTS agent_audit_log (
+    id            TEXT PRIMARY KEY,          -- uuid4 hex
+    family_id     TEXT NOT NULL,
+    actor_id      TEXT,                      -- 触发者的 member_id（可空：家庭会话未选人）
+    channel       TEXT NOT NULL,             -- 'intent_draft' | 'intent_confirm' | ...
+    action        TEXT NOT NULL,             -- 'draft_class' | 'create_class' | ...
+    preview_json  TEXT,                      -- AI 建议的草案（脱敏后）
+    result_json   TEXT,                      -- 执行结果摘要（脱敏后）
+    affected      INTEGER DEFAULT 0,         -- 影响条数
+    confirmed     INTEGER DEFAULT 0,         -- 1=用户明确确认过
+    created_at    TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+CREATE INDEX IF NOT EXISTS idx_agent_audit_family ON agent_audit_log(family_id, created_at);
+
+-- 幂等键：agent 触发的写操作重试不重复生效
+CREATE TABLE IF NOT EXISTS idempotency_keys (
+    key           TEXT NOT NULL,
+    family_id     TEXT NOT NULL,
+    action        TEXT NOT NULL,
+    request_hash  TEXT NOT NULL,             -- 请求体 hash（不含 confirm 字段）
+    result_json   TEXT,                      -- 首次执行结果（replay 时原样返回）
+    created_at    TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+    PRIMARY KEY (key, family_id)
+);
 """
 
 EXPECTED_TABLES = (
     "users", "families", "members", "member_pins", "sessions",
     "classes", "class_sessions", "session_attendees", "payments",
     "class_slot_skips", "app_settings", "ical_subscriptions",
+    "agent_audit_log", "idempotency_keys",
 )
 
 # ── 幂等加列（老库升级用）──────────────────────────────
