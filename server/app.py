@@ -26,6 +26,7 @@ from .payments import router as payments_router
 from .pins import router as pins_router
 from .sessions_gen import router as sessions_router
 from .settings import router as settings_router
+from .suggest_routes import router as suggest_router
 
 
 @asynccontextmanager
@@ -90,6 +91,8 @@ app.include_router(members_router)
 app.include_router(feedback_router)
 # 意图草案（P1-A / U2）：只产草案不落库；两条路由均需登录，不进公开白名单。
 app.include_router(intent_router)
+# 主动建议（P3-A / U3）：四条路由均按 family_id 隔离、需登录，不进公开白名单。
+app.include_router(suggest_router)
 
 @app.get("/api/health")
 def health():
