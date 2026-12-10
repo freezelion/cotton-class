@@ -21,12 +21,38 @@ import sqlite3
 import sys
 import uuid
 
-DEFAULT_DB = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                           "data", "cotton.db")
-PHONE = "13800138008"
-PASSWORD = "demo-123456"
-FAMILY_NAME = "棉花家（演示）"
-NICKNAME = "棉花家长"
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DEFAULT_DB = os.path.join(REPO_ROOT, "data", "cotton.db")
+
+
+def _find_account_file():
+    """找 demo_account.json —— 兼容两种部署布局。
+
+    · 本机/仓库根布局：<repo>/scripts/reset_demo.py → <repo>/demo_account.json
+    · VPS 布局：       ~/cotton/scripts/reset_demo.py → ~/cotton/app/demo_account.json
+                      （deploy_vps.sh 把源码 rsync 到 $APP=~/cotton/app/）
+    """
+    candidates = [
+        os.path.join(REPO_ROOT, "demo_account.json"),
+        os.path.join(REPO_ROOT, "app", "demo_account.json"),
+        os.path.join(os.path.dirname(REPO_ROOT), "demo_account.json"),
+    ]
+    for path in candidates:
+        if os.path.exists(path):
+            return path
+    raise SystemExit(
+        "❌ 找不到 demo_account.json（候选：%s）\n"
+        "   它是演示账号的唯一真相，必须与仓库一起部署。" % "、".join(candidates))
+
+
+# 演示账号唯一真相 = demo_account.json（前端 utils/demo.js 同源）
+import json as _json
+with open(_find_account_file(), encoding="utf-8") as _fh:
+    _ACCOUNT = _json.load(_fh)
+PHONE = _ACCOUNT["phone"]
+PASSWORD = _ACCOUNT["password"]
+FAMILY_NAME = _ACCOUNT["family_name"]
+NICKNAME = _ACCOUNT["nickname"]
 
 MEMBERS = [
     {"name": "小棉", "relation": "女儿", "birth_date": "2016-03-04", "role": "student", "avatar": "🦄"},

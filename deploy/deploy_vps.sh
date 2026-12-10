@@ -38,6 +38,10 @@ step "0/6 本机前置检查"
 [ -f "$REPO/server/app.py" ] || { echo "找不到 server/app.py（REPO=$REPO）"; exit 1; }
 [ -f "$REPO/run.py" ] || { echo "找不到 run.py"; exit 1; }
 echo "本机 HEAD = $(git -C "$REPO" rev-parse --short HEAD)"
+# 演示账号一致性（唯一真相 demo_account.json ↔ 前端 utils/demo.js）
+if [ -f "$REPO/scripts/check_demo_account.py" ]; then
+  python3 "$REPO/scripts/check_demo_account.py" || { echo "❌ 演示账号定义不一致，终止部署"; exit 1; }
+fi
 
 step "1/6 本机代码 → VPS（rsync；VPS 数据库绝不覆盖）"
 sshv "mkdir -p $APP $DATA $STATIC"

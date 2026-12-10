@@ -6,14 +6,31 @@
 - 假数据：手机号是公开示例号段，人名「小棉/小虎」均为虚构，无任何真实记录。
 """
 import json
+import os
 import sys
 import urllib.error
 import urllib.request
 from datetime import date, timedelta
 
 BASE = sys.argv[1] if len(sys.argv) > 1 else "http://localhost:8300"
-PHONE = "13800138008"
-PASSWORD = "demo-123456"
+
+# 演示账号唯一真相 = demo_account.json（前端 utils/demo.js 同源，改密码只改一处）
+# 兼容两种部署布局：本机 <repo>/demo_account.json；VPS ~/cotton/app/demo_account.json
+_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+for _cand in (os.path.join(_REPO_ROOT, "demo_account.json"),
+              os.path.join(_REPO_ROOT, "app", "demo_account.json"),
+              os.path.join(os.path.dirname(_REPO_ROOT), "demo_account.json")):
+    if os.path.exists(_cand):
+        _ACCOUNT_FILE = _cand
+        break
+else:
+    raise SystemExit("❌ 找不到 demo_account.json（它必须与仓库一起部署）")
+with open(_ACCOUNT_FILE, encoding="utf-8") as fh:
+    _ACCOUNT = json.load(fh)
+PHONE = _ACCOUNT["phone"]
+PASSWORD = _ACCOUNT["password"]
+FAMILY_NAME = _ACCOUNT["family_name"]
+NICKNAME = _ACCOUNT["nickname"]
 
 
 def call(path, body=None, token=None):
@@ -33,8 +50,8 @@ def call(path, body=None, token=None):
 
 def main():
     created = call("/api/register", {
-        "phone": PHONE, "password": PASSWORD, "nickname": "棉花家长",
-        "family_name": "棉花家（演示）",
+        "phone": PHONE, "password": PASSWORD, "nickname": NICKNAME,
+        "family_name": FAMILY_NAME,
         "members": [
             {"name": "小棉", "relation": "女儿", "birth_date": "2016-03-04", "role": "student", "avatar": "🦄"},
             {"name": "小虎", "relation": "儿子", "birth_date": "2018-09-12", "role": "student", "avatar": "🐯"},
