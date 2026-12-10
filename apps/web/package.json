@@ -8,7 +8,8 @@
     "dev:mp-weixin": "uni -p mp-weixin",
     "build:h5": "uni build",
     "build:mp-weixin": "uni build -p mp-weixin",
-    "check:classes": "node tools/check-class-names.mjs"
+    "check:classes": "node tools/check-class-names.mjs",
+    "check:voice": "node tools/check-voice-button.mjs"
   },
   "dependencies": {
     "@dcloudio/uni-app": "3.0.0-5030920261208002",

@@ -158,6 +158,9 @@ npm run build:mp-weixin
 | `COTTON_PIN_FAIL_LIMIT` | `5` | 连错几次锁 |
 | `COTTON_PIN_LOCK_MINUTES` | `5` | 锁多久 |
 | `COTTON_DEMO_FAMILY` | `棉花家（演示）` | 演示家庭名；改了要同步 `demo_account.json` |
+| `COTTON_ASR_URL` | 空 | 语音转写（ASR）服务根地址，OpenAI 兼容口径，例如 `http://<host>:8000/v1`；留空则语音静默降级，点「🎙 说话」不报错、打字照常 |
+| `COTTON_ASR_KEY` | 空 | ASR 服务的 Bearer 密钥；留空则不发 `Authorization` 头。只放后端，绝不下发前端 |
+| `COTTON_ASR_MODEL` | `Qwen3-ASR-0.6B-MLX-4bit` | ASR 模型名，随音频以 `model` 字段上传 |
 
 ## 📁 目录
 
