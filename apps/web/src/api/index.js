@@ -7,7 +7,8 @@
  *     本封装里 updateClass 只传要改的键，没传的键后端自动保持原值。
  */
 
-import { get, post, put, del } from '../utils/request.js'
+import { buildUrl, get, post, put, del } from '../utils/request.js'
+import { readSessionToken } from '../utils/storage.js'
 
 /* ── 账号 ─────────────────────────────────────────── */
 export const apiRegister = (body) => post('/api/register', body)
@@ -27,6 +28,53 @@ export const apiGetClass = (classId) => get('/api/classes/' + classId)
 export const apiCreateClass = (body) => post('/api/classes', body)
 /** 意图草案：只读，后端不写库；唯一写路径仍是 apiCreateClass（用户点「完成，建课」）。 */
 export const apiDraftIntent = (body) => post('/api/intent/draft', body)
+
+/* ── 语音转写（P6-A U2）───────────────────────────────
+   ⚠️ 故障静默：失败 / 未配置 / 401 一律 resolve(null)，由调用方无感处理。
+   H5 同源自动带 Cookie；小程序无 Cookie，用 Bearer 会话票兜底。
+   前端不放 ASR 地址/密钥，只传录音文件给自家后端。 */
+export function apiTranscribeAudio(filePath) {
+  return new Promise((resolve) => {
+    if (!filePath) {
+      resolve(null)
+      return
+    }
+    const header = {}
+    const token = readSessionToken()
+    if (token) header.Authorization = 'Bearer ' + token
+    uni.uploadFile({
+      url: buildUrl('/api/intent/transcribe'),
+      filePath: filePath,
+      name: 'file',
+      header: header,
+      timeout: 12000,
+      success: (res) => {
+        const status = Number(res.statusCode || 0)
+        if (status < 200 || status >= 300) {
+          resolve(null)
+          return
+        }
+        let data = res.data
+        if (typeof data === 'string') {
+          try {
+            data = JSON.parse(data)
+          } catch (err) {
+            resolve(null)
+            return
+          }
+        }
+        // degraded=true 或空文本：静默，不写入输入框
+        if (!data || typeof data !== 'object' || data.degraded) {
+          resolve(null)
+          return
+        }
+        const text = typeof data.text === 'string' ? data.text.trim() : ''
+        resolve(text ? { text: text } : null)
+      },
+      fail: () => resolve(null),
+    })
+  })
+}
 export const apiUpdateClass = (classId, body) => put('/api/classes/' + classId, body)
 export const apiArchiveClass = (classId) => del('/api/classes/' + classId)
 
