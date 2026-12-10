@@ -69,7 +69,8 @@ docker compose -f deploy/docker-compose.yml up -d --build
 open http://127.0.0.1:8300          # 页面与 API 同端口
 ```
 
-首次构建要拉 `node:20-alpine` + `python:3.11-slim` 并装依赖，**约 3~6 分钟**；之后有层缓存，几十秒。
+首次构建要在容器里装前端依赖（538 个包，实测约 50 秒）并编译 H5（实测约 5 秒），
+加上 Python 依赖与拉基础镜像，**整体几分钟**；之后改代码重build 命中层缓存，几十秒。
 
 镜像里只跑 Python，前端产物是构建期拷进来的（`COTTON_STATIC=/app/static`），
 所以单容器单端口同时出 API + 页面 —— 不需要另起 web 服务。
