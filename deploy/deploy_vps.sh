@@ -61,7 +61,10 @@ sshv "test -f $STATIC/index.html && echo static_ok"
 
 step "3/6 Python 依赖"
 if ! sshv "[ -x $VENV/bin/python ]"; then sshv "python3 -m venv $VENV"; fi
-sshv "$VENV/bin/pip install -q -r $APP/requirements.txt && $VENV/bin/python -c 'import fastapi,uvicorn;print(\"deps_ok\")'"
+# ⚠️ 自检必须覆盖【全部】运行期依赖：漏一个就等于部署出一个起不来的服务。
+#    （2026-12-11 实测：python-multipart 漏了 —— FastAPI 收文件必需，
+#      缺它时服务启动即 ImportError，但本机有、线上没有，只靠肉眼看不出来。）
+sshv "$VENV/bin/pip install -q -r $APP/requirements.txt && $VENV/bin/python -c 'import fastapi,uvicorn,multipart;print(\"deps_ok\")'"
 
 step "4/6 systemd 单元（仅 init 写入；每次重启）"
 if [ "$MODE" = "init" ]; then
