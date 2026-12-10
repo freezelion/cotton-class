@@ -66,7 +66,7 @@
       <view
         class="u-card__head page-me__audit-toggle"
         role="button"
-        :aria-label="auditOpen ? '收起 AI 帮我做过什么' : '展开 AI 帮我做过什么'"
+        :aria-label="'AI 帮我做过什么 ' + (auditOpen ? '收起' : '看看')"
         :aria-expanded="auditOpen ? 'true' : 'false'"
         @click="toggleAudit"
       >
