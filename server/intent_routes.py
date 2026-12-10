@@ -222,3 +222,26 @@ def intent_audit(limit: int = 50, before: str = None,
 def intent_tools(ctx=Depends(deps.current_family)):
     """工具自描述清单（只读）；tier 告知前端每档要几级确认。"""
     return [dict(tool) for tool in TOOLS]
+
+
+@router.post("/api/intent/ui-patch")
+def intent_ui_patch(body: dict = Body(default=None),
+                    ctx=Depends(deps.current_family)):
+    """U3：自然语言 → UI 偏好 patch **草案**（只读，不写库、不落审计）。
+
+    · 规则解析零 token / 零网络（L0），解析不出返回空 patch，绝不瞎猜。
+    · 不进公开白名单：中间件 fail-closed + Depends(current_family) 双保险。
+    · 用户确认后才由前端 POST /api/ui/prefs 真正写入；本路由只给草案。
+    · 异常一律吞掉返回空 patch（故障不可见，绝不 5xx）。
+    """
+    body = body if isinstance(body, dict) else {}
+    text = body.get("text")
+    if text is None:
+        text = body.get("input")
+    try:
+        patch = intent.parse_ui_patch(text)
+    except Exception:
+        _LOG.debug("UI patch 解析失败，返回空草案", exc_info=True)
+        patch = {}
+    return {"ok": True, "patch": patch, "writes": False,
+            "source": "rule" if patch else "none"}

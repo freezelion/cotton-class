@@ -17,6 +17,8 @@ import os
 import re
 import urllib.request
 
+from .ui_prefs import ALLOWED as _UI_ALLOWED  # U3 白名单单一真相（纯常量，零 IO）
+
 # 模型调用硬超时（秒）——任务书 §0.3，绝不放宽。
 LLM_TIMEOUT = 1.5
 
@@ -558,3 +560,67 @@ def build_draft(body, members):
     if not chosen:
         return degraded_draft()
     return sanitize_draft(chosen, members)
+
+
+# ── U3：界面偏好 patch（L0 纯规则，零 token / 零网络）──────────
+# 设计依据：P4-A 任务书 §U3。这里**只做编排**：把自然语言映射到
+# ui_prefs.ALLOWED 里已有的维度值；解析不出返回 {}（不瞎猜），绝不生成
+# 代码 / 自由 HTML / 新组件，也绝不碰字号、命中区、对比度、缩放等硬底线。
+
+# 语境词：视图类偏好必须有对应页面语境，避免「按周上课」之类误伤。
+_UI_CTX = {
+    "calendar": re.compile(r"日历|月历|课表|日程"),
+    "home": re.compile(r"首页|主页|主界面|一打开|打开后先"),
+    "class_detail": re.compile(r"班级详情|班级页|班级信息"),
+}
+
+# (语境名或 None, 命中正则, 白名单键, 白名单值)
+# 顺序即优先级：同一键先命中者胜出，避免一句话里自相矛盾时瞎猜。
+_UI_PATCH_RULES = (
+    ("calendar", re.compile(r"按周|周视图|周显示|切周|用周"), "calendar_view", "week"),
+    ("calendar", re.compile(r"按月|月视图|整月|切月|用月"), "calendar_view", "month"),
+    ("calendar", re.compile(r"按列表|列表视图|日程视图|清单视图|agenda|按日看", re.I),
+     "calendar_view", "agenda"),
+    ("home", re.compile(r"积分|奖励|金币|星星"), "home_focus", "rewards"),
+    ("home", re.compile(r"提醒|待办|待处理|倒数"), "home_focus", "reminders"),
+    ("home", re.compile(r"今天|今日|当日"), "home_focus", "today"),
+    (None, re.compile(r"话少|少说|简洁|简略|精简|简短|别啰嗦|少点说明"),
+     "detail_level", "concise"),
+    (None, re.compile(r"详细一点|说详细|详细些|多说|啰嗦一点|说明详细|详尽"),
+     "detail_level", "verbose"),
+    (None, re.compile(r"详略正常|详略适中|正常详略"), "detail_level", "normal"),
+    (None, re.compile(r"紧凑|密集|卡片小|间距小"), "today_card_density", "compact"),
+    (None, re.compile(r"宽松|舒适|间距大|松一点"), "today_card_density", "comfortable"),
+    ("class_detail", re.compile(r"列表|清单"), "class_detail_layout", "list"),
+    ("class_detail", re.compile(r"卡片"), "class_detail_layout", "card"),
+    (None, re.compile(r"语气亲切|亲切一点|温暖|温柔|暖一点|热情"), "tone", "warm"),
+    (None, re.compile(r"语气平淡|平实|朴素|别太亲切|冷一点"), "tone", "plain"),
+)
+
+
+def parse_ui_patch(text: str) -> dict:
+    """从自然语言解析界面偏好 patch（**纯规则 / 零 token / 零网络**）。
+
+    例：「日历按周看」→ {"calendar_view":"week"}
+        「首页先看积分」→ {"home_focus":"rewards"}
+        「话少一点」→ {"detail_level":"concise"}
+    解析不出 → {}（**不瞎猜**）。
+
+    返回值只含 ui_prefs.ALLOWED 的键与值，最后一律再过一遍白名单；
+    字号下限 / 命中区 ≥44px / 对比度 ≥4.5:1 / 允许缩放是硬底线，
+    白名单里根本没有这些维度，AI 无从突破。命中直接用规则、不调模型，
+    因此 patch 里不放 confidence 之类的非白名单字段。
+    """
+    text = str(text or "").strip()
+    if not text:
+        return {}
+    patch = {}
+    for ctx, hit, key, value in _UI_PATCH_RULES:
+        if key in patch:
+            continue
+        if ctx is not None and not _UI_CTX[ctx].search(text):
+            continue
+        if hit.search(text):
+            patch[key] = value
+    return {k: v for k, v in patch.items()
+            if k in _UI_ALLOWED and v in _UI_ALLOWED[k]}
