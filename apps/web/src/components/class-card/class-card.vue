@@ -59,6 +59,12 @@
       <text v-if="!item.enrolled_students.length" class="u-note">暂无成员</text>
     </view>
 
+    <!-- 有效期：和上面的课时限制相互独立（到期停课 / 次数用完停课） -->
+    <view v-if="endText" class="cc-classcard__period">
+      <text class="u-note cc-classcard__period-text">{{ endText }}</text>
+      <text v-if="expired" class="u-badge u-badge--danger">已过期</text>
+    </view>
+
     <!-- 派生指标：null 的整块不渲染 -->
     <view v-if="hasMoney" class="cc-classcard__money">
       <view v-if="item.metrics.unit_price !== null" class="cc-classcard__money-item">
@@ -83,7 +89,7 @@
 </template>
 
 <script>
-import { WEEKDAY_NAMES } from '../../utils/date.js'
+import { parseDate, todayDate, WEEKDAY_NAMES } from '../../utils/date.js'
 import { matchCover } from '../../utils/covers.js'
 import { DEFAULT_CLASS_COLOR } from '../../utils/palette.js'
 
@@ -169,6 +175,16 @@ export default {
         const days = (slot.days || []).map((day) => WEEKDAY_NAMES[day]).join('、')
         return days + ' ' + slot.time
       }).join('；')
+    },
+    /** 有效期：结束日期为空 = 长期有效，整块不渲染（不给卡片添噪音）。 */
+    endText() {
+      return this.item.end_date ? '有效期至 ' + this.item.end_date : ''
+    },
+    /** 结束日期早于今天 = 已过期；与「课时用完」是两个独立限制。 */
+    expired() {
+      const end = parseDate(this.item.end_date)
+      if (!end) return false
+      return end.getTime() < todayDate().getTime()
     },
     warningText() {
       const warning = this.item.remaining ? this.item.remaining.warning : null
@@ -380,6 +396,18 @@ export default {
 
 .cc-classcard__member {
   margin: 0 4px 4px 0;
+}
+
+.cc-classcard__period {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--cc-s-2);
+  margin-top: var(--cc-s-2);
+}
+
+.cc-classcard__period-text {
+  color: var(--cc-text-2);
 }
 
 .cc-classcard__money {
