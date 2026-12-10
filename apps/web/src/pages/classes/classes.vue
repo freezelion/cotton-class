@@ -71,6 +71,47 @@
           <text v-if="!(detail.slots_parsed || []).length" class="u-note">还没有排课</text>
         </view>
 
+        <!-- 有效期：和课时是两回事（到期停课 / 次数用完停课），单独一块可改 -->
+        <text class="u-strong page-classes__section">有效期</text>
+        <text class="u-note page-classes__section-note">结束日期到了就停课，和「共几节」的次数限制分开算；留空就是长期有效。</text>
+        <view class="u-card page-classes__period-form">
+          <view class="u-field">
+            <text class="u-field__label">开始日期</text>
+            <view class="u-field__control">
+              <picker
+                mode="date"
+                :value="periodForm.startDate"
+                class="page-classes__picker"
+                @change="onPeriodDateChange('startDate', $event)"
+              >
+                <view class="u-field__value page-classes__date-value">{{ periodForm.startDate }}</view>
+              </picker>
+            </view>
+          </view>
+          <view class="u-field">
+            <text class="u-field__label">结束日期</text>
+            <view class="u-field__control">
+              <picker
+                mode="date"
+                :value="periodForm.endDate"
+                class="page-classes__picker"
+                @change="onPeriodDateChange('endDate', $event)"
+              >
+                <view class="u-field__value page-classes__date-value">{{ periodForm.endDate || '长期有效（不填）' }}</view>
+              </picker>
+            </view>
+          </view>
+          <view class="page-classes__period-actions">
+            <text v-if="periodForm.endDate" class="u-action" @click="clearPeriodEnd">清空结束日期</text>
+            <button
+              class="u-btn u-btn--primary u-btn--sm"
+              :class="{ 'u-btn--disabled': savingPeriod }"
+              :disabled="savingPeriod"
+              @click="savePeriod"
+            >{{ savingPeriod ? '保存中…' : '保存有效期' }}</button>
+          </view>
+        </view>
+
         <!-- 缴费流水 -->
         <text class="u-strong page-classes__section">缴费流水</text>
         <view class="page-classes__pay-summary">
@@ -209,7 +250,7 @@
 <script>
 import {
   apiAddClassPayment, apiArchiveClass, apiCreateSession, apiListClassPayments,
-  apiListClasses, apiGetSettings,
+  apiListClasses, apiGetSettings, apiUpdateClass,
 } from '../../api/index.js'
 import { auth } from '../../stores/auth.js'
 import { classColor, softFill } from '../../utils/palette.js'
@@ -232,6 +273,8 @@ export default {
       savingPayment: false,
       archiving: false,
       payForm: { amount: '', paidAt: todayText(), note: '' },
+      savingPeriod: false,
+      periodForm: { startDate: todayText(), endDate: '' },
       manualFormOpen: false,
       savingManual: false,
       manualForm: { planDate: todayText(), planTime: '16:00', note: '' },
@@ -304,6 +347,10 @@ export default {
       this.payFormOpen = false
       this.manualFormOpen = false
       this.payForm = { amount: '', paidAt: todayText(), note: '' }
+      this.periodForm = {
+        startDate: item.start_date || todayText(),
+        endDate: item.end_date || '',
+      }
       try {
         const data = await apiListClassPayments(item.id)
         this.payments = (data && data.payments) || []
@@ -324,6 +371,41 @@ export default {
         const member = this.members.find((item) => item.id === id)
         return member ? member.name : ''
       }).filter((text) => text).join('、')
+    },
+    onPeriodDateChange(key, event) {
+      this.periodForm[key] = event.detail.value
+    },
+    clearPeriodEnd() {
+      this.periodForm.endDate = ''
+    },
+    async savePeriod() {
+      if (!this.detail) return
+      const start = this.periodForm.startDate || ''
+      const end = this.periodForm.endDate || ''
+      if (end && start && end < start) {
+        toast('结束日期不能早于开始日期')
+        return
+      }
+      // 哨兵语义：只提交改动过的字段；没传的保持原值，end_date 传 null = 清空
+      const payload = {}
+      if (start !== (this.detail.start_date || '')) payload.start_date = start || null
+      if (end !== (this.detail.end_date || '')) payload.end_date = end || null
+      if (!Object.keys(payload).length) {
+        toast('有效期没有改动')
+        return
+      }
+      this.savingPeriod = true
+      try {
+        const data = await apiUpdateClass(this.detail.id, payload)
+        const updated = data && data.class ? data.class : null
+        if (updated) this.detail = updated
+        toast(updated && updated.end_date ? '有效期已保存' : '已改为长期有效')
+        this.load()
+      } catch (err) {
+        toast(err && err.message ? err.message : '保存失败，请重试')
+      } finally {
+        this.savingPeriod = false
+      }
     },
     onPayInput(key, event) {
       this.payForm[key] = event.detail.value
@@ -495,6 +577,24 @@ export default {
 
 .page-classes__picker {
   width: 100%;
+}
+
+.page-classes__date-value {
+  display: flex;
+  align-items: center;
+  min-height: var(--cc-tap-md);
+}
+
+.page-classes__period-form {
+  background-color: var(--cc-bg);
+}
+
+.page-classes__period-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--cc-s-3);
+  margin-top: var(--cc-s-2);
 }
 
 .page-classes__archive-note {

@@ -193,6 +193,41 @@
         </view>
       </view>
       <text class="u-note cc-wizard__tip">金额填了就能算出单价；不填就不显示单价。</text>
+
+      <!-- 有效期：和「共几节」是两个独立限制（到期停课 / 次数用完停课），分开写清楚 -->
+      <view class="cc-wizard__period">
+        <text class="cc-wizard__label">有效期（选填）</text>
+        <text class="u-note">到了结束日期就停课，和上面的「共几节」是两回事：次数用完也会停。结束日期留空就是长期有效。</text>
+        <view class="u-field">
+          <text class="u-field__label">开始日期</text>
+          <view class="u-field__control">
+            <picker
+              mode="date"
+              :value="form.startDate"
+              class="cc-wizard__picker"
+              @change="onStartDateChange"
+            >
+              <view class="u-field__value cc-wizard__date-value">{{ form.startDate }}</view>
+            </picker>
+          </view>
+        </view>
+        <view class="u-field">
+          <text class="u-field__label">结束日期</text>
+          <view class="u-field__control">
+            <picker
+              mode="date"
+              :value="form.endDate"
+              class="cc-wizard__picker"
+              @change="onEndDateChange"
+            >
+              <view class="u-field__value cc-wizard__date-value">{{ form.endDate || '长期有效（不填）' }}</view>
+            </picker>
+          </view>
+        </view>
+        <view v-if="form.endDate" class="cc-wizard__period-clear">
+          <text class="u-action" @click="clearEndDate">清空结束日期</text>
+        </view>
+      </view>
     </view>
 
     <!-- ── 步骤 4：确认 ────────────────────────── -->
@@ -232,6 +267,11 @@
           <text class="u-sub">课时</text>
           <text class="u-strong">{{ quotaText }}</text>
         </view>
+
+        <view class="cc-wizard__confirm-line">
+          <text class="u-sub">有效期</text>
+          <text class="u-strong">{{ periodText }}</text>
+        </view>
       </view>
 
       <text class="u-note cc-wizard__footnote">
@@ -258,7 +298,7 @@
 
 <script>
 import { apiCreateClass } from '../../api/index.js'
-import { countSessionsInWeeks, WEEKDAY_NAMES } from '../../utils/date.js'
+import { countSessionsInWeeks, todayText, WEEKDAY_NAMES } from '../../utils/date.js'
 import { toast } from '../../utils/notify.js'
 
 const STEP_LABELS = ['名字', '排课', '默认成员', '确认']
@@ -284,6 +324,8 @@ export default {
         mode: 'sessions',
         totalSessions: '',
         priceCny: '',
+        startDate: todayText(),   // 与后端默认一致：不填开始日期就按今天
+        endDate: '',              // 空 = 长期有效
       },
     }
   },
@@ -337,6 +379,12 @@ export default {
       const total = Number(this.form.totalSessions)
       return Number.isFinite(total) && total > 0 ? total + ' 节' : '（未填）'
     },
+    /** 确认页有效期文案；结束日期留空 = 长期有效。 */
+    periodText() {
+      const start = this.form.startDate ? this.form.startDate + ' 起' : ''
+      const end = this.form.endDate ? '至 ' + this.form.endDate : '长期有效'
+      return (start ? start + '，' : '') + end
+    },
   },
   methods: {
     newSlot() {
@@ -349,6 +397,15 @@ export default {
     },
     onTimeChange(slotIndex, event) {
       this.form.slots[slotIndex].time = event.detail.value
+    },
+    onStartDateChange(event) {
+      this.form.startDate = event.detail.value
+    },
+    onEndDateChange(event) {
+      this.form.endDate = event.detail.value
+    },
+    clearEndDate() {
+      this.form.endDate = ''
     },
     onDurationInput(slotIndex, event) {
       const value = Number(event.detail.value)
@@ -423,6 +480,11 @@ export default {
             return false
           }
         }
+        // YYYY-MM-DD 定长，字典序即日期序；后端也有同样校验，这里先拦一道
+        if (this.form.endDate && this.form.startDate && this.form.endDate < this.form.startDate) {
+          toast('结束日期不能早于开始日期')
+          return false
+        }
         return true
       }
       return true
@@ -466,6 +528,8 @@ export default {
             default_attendee_ids: (slot.defaultAttendeeIds || []).slice(),
           })),
           enrolled_student_ids: enrolled,
+          start_date: this.form.startDate || null,
+          end_date: this.form.endDate || null,
         }
         const data = await apiCreateClass(payload)
         toast('班级已建好')
@@ -569,6 +633,28 @@ export default {
 
 .cc-wizard__picker {
   width: 100%;
+}
+
+.cc-wizard__date-value {
+  display: flex;
+  align-items: center;
+  min-height: var(--cc-tap-md);
+}
+
+.cc-wizard__period {
+  margin-top: var(--cc-s-3);
+  padding-top: var(--cc-s-2);
+  border-top: 1px solid var(--cc-line);
+}
+
+.cc-wizard__period > .u-note {
+  display: block;
+  margin-bottom: var(--cc-s-2);
+}
+
+.cc-wizard__period-clear {
+  display: flex;
+  justify-content: flex-end;
 }
 
 .cc-wizard__tip {
