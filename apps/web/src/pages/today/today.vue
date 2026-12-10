@@ -12,6 +12,33 @@
     </block>
 
     <block v-else>
+      <!-- ── AI 建议卡（顶部）：拉取失败/超时时 suggestions 为空，整段不渲染 ── -->
+      <view v-if="suggestions.length" class="page-today__suggestions" aria-live="polite">
+        <view
+          v-for="card in suggestions"
+          :key="card.kind"
+          class="u-card page-today__suggestion"
+        >
+          <text class="u-strong page-today__suggestion-title">{{ card.title }}</text>
+          <text class="u-note page-today__suggestion-detail">{{ card.detail }}</text>
+          <text v-if="card.also > 0" class="u-note page-today__suggestion-also">还有 {{ card.also }} 条同类</text>
+          <view class="page-today__suggestion-actions">
+            <button
+              class="u-btn u-btn--ghost u-btn--sm page-today__suggestion-btn"
+              :aria-label="'知道了：' + card.title"
+              @click="respondSuggestion(card, 'dismissed')"
+            >知道了</button>
+            <!-- route 由后端 action_json 给出才显示，没有就不显示 -->
+            <button
+              v-if="card.route"
+              class="u-btn u-btn--soft u-btn--sm page-today__suggestion-btn"
+              :aria-label="'去看：' + card.title"
+              @click="respondSuggestion(card, 'adopted')"
+            >去看</button>
+          </view>
+        </view>
+      </view>
+
       <view class="u-hero page-today__hero">
         <view class="u-hero__text">
           <view class="page-today__date-pill">
@@ -136,7 +163,10 @@
 </template>
 
 <script>
-import { apiListClasses, apiListSessions, apiSetAttendees } from '../../api/index.js'
+import {
+  apiListClasses, apiListSessions, apiSetAttendees,
+  apiListSuggestions, apiMarkSuggestionShown, apiRespondSuggestion,
+} from '../../api/index.js'
 import { auth } from '../../stores/auth.js'
 import { classColor } from '../../utils/palette.js'
 import {
@@ -150,6 +180,37 @@ import { loadPrefs, prefsFor } from '../../utils/prefs.js'
 const STAR_BURST = [
   [-104, -64], [-72, -104], [-28, -124], [20, -120], [64, -100], [108, -60],
   [-116, -12], [116, -8], [-96, 34], [96, 40], [-56, 62], [58, 66],
+]
+
+/**
+ * 建议动作里的 route（后端在线列表给 `action` 对象，落库列是 `action_json` 字符串）。
+ * 两种形态都兼容；拿不到 route 就不显示「去看」。
+ */
+function suggestionRoute(item) {
+  const raw = item && item.action_json !== undefined ? item.action_json : (item && item.action)
+  let action = raw
+  if (typeof raw === 'string') {
+    try { action = JSON.parse(raw) } catch (err) { action = null }
+  }
+  const route = action && typeof action === 'object' ? action.route : ''
+  return typeof route === 'string' ? route.trim() : ''
+}
+
+/** 后端条目 → 卡片可见字段（不把 evidence_json 等内部字段透给用户）。 */
+function normalizeSuggestion(item) {
+  return {
+    kind: String((item && item.kind) || ''),
+    title: String((item && item.title) || ''),
+    detail: String((item && item.detail) || ''),
+    also: Number((item && item.also) || 0),
+    route: suggestionRoute(item),
+  }
+}
+
+/** tabBar 页不能 navigateTo，必须 switchTab。 */
+const TAB_PAGES = [
+  '/pages/today/today', '/pages/calendar/calendar',
+  '/pages/classes/classes', '/pages/me/me',
 ]
 
 /**
@@ -189,6 +250,8 @@ export default {
       confetti: null,
       reducedMark: false,
       quickVisible: false,
+      suggestions: [],          // AI 建议卡；空数组 = 整段不渲染
+      suggestionsFetched: false, // 建议只拉一次，不随 onShow 重复拉
     }
   },
   onUnload() {
@@ -280,10 +343,58 @@ export default {
         this.sessions = (sessionRes && sessionRes.sessions) || []
         this.recentSessions = (recentRes && recentRes.sessions) || []
         this.drafts = {}
+        // 班级就绪后再拉建议（内部有一次性开关）：空班级=整页向导时不拉，避免白计频控
+        this.loadSuggestions()
       } catch (err) {
         // 请求层已处理登录态过期；其余错误不打断页面
       } finally {
         this.loading = false
+      }
+    },
+    /** 建议只拉一次；失败/超时静默不渲染（不弹错、不转圈、不空卡片）。 */
+    async loadSuggestions() {
+      if (this.suggestionsFetched || !this.classes.length) return
+      this.suggestionsFetched = true
+      try {
+        const res = await apiListSuggestions({ limit: 3 })
+        const cards = ((res && res.items) || [])
+          .map(normalizeSuggestion)
+          .filter((card) => !!card.kind)
+          .slice(0, 3)
+        if (!cards.length) return
+        this.suggestions = cards
+        // 只有真的渲染出来才算「展示」：nextTick 后再 fire-and-forget 计频控
+        this.$nextTick(() => {
+          cards.forEach((card) => {
+            apiMarkSuggestionShown({ kind: card.kind }).catch(() => {})
+          })
+        })
+      } catch (err) {
+        // AI 故障不可见：拉取失败/超时 → 建议区不出现
+        this.suggestions = []
+      }
+    },
+    /** 「知道了」/「去看」：先本地移除这张卡（不刷新整页），再静默上报。 */
+    respondSuggestion(card, action) {
+      this.suggestions = this.suggestions.filter((item) => item !== card)
+      apiRespondSuggestion({ kind: card.kind, action: action }).catch(() => {})
+      if (action === 'adopted' && card.route) this.goSuggestionRoute(card.route)
+    },
+    /** route 指向 tabBar 页用 switchTab，其余用 navigateTo；失败静默。 */
+    goSuggestionRoute(route) {
+      const raw = String(route || '')
+      if (!raw) return
+      const path = raw.charAt(0) === '/' ? raw : '/' + raw
+      const qIndex = path.indexOf('?')
+      const clean = qIndex >= 0 ? path.slice(0, qIndex) : path
+      try {
+        if (TAB_PAGES.indexOf(clean) >= 0) {
+          uni.switchTab({ url: clean })
+        } else {
+          uni.navigateTo({ url: path })
+        }
+      } catch (err) {
+        // 跳转失败静默
       }
     },
     toggleAttendee(item, memberId) {
@@ -695,5 +806,47 @@ function addMinutes(time, minutes) {
 /* 对比度 ≥4.5:1：脚注用 ink-2，不用 ink-3（米白底上 #A8977E 只有 2.6:1） */
 .page-today :deep(.u-note) {
   color: var(--cc-text-2);
+}
+
+/* ── AI 建议卡（顶部，复用 u-card；失败时整段不渲染）── */
+.page-today__suggestion {
+  position: relative;
+  overflow: hidden;
+}
+
+/* 左侧竖条：任务书指定 3px，颜色只用令牌色 */
+.page-today__suggestion::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: var(--cc-s-3);
+  bottom: var(--cc-s-3);
+  width: 3px;
+  background-color: var(--cc-primary);
+  border-radius: var(--cc-r-sm);
+}
+
+.page-today__suggestion-title {
+  display: block;
+  font-size: var(--cc-fs-lead);
+  line-height: var(--cc-lh-tight);
+}
+
+.page-today__suggestion-detail {
+  display: block;
+  margin-top: var(--cc-s-1);
+}
+
+.page-today__suggestion-also {
+  display: block;
+  margin-top: var(--cc-s-1);
+}
+
+/* 按钮沿用 u-btn--sm 的 44px 命中区 */
+.page-today__suggestion-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--cc-s-2);
+  margin-top: var(--cc-s-3);
 }
 </style>

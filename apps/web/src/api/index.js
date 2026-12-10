@@ -59,3 +59,12 @@ export const apiRevokeSubscription = (token) => del('/api/ical/subscriptions/' +
 
 /* ── 成员余额 ─────────────────────────────────────── */
 export const apiMemberBalance = (memberId) => get('/api/members/' + encodeURIComponent(memberId) + '/balance')
+
+/* ── AI 建议（P3）────────────────────────────────────
+   ⚠️ 故障静默由调用方 catch 保证：这三个接口失败都不弹错、不打断页面。 */
+/** 只读建议列表；8s 超时，超时即不渲染建议区。 */
+export const apiListSuggestions = (query) => get('/api/suggestions', query, { timeout: 8000 })
+/** 真正渲染出来才计频控（fire-and-forget）。 */
+export const apiMarkSuggestionShown = (body) => post('/api/suggestions/shown', body)
+/** 用户反应：adopted / dismissed。 */
+export const apiRespondSuggestion = (body) => post('/api/suggestions/respond', body)
