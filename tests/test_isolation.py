@@ -148,10 +148,22 @@ def test_unknown_api_path_is_401_not_404(client):
     assert resp.json()["code"] == "E_UNAUTHORIZED"
 
 
-def test_public_whitelist_is_exactly_three_paths():
-    """公开端点白名单写死在代码里，且只有这三条。"""
+def test_public_whitelist_is_explicit():
+    """公开端点白名单**写死在代码里**，且必须与这份显式清单完全一致。
+
+    这条测试的意图不是"永远三条"，而是：**任何新增公开端点都必须经过这里显式承认**，
+    不允许在路由代码里悄悄放开。加一条就得在这里加一条并写明理由。
+
+    当前四条：
+      · /api/health   存活探测
+      · /api/register 注册（自带每 IP 限流）
+      · /api/login    登录
+      · /api/feedback 反馈（公开可提交 + 公开只读列表）
+        —— GET 只回白名单字段且输出脱敏（联系方式绝不出接口）；
+           POST 自带每 IP 限流（见 server/feedback.py 与 test_feedback.py）。
+    """
     assert deps.PUBLIC_API_PATHS == frozenset({
-        "/api/health", "/api/register", "/api/login"})
+        "/api/health", "/api/register", "/api/login", "/api/feedback"})
 
 
 # ── 注册限流 ────────────────────────────────────────────

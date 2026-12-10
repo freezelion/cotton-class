@@ -17,7 +17,7 @@ if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
 from server import app as app_module  # noqa: E402
-from server import auth, db, pins  # noqa: E402
+from server import auth, db, feedback, pins  # noqa: E402
 
 DEFAULT_PASSWORD = "test1234"
 
@@ -26,6 +26,7 @@ DEFAULT_PASSWORD = "test1234"
 def _reset_process_state():
     """清掉进程内状态（限流计数 / PIN 票）。"""
     auth.reset_register_rate()
+    feedback.reset_rate()
     pins.reset_pin_tokens()
     app_module.app.dependency_overrides.clear()
     yield
