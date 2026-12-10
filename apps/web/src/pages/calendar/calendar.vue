@@ -469,7 +469,11 @@ export default {
 .page-calendar__week-time {
   font-size: 12px;
   line-height: 1.25;
-  opacity: 0.9;
+  /* ⚠️ 2026-12-11 a11y 回归修：原来用 opacity:0.9 做弱化，
+   *   但 opacity 会把 ink 文字与底色【混合】——算出来的对比度掉到 3.94:1
+   *   （12px 需 ≥4.5:1，axe 判 color-contrast serious）。
+   *   ⇒ 改用【字号+字重】做层次，不用透明度；颜色继承 ink（palette 保证 ≥4.63:1）。 */
+  font-weight: 600;
 }
 
 .page-calendar__day-col-empty {
