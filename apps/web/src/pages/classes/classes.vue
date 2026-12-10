@@ -27,7 +27,7 @@
       </view>
     </view>
 
-    <!-- ── 意图入口小面板：P1 不录音，「说一句」= 打字 ────────── -->
+    <!-- ── 意图入口小面板：可打字，也可 🎙 说话（结果只回填输入框）── -->
     <view v-if="intentVisible" class="u-sheet__mask" @click="closeIntent"></view>
     <view v-if="intentVisible" class="u-sheet__panel page-classes__intent-sheet">
       <view class="u-sheet__head">
@@ -50,6 +50,13 @@
             aria-label="选择课表图片"
             @click="chooseIntentImage"
           >📷 选图片</button>
+          <!-- 🎙 说话：录音是独立动作，结果只回填输入框，不自动生成草案 -->
+          <button
+            class="u-btn u-btn--sm cc-intent-voice-btn"
+            :class="recording ? 'u-btn--primary' : 'u-btn--ghost'"
+            aria-label="说话录音，识别后填入输入框，最多 15 秒"
+            @click="onRecordTap"
+          >{{ recording ? '⏹ 停止 ' + recordTimeText : '🎙 说话' }}</button>
           <button
             class="u-btn u-btn--primary page-classes__intent-submit"
             :class="{ 'u-btn--disabled': drafting }"
@@ -58,6 +65,8 @@
             @click="generateDraft"
           >{{ drafting ? '生成中…' : '生成草案' }}</button>
         </view>
+        <!-- 录音状态：aria-live 告知读屏用户；提示用 u-note，不是 toast -->
+        <text class="u-note cc-intent-record-status" aria-live="polite">{{ recording ? '正在录音，说完点停止（最多 15 秒）' : '也可以点「🎙 说话」，识别的文字会填进上面的输入框，可再修改。' }}</text>
       </view>
     </view>
 
@@ -270,13 +279,14 @@
 <script>
 import {
   apiAddClassPayment, apiArchiveClass, apiDraftIntent, apiListClassPayments,
-  apiListClasses, apiGetSettings, apiUpdateClass,
+  apiListClasses, apiGetSettings, apiTranscribeAudio, apiUpdateClass,
 } from '../../api/index.js'
 import { auth } from '../../stores/auth.js'
 import { classColor, softFill } from '../../utils/palette.js'
 import { matchCover } from '../../utils/covers.js'
 import { todayText, WEEKDAY_NAMES } from '../../utils/date.js'
 import { confirm, toast } from '../../utils/notify.js'
+import { isRecording, startRecording, stopRecording } from '../../utils/recorder.js'
 
 /**
  * 选中的图片 → base64（不含 data: 前缀）。
@@ -319,6 +329,10 @@ export default {
       intentImage: '',       // base64（不含前缀）；读图失败即静默清空
       intentDraft: null,     // 只在草案成功后传给向导，degraded 恒为 null
       drafting: false,
+      recording: false,      // 语音：录音中（按钮变「⏹ 停止」并显示计时）
+      recordSeconds: 0,      // 录音计时（秒），最多 15
+      recordTimer: null,     // 计时器句柄，离开/结束时清掉
+      transcribing: false,   // 上传转写中，仅用于防重复；不转圈、不弹错
       editClass: null,
       detail: null,
       payments: [],
@@ -348,9 +362,20 @@ export default {
     detailSoft() {
       return softFill(this.detailIndex)
     },
+    /** 录音计时：0:03 样式（不用 padStart，兼容小程序 JSCore）。 */
+    recordTimeText() {
+      const seconds = Math.max(0, Number(this.recordSeconds) || 0)
+      return Math.floor(seconds / 60) + ':' + ('0' + (seconds % 60)).slice(-2)
+    },
   },
   onShow() {
     this.load()
+  },
+  onUnload() {
+    // 离开页面：停掉录音与计时器，不让回调在后台把文字填回来
+    if (isRecording()) stopRecording()
+    this.clearRecordTimer()
+    this.recording = false
   },
   methods: {
     async load() {
@@ -385,13 +410,73 @@ export default {
     openIntent() {
       this.intentText = ''
       this.intentImage = ''
+      this.clearRecordTimer()
+      this.recording = false
+      this.recordSeconds = 0
       this.intentVisible = true
     },
     closeIntent() {
+      // 关掉面板就放弃这次录音：结果不回填输入框
+      if (isRecording()) stopRecording()
+      this.clearRecordTimer()
+      this.recording = false
+      this.recordSeconds = 0
       this.intentVisible = false
     },
     onIntentInput(event) {
       this.intentText = event.detail.value
+    },
+    /** 🎙 说话 / ⏹ 停止：录音是独立动作，失败全程静默。 */
+    onRecordTap() {
+      if (this.recording) {
+        stopRecording()
+        return
+      }
+      if (this.transcribing) return
+      this.recordSeconds = 0
+      this.clearRecordTimer()
+      const startedAt = Date.now()
+      this.recording = true
+      this.recordTimer = setInterval(() => {
+        this.recordSeconds = Math.floor((Date.now() - startedAt) / 1000)
+      }, 250)
+      startRecording({
+        maxSeconds: 15,
+        onStop: (filePath) => {
+          this.clearRecordTimer()
+          this.recording = false
+          this.recordSeconds = 0
+          this.uploadTranscription(filePath)
+        },
+        onError: () => {
+          // H5 拒绝录音权限 / 录不到：静默，输入框保持原样，打字照常
+          this.clearRecordTimer()
+          this.recording = false
+          this.recordSeconds = 0
+        },
+      })
+    },
+    clearRecordTimer() {
+      if (this.recordTimer) {
+        clearInterval(this.recordTimer)
+        this.recordTimer = null
+      }
+    },
+    /** 上传录音 → 文字只回填同一个输入框；失败/未配置静默，不自动生成草案。 */
+    async uploadTranscription(filePath) {
+      if (!filePath) return
+      this.transcribing = true
+      try {
+        const result = await apiTranscribeAudio(filePath)
+        // 可编辑、不自动提交；生成草案仍需用户自己点按钮
+        if (result && result.text && this.intentVisible) {
+          this.intentText = result.text
+        }
+      } catch (err) {
+        // apiTranscribeAudio 约定不 reject；兜底继续静默
+      } finally {
+        this.transcribing = false
+      }
     },
     async chooseIntentImage() {
       try {
@@ -634,6 +719,7 @@ export default {
 .page-classes__intent-actions {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: var(--cc-s-2);
   margin-top: var(--cc-s-3);
 }
@@ -645,6 +731,18 @@ export default {
 .page-classes__intent-submit {
   flex: 1;
   min-width: 120px;
+}
+
+/* 🎙 说话：u-btn--sm 已保证命中区 ≥44px（--cc-tap-md）；
+   固定宽度避免「⏹ 停止 0:03」出现时按钮跳动。 */
+.cc-intent-voice-btn {
+  flex: 0 0 auto;
+  min-width: 110px;
+}
+
+.cc-intent-record-status {
+  display: block;
+  margin-top: var(--cc-s-2);
 }
 
 /* ── 详情弹层头图（100px，同款 banner 放大）── */
