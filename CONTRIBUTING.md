@@ -17,6 +17,11 @@
    ```
 5. 提交前：`.venv/bin/python tools/sanitize_check.py` —— 脱敏门必须过（真实人名/手机号/内网信息零命中，公开示例号段白名单）
 
+> ⚠️ 脱敏门只扫 `git ls-files` 的**已跟踪**文件。新加的文件在 `git add` 之前不在扫描范围内，
+> 「commit 前跑门」会漏掉它 —— 正确顺序是 `git add` → 跑门 → `git commit`，
+> 或 commit 后再跑一次兜底。另外别把门写进 `cmd | tail` 这类管道里，
+> 管道返回的是 `tail` 的退出码，会把 `rc=1` 吞成 0 让后续 `&&` 照常放行。
+
 > 颜色/字号/圆角的唯一真相是 `apps/web/src/styles/tokens.css` 与 `utils/palette.js`，
 > **不要再往组件里写十六进制色值**（历史上有 15 种野生色，收敛到 0 才过的门）。
 
