@@ -31,6 +31,7 @@
       :soft="softOf(index)"
       :warn-threshold="warnThreshold"
       @open="openDetail"
+      @edit="openEdit"
     />
 
     <!-- ── 建课向导 ─────────────────────────────── -->
@@ -42,6 +43,22 @@
       </view>
       <view class="u-sheet__body">
         <class-wizard :members="members" @done="onWizardDone" />
+      </view>
+    </view>
+
+    <!-- ── 编辑班级：复用建课向导表单，保存时只提交改动字段 ── -->
+    <view v-if="editClass" class="u-sheet__mask" @click="closeEdit"></view>
+    <view v-if="editClass" class="u-sheet__panel page-classes__sheet">
+      <view class="u-sheet__head">
+        <text class="u-strong">编辑「{{ editClass.name }}」</text>
+        <text class="u-note">想改哪块点哪块，保存时只提交改过的内容。</text>
+      </view>
+      <view class="u-sheet__body">
+        <class-wizard
+          :members="members"
+          :class-item="editClass"
+          @done="onEditDone"
+        />
       </view>
     </view>
 
@@ -266,6 +283,7 @@ export default {
       loading: false,
       warnThreshold: 3,
       wizardVisible: false,
+      editClass: null,
       detail: null,
       payments: [],
       paymentSummary: {},
@@ -338,6 +356,17 @@ export default {
     },
     onWizardDone() {
       this.wizardVisible = false
+      this.load()
+    },
+    openEdit(item) {
+      this.detail = null
+      this.editClass = item
+    },
+    closeEdit() {
+      this.editClass = null
+    },
+    onEditDone() {
+      this.editClass = null
       this.load()
     },
     async openDetail(item) {

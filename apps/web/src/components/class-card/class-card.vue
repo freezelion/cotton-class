@@ -3,6 +3,10 @@
     <!-- 头图 banner（§114）：命中关键词→插画铺满+白字浮层；未命中→马卡龙淡底色块（ink 字） -->
     <view class="cc-classcard__banner" :style="cover ? '' : { backgroundColor: soft }">
       <image v-if="cover" class="cc-classcard__banner-img" :src="cover" mode="aspectFill" />
+      <!-- 右上角文字动作：独立命中区，.stop 不吞掉整卡的「打开详情」 -->
+      <view class="cc-classcard__edit" @click.stop="$emit('edit', item)">
+        <text class="u-action">编辑</text>
+      </view>
       <view class="cc-classcard__banner-row">
         <view class="cc-classcard__dot" :style="{ backgroundColor: cover ? 'var(--cc-surface)' : color }"></view>
         <text
@@ -104,7 +108,7 @@ export default {
     /** 课时预警阈值（settings.warn_sessions_threshold）。 */
     warnThreshold: { type: Number, default: 3 },
   },
-  emits: ['open'],
+  emits: ['open', 'edit'],
   computed: {
     /** 班级名 → 插画封面；未命中 null → 马卡龙色块 banner。 */
     cover() {
@@ -224,6 +228,17 @@ export default {
   align-items: center;
   flex: 1;
   min-width: 0;
+}
+
+/* 右上角编辑动作：白底胶囊托底，u-action 的青绿字压白底 ≥4.5:1；命中区由 .u-action 的 44px 保证 */
+.cc-classcard__edit {
+  position: absolute;
+  top: var(--cc-s-2);
+  right: var(--cc-s-2);
+  z-index: 2;
+  padding: 0 var(--cc-s-1);
+  border-radius: var(--cc-r-pill);
+  background-color: var(--cc-surface);
 }
 
 .cc-classcard__dot {
