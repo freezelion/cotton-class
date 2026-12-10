@@ -16,7 +16,49 @@
         :class="{ 'u-chip--on': showArchived }"
         @click="toggleArchived"
       >显示已归档</view>
-      <button class="u-btn u-btn--primary page-classes__add" @click="openWizard">＋ 新增</button>
+      <view class="page-classes__filter-actions">
+        <button class="u-btn u-btn--primary page-classes__add" @click="openWizard">＋ 新增</button>
+        <!-- 意图入口：只产草案，确认权仍在建课向导手里 -->
+        <button
+          class="u-btn u-btn--ghost u-btn--sm page-classes__intent"
+          aria-label="拍课表或说一句生成建课草案"
+          @click="openIntent"
+        >📷 拍课表 / 说一句</button>
+      </view>
+    </view>
+
+    <!-- ── 意图入口小面板：P1 不录音，「说一句」= 打字 ────────── -->
+    <view v-if="intentVisible" class="u-sheet__mask" @click="closeIntent"></view>
+    <view v-if="intentVisible" class="u-sheet__panel page-classes__intent-sheet">
+      <view class="u-sheet__head">
+        <text class="u-strong">📷 拍课表 / 说一句</text>
+        <text class="u-note">写一句要建的课，或拍张课表；生成后还要在向导里点「完成，建课」才会保存。</text>
+      </view>
+      <view class="u-sheet__body">
+        <textarea
+          class="u-input page-classes__intent-input"
+          :value="intentText"
+          placeholder="篮球 每周二四 19:30 90分钟 小棉和小虎"
+          placeholder-class="u-field__value--placeholder"
+          aria-label="把课表描述出来，或说一句你要建什么课"
+          @input="onIntentInput"
+        />
+        <text class="u-note page-classes__intent-hint">示例：篮球 每周二四 19:30 90分钟 小棉和小虎</text>
+        <view class="page-classes__intent-actions">
+          <button
+            class="u-btn u-btn--ghost u-btn--sm page-classes__intent-pick"
+            aria-label="选择课表图片"
+            @click="chooseIntentImage"
+          >📷 选图片</button>
+          <button
+            class="u-btn u-btn--primary page-classes__intent-submit"
+            :class="{ 'u-btn--disabled': drafting }"
+            :disabled="drafting"
+            aria-label="根据描述生成建课草案"
+            @click="generateDraft"
+          >{{ drafting ? '生成中…' : '生成草案' }}</button>
+        </view>
+      </view>
     </view>
 
     <view v-if="!classes.length && !loading" class="u-empty page-classes__empty">
@@ -44,7 +86,7 @@
         <text class="u-note">四步走完：名字 → 排课 → 默认成员 → 确认</text>
       </view>
       <view class="u-sheet__body">
-        <class-wizard :members="members" @done="onWizardDone" />
+        <class-wizard :members="members" :initial-draft="intentDraft" @done="onWizardDone" />
       </view>
     </view>
 
@@ -227,7 +269,7 @@
 
 <script>
 import {
-  apiAddClassPayment, apiArchiveClass, apiListClassPayments,
+  apiAddClassPayment, apiArchiveClass, apiDraftIntent, apiListClassPayments,
   apiListClasses, apiGetSettings, apiUpdateClass,
 } from '../../api/index.js'
 import { auth } from '../../stores/auth.js'
@@ -235,6 +277,34 @@ import { classColor, softFill } from '../../utils/palette.js'
 import { matchCover } from '../../utils/covers.js'
 import { todayText, WEEKDAY_NAMES } from '../../utils/date.js'
 import { confirm, toast } from '../../utils/notify.js'
+
+/**
+ * 选中的图片 → base64（不含 data: 前缀）。
+ * H5 的 chooseImage 返回临时 blob URL，用 FileReader 读；小程序用文件系统读。
+ * 任何一步失败都由调用方静默清空，不影响文字提交。
+ */
+function readImageBase64(filePath) {
+  // #ifdef H5
+  return fetch(filePath)
+    .then((res) => res.blob())
+    .then((blob) => new Promise((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(String(reader.result || '').split(',')[1] || '')
+      reader.onerror = () => reject(new Error('读取图片失败'))
+      reader.readAsDataURL(blob)
+    }))
+  // #endif
+  // #ifndef H5
+  return new Promise((resolve, reject) => {
+    uni.getFileSystemManager().readFile({
+      filePath: filePath,
+      encoding: 'base64',
+      success: (res) => resolve(res.data || ''),
+      fail: (err) => reject(err),
+    })
+  })
+  // #endif
+}
 
 export default {
   data() {
@@ -244,6 +314,11 @@ export default {
       loading: false,
       warnThreshold: 3,
       wizardVisible: false,
+      intentVisible: false,
+      intentText: '',
+      intentImage: '',       // base64（不含前缀）；读图失败即静默清空
+      intentDraft: null,     // 只在草案成功后传给向导，degraded 恒为 null
+      drafting: false,
       editClass: null,
       detail: null,
       payments: [],
@@ -307,14 +382,64 @@ export default {
       this.showArchived = !this.showArchived
       this.load()
     },
+    openIntent() {
+      this.intentText = ''
+      this.intentImage = ''
+      this.intentVisible = true
+    },
+    closeIntent() {
+      this.intentVisible = false
+    },
+    onIntentInput(event) {
+      this.intentText = event.detail.value
+    },
+    async chooseIntentImage() {
+      try {
+        const res = await new Promise((resolve, reject) => {
+          uni.chooseImage({
+            count: 1,
+            sizeType: ['compressed'],
+            success: resolve,
+            fail: reject,
+          })
+        })
+        const path = res && res.tempFilePaths && res.tempFilePaths[0]
+        this.intentImage = path ? (await readImageBase64(path)) || '' : ''
+      } catch (err) {
+        this.intentImage = ''   // 选图/读图失败静默清空，文字仍可照常提交
+      }
+    },
+    async generateDraft() {
+      if (this.drafting) return
+      this.drafting = true
+      try {
+        const data = await apiDraftIntent({
+          input_type: this.intentImage ? 'photo' : 'text',
+          text: String(this.intentText || '').trim(),
+          image_base64: this.intentImage || null,
+        })
+        const draft = data && data.draft
+        // 草案只进向导表单；落库仍靠用户在向导里点「完成，建课」
+        this.intentDraft = draft && draft.source && draft.source !== 'degraded' ? draft : null
+      } catch (err) {
+        // 网络错 / 超时 / 服务端故障：静默降级为空白向导，不弹 toast、不等待
+        this.intentDraft = null
+      } finally {
+        this.intentVisible = false
+        this.wizardVisible = true
+        this.drafting = false
+      }
+    },
     openWizard() {
       this.wizardVisible = true
     },
     closeWizard() {
       this.wizardVisible = false
+      this.intentDraft = null   // 下次点「＋ 新增」必须是空白手填向导
     },
     onWizardDone() {
       this.wizardVisible = false
+      this.intentDraft = null
       this.load()
     },
     openEdit(item) {
@@ -460,13 +585,66 @@ export default {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--cc-s-2);
   margin-bottom: 6px;
+}
+
+.page-classes__filter-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--cc-s-2);
 }
 
 .page-classes__add {
   min-width: 100px;
   padding: 0 14px;
   font-size: 16px;
+}
+
+.page-classes__intent {
+  padding: 0 var(--cc-s-3);
+  font-size: var(--cc-fs-sub);
+  white-space: nowrap;
+}
+
+.page-classes__intent-sheet {
+  max-height: 72vh;
+}
+
+/* textarea 覆盖 u-input 的固定高度（令牌色，无野生色） */
+.page-classes__intent-input {
+  width: 100%;
+  height: auto;
+  min-height: 96px;
+  padding: var(--cc-s-3);
+  border-radius: var(--cc-r-md);
+  background-color: var(--cc-bg);
+  color: var(--cc-text);
+  font-size: var(--cc-fs-body);
+  line-height: var(--cc-lh-base);
+}
+
+.page-classes__intent-hint {
+  display: block;
+  margin-top: var(--cc-s-2);
+}
+
+.page-classes__intent-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--cc-s-2);
+  margin-top: var(--cc-s-3);
+}
+
+.page-classes__intent-pick {
+  flex: 0 0 auto;
+}
+
+.page-classes__intent-submit {
+  flex: 1;
+  min-width: 120px;
 }
 
 /* ── 详情弹层头图（100px，同款 banner 放大）── */
