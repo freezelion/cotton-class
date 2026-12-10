@@ -21,6 +21,15 @@
       </view>
 
       <view class="u-field cc-member__column">
+        <text class="u-field__label">头像</text>
+        <avatar-picker
+          :value="form.avatar"
+          :name="form.name"
+          @change="onAvatarChange"
+        />
+      </view>
+
+      <view class="u-field cc-member__column">
         <text class="u-field__label">关系</text>
         <view class="cc-member__relations">
           <view
@@ -103,6 +112,7 @@ export default {
         relationCustom: '',
         birthDate: '',
         role: 'student',
+        avatar: '',
       },
     }
   },
@@ -118,7 +128,7 @@ export default {
     reset(member) {
       this.errorText = ''
       if (!member) {
-        this.form = { name: '', relation: '', relationCustom: '', birthDate: '', role: 'student' }
+        this.form = { name: '', relation: '', relationCustom: '', birthDate: '', role: 'student', avatar: '' }
         return
       }
       const relation = member.relation || ''
@@ -129,6 +139,8 @@ export default {
         relationCustom: isCustom ? relation : '',
         birthDate: member.birth_date || '',
         role: member.role || 'student',
+        // 编辑时回显当前头像；未设过则留空（回落首字）
+        avatar: member.avatar || '',
       }
     },
     onInput(key, event) {
@@ -143,6 +155,9 @@ export default {
     },
     onBirthChange(event) {
       this.form.birthDate = event.detail.value
+    },
+    onAvatarChange(emoji) {
+      this.form.avatar = emoji
     },
     close() {
       this.$emit('close')
@@ -168,8 +183,8 @@ export default {
         birth_date: this.form.birthDate,
         role: this.form.role,
         is_owner: this.member ? !!this.member.is_owner : false,
-        // 动物头像透传：编辑时沿用原头像，新建时为 None（None 合法）
-        avatar: this.member && this.member.avatar ? this.member.avatar : null,
+        // 头像以选择器当前值为准；未选传 null，后端回落首字头像
+        avatar: this.form.avatar || null,
       })
     },
   },
