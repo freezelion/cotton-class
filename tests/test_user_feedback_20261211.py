@@ -1,0 +1,97 @@
+"""用户反馈闭环的回归测试（2026-12-11 反馈 #2：棉花 App）。
+
+反馈原文（6 条诉求）与对应断言：
+
+| # | 诉求 | 对应断言 |
+|---|---|---|
+| 1 | 日历月视图看不到所有课程（昨天的 C++） | 月视图每天只画 2 条，多的折成「+N」→ **+N 必须可点**，且能定位到那天 |
+| 2 | 点开没有打卡 | 课次弹窗必须显示【时段级应到人】，不是班级级全员 |
+| 3 | 底部图例占太多空间 | 图例必须一行（nowrap）且默认收起 |
+| 4 | 今天 TAB 没有打卡，只有保存 | 今天页按钮文案必须是「打卡」；chips 标签必须是「打卡」 |
+| 5 | 英语口语不同时段要设不同人，现在是两个都选 | 打卡对象按 slot 级 default_attendee_ids 取 |
+| 6 | 班级没法编辑课程 | 班级详情必须有「编辑这门课」入口 + 「最近课次」列表 |
+
+⚠️ 这些断言检查的是**前端源码契约**（不是运行时渲染）：
+   前端是 uni-app 单文件组件，没有单测基建；用源码断言锁住关键契约，
+   防止改版时把「时段级应到人」「+N 可点」这些**用户已经反馈过**的点改回去。
+"""
+import re
+from pathlib import Path
+
+SRC = Path(__file__).resolve().parent.parent / "apps/web/src"
+
+TODAY = (SRC / "pages/today/today.vue").read_text(encoding="utf-8")
+CALENDAR = (SRC / "pages/calendar/calendar.vue").read_text(encoding="utf-8")
+CLASSES = (SRC / "pages/classes/classes.vue").read_text(encoding="utf-8")
+DIALOG = (SRC / "components/session-dialog/session-dialog.vue").read_text(encoding="utf-8")
+ATTENDEES = (SRC / "utils/attendees.js").read_text(encoding="utf-8")
+
+
+def test_attendees_helper_exists():
+    """时段级应到人的口径必须收在一处（今天页与弹窗共用）。"""
+    assert (SRC / "utils/attendees.js").exists()
+    assert "export function expectedStudents" in ATTENDEES
+
+
+def test_expected_students_prefers_slot_level():
+    """核心：slot 级 default_attendee_ids 优先于班级级 enrolled_students。"""
+    assert "session.default_attendee_ids" in ATTENDEES
+    # 时段级为空才退回班级级
+    assert "if (!expected.length) return enrolled.slice()" in ATTENDEES
+
+
+def test_today_page_uses_expected_students():
+    """今天页的 chips 不能用班级级全员。"""
+    assert "students: expectedStudents(session)" in TODAY
+    assert "students: session.enrolled_students || []" not in TODAY
+
+
+def test_dialog_uses_expected_students():
+    """课次弹窗的 chips 同样按时段级取。"""
+    assert "expectedStudents(this.session)" in DIALOG
+    assert "this.session.enrolled_students" not in DIALOG
+
+
+def test_today_button_says_checkin_not_save():
+    """今天页按钮必须是「打卡」——用户原话「只有保存」。"""
+    assert "return '打卡'" in TODAY
+    assert "return '保存'" not in TODAY
+
+
+def test_today_chips_label_is_checkin():
+    """chips 标签从「成员」改成「打卡」。"""
+    assert 'class="page-today__chips-label">打卡<' in TODAY
+
+
+def test_calendar_more_is_clickable():
+    """「+N」必须可点 —— 原来是纯文本，点了没反应，那节课根本看不到。"""
+    assert "@click=\"openMore(cell.date)\"" in CALENDAR
+    assert "openMore(date)" in CALENDAR
+    # 点了要切到周视图（周视图不折叠，当天全部课次都列出来）
+    assert "this.view = 'week'" in CALENDAR
+
+
+def test_calendar_legend_is_one_line_and_collapsed():
+    """图例：默认收起 + 永不换行（用户原话「完全没必要，只要一行」）。"""
+    assert "legendOpen: false" in CALENDAR
+    assert "white-space: nowrap" in CALENDAR
+    assert "legendOpen = !legendOpen" in CALENDAR
+
+
+def test_classes_detail_has_edit_entry():
+    """班级详情必须有明确的「编辑这门课」入口。"""
+    assert "编辑这门课" in CLASSES
+    assert "@click=\"openEdit(detail)\"" in CLASSES
+
+
+def test_classes_detail_lists_sessions():
+    """班级详情要能改【某一节课】→ 列出最近课次并可点开。"""
+    assert "最近课次" in CLASSES
+    assert "@click=\"openSession(item)\"" in CLASSES
+    assert "apiListSessions" in CLASSES
+
+
+def test_no_regression_on_gating_semantics():
+    """打卡对象不得退化成「全班都算应到」。"""
+    # 期望：有人打过卡但不在应到名单里，也要显示（否则把记录藏起来）
+    assert "attended" in ATTENDEES

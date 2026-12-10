@@ -123,8 +123,15 @@
         <image v-if="detailCover" class="page-classes__detail-banner-img" :src="detailCover" mode="aspectFill" :alt="(detailClass && detailClass.name || '') + ' 的课程封面'"/>
       </view>
       <view class="u-sheet__head">
-        <text class="u-strong">{{ detail.name }}</text>
-        <text class="u-note">{{ detail.institution || '未填机构' }}</text>
+        <view class="page-classes__detail-head">
+          <view class="page-classes__detail-title">
+            <text class="u-strong">{{ detail.name }}</text>
+            <text class="u-note">{{ detail.institution || '未填机构' }}</text>
+          </view>
+          <!-- 🚨 2026-12-11 用户反馈 #6「在班级还是没有办法编辑课程」：
+               卡片右上角那个小「编辑」太隐蔽，用户找不到 → 详情面板里给一个明确按钮。 -->
+          <button class="u-btn u-btn--soft u-btn--sm" @click="openEdit(detail)">编辑这门课</button>
+        </view>
       </view>
       <view class="u-sheet__body">
         <!-- 课表 -->
@@ -139,6 +146,24 @@
             <text class="u-note" v-else>默认：全部上课的人</text>
           </view>
           <text v-if="!(detail.slots_parsed || []).length" class="u-note">还没有排课</text>
+        </view>
+
+        <!-- 课次：🚨 2026-12-11 用户反馈 #6「在班级还是没有办法编辑课程」——
+             班级页原来只能改「这门课」，改不了「某一节课」（改时间/打卡）。
+             这里列出该班最近课次，点开用同一个 session-dialog 改。 -->
+        <text class="u-strong page-classes__section">最近课次</text>
+        <text class="u-note page-classes__section-note">点某一节课可以改时间、补打卡。</text>
+        <view class="page-classes__sessions">
+          <view
+            v-for="item in detailSessions"
+            :key="item.id"
+            class="page-classes__session"
+            @click="openSession(item)"
+          >
+            <text class="u-strong">{{ item.plan_date }} {{ String(item.plan_time || '').slice(0, 5) }}</text>
+            <text class="u-note">{{ item.attended_count ? '已打卡 ' + item.attended_count + ' 人次' : '还没打卡' }}</text>
+          </view>
+          <text v-if="!detailSessions.length" class="u-note">还没有课次</text>
         </view>
 
         <!-- 有效期：和课时是两回事（到期停课 / 次数用完停课），单独一块可改 -->
@@ -273,13 +298,21 @@
         <text class="u-note page-classes__archive-note">归档是软删除：历史打卡和缴费都留着，随时能查。</text>
       </view>
     </view>
+
+    <!-- 班级页里改课次：复用日历页同一个 session-dialog（改时间/补打卡） -->
+    <session-dialog
+      :session="activeSession"
+      :color="activeSessionColor"
+      @close="activeSession = null"
+      @changed="load(); loadDetailSessions(detail)"
+    />
   </view>
 </template>
 
 <script>
 import {
   apiAddClassPayment, apiArchiveClass, apiDraftIntent, apiListClassPayments,
-  apiListClasses, apiGetSettings, apiTranscribeAudio, apiUpdateClass,
+  apiListClasses, apiListSessions, apiGetSettings, apiTranscribeAudio, apiUpdateClass,
 } from '../../api/index.js'
 import { auth } from '../../stores/auth.js'
 import { classColor, softFill } from '../../utils/palette.js'
@@ -287,6 +320,7 @@ import { matchCover } from '../../utils/covers.js'
 import { todayText, WEEKDAY_NAMES } from '../../utils/date.js'
 import { confirm, toast } from '../../utils/notify.js'
 import { isRecording, startRecording, stopRecording } from '../../utils/recorder.js'
+import SessionDialog from '../../components/session-dialog/session-dialog.vue'
 
 /**
  * 选中的图片 → base64（不含 data: 前缀）。
@@ -344,11 +378,21 @@ export default {
       savingPeriod: false,
       periodForm: { startDate: todayText(), endDate: '' },
       manualFormOpen: false,
+      // 班级详情里的「最近课次」（用户反馈 #6：在班级要能改某一节课）
+      detailSessions: [],
+      activeSession: null,
     }
   },
+  components: { SessionDialog },
   computed: {
     members() {
       return auth.members || []
+    },
+    /** session-dialog 的 color 是 String prop → 必须给字符串色值（fill）。 */
+    activeSessionColor() {
+      if (!this.activeSession) return ''
+      const index = this.classes.findIndex((item) => item.id === this.activeSession.class_id)
+      return classColor(index >= 0 ? index : 0).fill
     },
     /** 详情弹层头图：按班级名匹配插画；未命中回落该班序号淡底色块。 */
     detailCover() {
@@ -531,6 +575,25 @@ export default {
       this.detail = null
       this.editClass = item
     },
+    /**
+     * 拉这个班最近的课次（给详情面板「最近课次」列表）。
+     * 🚨 2026-12-11 用户反馈 #6：班级页要能改【某一节课】。
+     * 失败静默（列表空着即可），不打断详情面板。
+     */
+    async loadDetailSessions(item) {
+      if (!item || !item.id) return
+      try {
+        const today = todayText()
+        const res = await apiListSessions({ from: today, to: '', class_id: item.id })
+        const list = (res && res.sessions) || []
+        this.detailSessions = list.slice(0, 8)
+      } catch (err) {
+        this.detailSessions = []
+      }
+    },
+    openSession(session) {
+      this.activeSession = session
+    },
     closeEdit() {
       this.editClass = null
     },
@@ -544,6 +607,8 @@ export default {
       this.paymentSummary = item.payment_summary || {}
       this.payFormOpen = false
       this.manualFormOpen = false
+      this.detailSessions = []
+      this.loadDetailSessions(item)
       this.payForm = { amount: '', paidAt: todayText(), note: '' }
       this.periodForm = {
         startDate: item.start_date || todayText(),
@@ -771,6 +836,48 @@ export default {
 
 .page-classes__sheet {
   max-height: 88vh;
+}
+
+/* 详情头：左边标题、右边明确的「编辑这门课」按钮（用户反馈 #6：编辑入口太隐蔽） */
+.page-classes__detail-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--cc-s-2);
+}
+
+.page-classes__detail-title {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.page-classes__detail-title .u-strong {
+  display: block;
+}
+
+.page-classes__detail-title .u-note {
+  display: block;
+}
+
+/* 最近课次列表（用户反馈 #6：在班级要能改某一节课） */
+.page-classes__sessions {
+  display: block;
+}
+
+.page-classes__session {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--cc-s-2);
+  padding: 10px 12px;
+  border-radius: var(--cc-r-2, 10px);
+  background-color: var(--cc-surface-sunken);
+  margin-bottom: 6px;
+  min-height: 44px;
+}
+
+.page-classes__session .u-strong {
+  font-size: 15px;
 }
 
 .page-classes__section {

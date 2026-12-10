@@ -5,7 +5,7 @@
 ## 开发流程
 
 1. `python3 -m venv .venv && .venv/bin/pip install -r requirements.txt`
-2. `.venv/bin/python -m pytest -q` —— 313 条测试必须全绿
+2. `.venv/bin/python -m pytest -q` —— 324 条测试必须全绿
 3. 前端：`cd apps/web && npm install && npm run dev:h5`；改完 `npm run build:h5` 与 `npm run build:mp-weixin` 都要通过
 4. 设计门禁（改界面必跑）：
    ```bash

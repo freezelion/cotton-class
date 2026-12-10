@@ -124,7 +124,7 @@
         </view>
 
         <view class="page-today__chips">
-          <text class="page-today__chips-label">成员</text>
+          <text class="page-today__chips-label">打卡</text>
           <view
             v-for="member in item.students"
             :key="member.id"
@@ -175,6 +175,7 @@ import {
 } from '../../utils/date.js'
 import { toast } from '../../utils/notify.js'
 import { loadPrefs, prefsFor } from '../../utils/prefs.js'
+import { expectedStudents } from '../../utils/attendees.js'
 
 /** 12 颗星的固定迸射偏移（px，相对按钮中心）：纯 CSS 图案，不依赖动画库。 */
 const STAR_BURST = [
@@ -297,8 +298,8 @@ export default {
     },
     detailNote() {
       return this.detailLevel === 'verbose'
-        ? '默认应到已勾上，取消勾选就是没来。保存后计入这节课的课时。'
-        : '默认应到已勾上，取消勾选就是没来。'
+        ? '点名字＝这节课算他到了；取消勾选＝没来。点「打卡」保存，计入这节课的课时。'
+        : '点名字＝算他到了，取消勾选＝没来，再点「打卡」保存。'
     },
     /** 卡片密度：紧凑档用令牌里更小一档间距，不新造间距值。 */
     compactCards() {
@@ -315,7 +316,10 @@ export default {
         return {
           session: session,
           color: classColor(index >= 0 ? index : 0).fill,
-          students: session.enrolled_students || [],
+          // ★ 2026-12-11 用户反馈 #2：打卡的人选必须按【时段级应到人】取，
+          //   不能用班级级 enrolled_students（永远两个都显示 → 用户以为「两个都选了」）。
+          //   时段级为空（没单独指定）时才退回班级级全员。
+          students: expectedStudents(session),
           draft: draft,
           timeText: start + '–' + addMinutes(start, duration),
         }
@@ -407,11 +411,15 @@ export default {
       }
       this.drafts = Object.assign({}, this.drafts, { [item.session.id]: draft })
     },
-    /** 保存按钮三态文案：保存中 / ✓ 已保存（1.6s）/ 保存。 */
+    /**
+     * 打卡按钮三态文案：打卡中 / ✓ 已打卡（1.6s）/ 打卡。
+     * 🚨 2026-12-11 用户反馈 #4「今天 TAB 也没有打卡，只有保存」——
+     *   原来按钮写「保存」，用户不知道点它是在打卡。改成「打卡」并把说明写清。
+     */
     saveLabel(sessionId) {
-      if (this.savingId === sessionId) return '保存中…'
-      if (this.savedId === sessionId) return '✓ 已保存'
-      return '保存'
+      if (this.savingId === sessionId) return '打卡中…'
+      if (this.savedId === sessionId) return '✓ 已打卡'
+      return '打卡'
     },
     async save(item) {
       this.savingId = item.session.id
