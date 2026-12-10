@@ -5,7 +5,7 @@
         <text class="u-hero__title">{{ familyName }}</text>
         <text class="u-hero__sub">账号 {{ maskedPhone }} · {{ activeMembers.length }} 位成员</text>
       </view>
-      <image class="u-hero__mascot" src="/static/cotton/cotton_mascot_smile.webp" mode="aspectFit" />
+      <image class="u-hero__mascot" src="/static/cotton/cotton_mascot_smile.webp" mode="aspectFit"  alt=""/>
     </view>
 
     <!-- ── 成员管理 ─────────────────────────────── -->
@@ -99,8 +99,7 @@
               class="u-input page-me__num"
               type="number"
               :value="String(settings.warn_sessions_threshold)"
-              @input="onSettingInput('warn_sessions_threshold', $event)"
-            />
+              @input="onSettingInput('warn_sessions_threshold', $event)" aria-label="课时预警阈值"/>
           </view>
           <text class="u-note page-me__warn-hint">剩余课时 ≤ 该数时提醒</text>
         </view>
@@ -178,8 +177,7 @@
               placeholder="4~8 位数字"
               placeholder-class="u-field__value--placeholder"
               :value="pinValue"
-              @input="onPinInput"
-            />
+              @input="onPinInput" aria-label="新 PIN"/>
           </view>
         </view>
         <text v-if="pinError" class="page-me__pin-error">{{ pinError }}</text>

@@ -39,8 +39,7 @@
             placeholder="例如「篮球」"
             placeholder-class="u-field__value--placeholder"
             :value="form.name"
-            @input="onInput('name', $event)"
-          />
+            @input="onInput('name', $event)" aria-label="班级名称"/>
         </view>
       </view>
       <view class="u-field">
@@ -51,8 +50,7 @@
             placeholder="选填，例如「星火篮球」"
             placeholder-class="u-field__value--placeholder"
             :value="form.institution"
-            @input="onInput('institution', $event)"
-          />
+            @input="onInput('institution', $event)" aria-label="机构"/>
         </view>
       </view>
       <text class="u-note cc-wizard__tip">下一步再排课：每周哪几天、几点、谁在上。</text>
@@ -107,8 +105,7 @@
               type="number"
               maxlength="3"
               :value="String(slot.duration)"
-              @input="onDurationInput(slotIndex, $event)"
-            />
+              @input="onDurationInput(slotIndex, $event)" aria-label="时长（分钟）"/>
           </view>
         </view>
 
@@ -175,8 +172,7 @@
             placeholder="例如 41"
             placeholder-class="u-field__value--placeholder"
             :value="form.totalSessions"
-            @input="onInput('totalSessions', $event)"
-          />
+            @input="onInput('totalSessions', $event)" aria-label="共几节"/>
         </view>
       </view>
 
@@ -189,8 +185,7 @@
             placeholder="选填，整数元"
             placeholder-class="u-field__value--placeholder"
             :value="form.priceCny"
-            @input="onInput('priceCny', $event)"
-          />
+            @input="onInput('priceCny', $event)" aria-label="金额（元）"/>
         </view>
       </view>
       <text class="u-note cc-wizard__tip">金额填了就能算出单价；不填就不显示单价。</text>

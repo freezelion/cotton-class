@@ -15,8 +15,7 @@
             placeholder="怎么称呼"
             placeholder-class="u-field__value--placeholder"
             :value="form.name"
-            @input="onInput('name', $event)"
-          />
+            @input="onInput('name', $event)" aria-label="姓名"/>
         </view>
       </view>
 
@@ -46,8 +45,7 @@
           placeholder="填个关系，例如「姑姑」"
           placeholder-class="u-field__value--placeholder"
           :value="form.relationCustom"
-          @input="onInput('relationCustom', $event)"
-        />
+          @input="onInput('relationCustom', $event)" aria-label="关系"/>
       </view>
 
       <view class="u-field">

@@ -8,7 +8,7 @@
     </view>
 
     <!-- §114：棉棉 wink 插画（彩纸星保留） -->
-    <image class="page-regsuccess__mian" src="/static/cotton/cotton_mascot_wink.webp" mode="aspectFit" />
+    <image class="page-regsuccess__mian" src="/static/cotton/cotton_mascot_wink.webp" mode="aspectFit"  alt=""/>
 
     <!-- 复用注册页已有的成功文案，不新增文案 -->
     <text class="u-title page-regsuccess__title">注册成功，欢迎加入</text>

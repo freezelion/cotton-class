@@ -5,7 +5,7 @@
         <text class="u-hero__title">🌱 棉花-辅导班管理</text>
         <text class="u-hero__sub">一家一号 · 选人定操作</text>
       </view>
-      <image class="u-hero__mascot" src="/static/cotton/cotton_mascot_smile.webp" mode="aspectFit" />
+      <image class="u-hero__mascot" src="/static/cotton/cotton_mascot_smile.webp" mode="aspectFit"  alt=""/>
     </view>
 
     <view class="u-card">
@@ -19,8 +19,7 @@
             placeholder="请输入 11 位手机号"
             placeholder-class="u-field__value--placeholder"
             :value="form.phone"
-            @input="onPhoneInput"
-          />
+            @input="onPhoneInput" aria-label="手机号"/>
         </view>
       </view>
       <view class="u-field">
@@ -33,8 +32,7 @@
             placeholder-class="u-field__value--placeholder"
             :value="form.password"
             @input="onPasswordInput"
-            @confirm="submit"
-          />
+            @confirm="submit" aria-label="密码"/>
         </view>
       </view>
 

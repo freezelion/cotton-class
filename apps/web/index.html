@@ -1,20 +1,23 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
     <script>
       var coverSupport = 'CSS' in window && typeof CSS.supports === 'function' && (CSS.supports('top: env(a)') ||
         CSS.supports('top: constant(a)'))
+      // ⚠️ 可访问性：不要禁缩放。
+      //    uni-app 默认模板写的是 user-scalable=no + maximum-scale=1，
+      //    等于把浏览器缩放关掉 —— 老人/低视力用户无法放大，是真实障碍。
+      //    axe 规则 meta-viewport 判为 violation，这里改成允许缩放。
       document.write(
-        '<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0' +
-        (coverSupport ? ', viewport-fit=cover' : '') + '" />')
+        '<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />')
     </script>
-    <title></title>
+    <title>棉花-辅导班管理</title>
     <!--preload-links-->
     <!--app-context-->
   </head>
   <body>
     <div id="app"><!--app-html--></div>
-    <script type="module" src="/src/main.js"></script>
+    <script type="module" crossorigin src="/src/main.js"></script>
   </body>
 </html>
