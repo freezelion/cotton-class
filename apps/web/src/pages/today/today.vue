@@ -45,6 +45,7 @@
       <view v-if="sessionCards.length" class="u-section page-today__section">
         <text class="u-section__title">今日课程</text>
         <text class="u-section__meta">{{ sessionCards.length }} 节</text>
+        <text class="u-action page-today__add" @click="openQuickSession">＋ 加一节临时课</text>
       </view>
 
       <!-- 星星彩纸：定位在保存按钮中心，pointer-events:none 不挡点击 -->
@@ -73,6 +74,7 @@
         />
         <text class="u-empty__title">今天没有课呀～</text>
         <text class="u-empty__desc">歇一歇，或者去安排下一门课。</text>
+        <button class="u-btn u-btn--soft u-btn--sm page-today__quick" @click="openQuickSession">＋ 加一节临时课</button>
         <button class="u-btn u-btn--soft page-today__quick" @click="goClasses">去班级页看看</button>
         <button class="u-btn u-btn--ghost page-today__quick" @click="goCalendar">看日历</button>
       </view>
@@ -115,6 +117,18 @@
         </view>
       </view>
     </block>
+
+    <!-- ── 加一节临时课：和班级页共用同一个 quick-session 组件 ── -->
+    <view v-if="quickVisible" class="u-sheet__mask" @click="closeQuick"></view>
+    <view v-if="quickVisible" class="u-sheet__panel page-today__sheet">
+      <view class="u-sheet__head">
+        <text class="u-strong">加一节临时课</text>
+        <text class="u-note">临时课也算课时，加完马上出现在今天的列表里。</text>
+      </view>
+      <view class="u-sheet__body">
+        <quick-session :classes="classes" @done="onQuickDone" />
+      </view>
+    </view>
   </view>
 </template>
 
@@ -170,6 +184,7 @@ export default {
       loading: false,
       confetti: null,
       reducedMark: false,
+      quickVisible: false,
     }
   },
   onUnload() {
@@ -350,6 +365,16 @@ export default {
     },
     onWizardDone() {
       this.load()
+    },
+    openQuickSession() {
+      this.quickVisible = true
+    },
+    closeQuick() {
+      this.quickVisible = false
+    },
+    async onQuickDone() {
+      this.quickVisible = false
+      await this.load()
     },
     goClasses() {
       uni.switchTab({ url: '/pages/classes/classes' })
@@ -555,6 +580,16 @@ function addMinutes(time, minutes) {
 .page-today__quick {
   margin: 8px auto 0;
   min-width: 160px;
+}
+
+/* 今日课程标题右侧的临时课入口：推到行尾，命中区由 .u-action 的 44px 保证 */
+.page-today__add {
+  margin-left: auto;
+}
+
+/* 临时课弹层：内容比空态多，限高可滚 */
+.page-today__sheet {
+  max-height: 88vh;
 }
 
 .page-today__card-head {
