@@ -7,8 +7,9 @@
     存 **TEXT**，读写一律经 `json_loads` / `json_dumps`（None-safe：None→None，
     不是字符串 'null'）。
   · **每张业务表都带 family_id 且建索引**；所有业务查询强制带 family_id。
-  · 主键类型：账号/家庭/成员/成员PIN/session/新护栏表（agent_audit_log）
-    = uuid4 TEXT；幂等键表 = (key, family_id) 复合主键；
+  · 主键类型：账号/家庭/成员/成员PIN/session/新护栏表（agent_audit_log、
+    agent_suggestions）= uuid4 TEXT；幂等键表 = (key, family_id) 复合主键、
+    建议权重表 = (family_id, kind) 复合主键；
     业务表（classes/class_sessions/session_attendees/payments/class_slot_skips）
     = INTEGER AUTOINCREMENT。
 
@@ -308,6 +309,38 @@ CREATE TABLE IF NOT EXISTS idempotency_keys (
     created_at    TEXT NOT NULL DEFAULT (datetime('now','localtime')),
     PRIMARY KEY (key, family_id)
 );
+
+-- ── 主动建议（事件触发 → 生成 → 展示 → 用户反应 → 权重学习）────
+-- 建议是「追加」不是「放行」：任何业务逻辑不得依赖建议存在与否。
+CREATE TABLE IF NOT EXISTS agent_suggestions (
+    id            TEXT PRIMARY KEY,          -- uuid4 hex
+    family_id     TEXT NOT NULL,
+    kind          TEXT NOT NULL,             -- 'sessions_low' | 'missed_streak' | ...
+    title         TEXT NOT NULL,             -- 一句话（用户直接看到）
+    detail        TEXT,                      -- 依据说明（含具体数字）
+    evidence_json TEXT,                      -- 触发依据的原始数据（脱敏）
+    action_json   TEXT,                      -- 建议的动作描述（前端据此渲染按钮）
+    score         REAL NOT NULL DEFAULT 0.5, -- 该类型的用户偏好权重 0~1
+    status        TEXT NOT NULL DEFAULT 'shown'
+                  CHECK (status IN ('shown','adopted','dismissed','expired')),
+    shown_at      TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+    responded_at  TEXT,
+    created_at    TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+CREATE INDEX IF NOT EXISTS idx_suggestions_family ON agent_suggestions(family_id, created_at);
+
+-- 每 family 每类型一行；enabled=1 才允许展示（默认全关，由 U2 初始化两行开启）
+CREATE TABLE IF NOT EXISTS agent_suggestion_weights (
+    family_id       TEXT NOT NULL,
+    kind            TEXT NOT NULL,
+    weight          REAL NOT NULL DEFAULT 0.5,
+    shown_count     INTEGER NOT NULL DEFAULT 0,
+    adopted_count   INTEGER NOT NULL DEFAULT 0,
+    dismissed_count INTEGER NOT NULL DEFAULT 0,
+    enabled         INTEGER NOT NULL DEFAULT 0,  -- 1=开启；默认关闭，保守起见
+    updated_at      TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+    PRIMARY KEY (family_id, kind)
+);
 """
 
 EXPECTED_TABLES = (
@@ -315,6 +348,7 @@ EXPECTED_TABLES = (
     "classes", "class_sessions", "session_attendees", "payments",
     "class_slot_skips", "app_settings", "ical_subscriptions",
     "agent_audit_log", "idempotency_keys",
+    "agent_suggestions", "agent_suggestion_weights",
 )
 
 # ── 幂等加列（老库升级用）──────────────────────────────
