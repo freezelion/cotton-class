@@ -61,6 +61,48 @@
       </view>
     </view>
 
+    <!-- ── AI 帮我做过什么（U2：懒加载，点开才拉审计）── -->
+    <view class="u-card page-me__audit-card">
+      <view
+        class="u-card__head page-me__audit-toggle"
+        role="button"
+        :aria-label="auditOpen ? '收起 AI 帮我做过什么' : '展开 AI 帮我做过什么'"
+        :aria-expanded="auditOpen ? 'true' : 'false'"
+        @click="toggleAudit"
+      >
+        <text class="u-strong">AI 帮我做过什么</text>
+        <text class="u-action">{{ auditOpen ? '收起' : '看看' }}</text>
+      </view>
+
+      <view v-if="auditOpen" class="page-me__audit-body" aria-live="polite">
+        <!-- 只渲染白名单字段：动作中文 / 相对时间 / 影响条数 / 确认状态，绝不整段展示原始 JSON -->
+        <view
+          v-for="(item, index) in auditItems"
+          :key="item.id || index"
+          class="u-rowitem page-me__audit-row"
+        >
+          <view class="u-rowitem__body">
+            <view class="page-me__audit-line">
+              <text class="u-rowitem__title">{{ auditActionLabel(item.action) }}</text>
+              <text
+                class="u-badge"
+                :class="auditConfirmed(item) ? 'u-badge--owner' : 'u-badge--plain'"
+              >{{ auditConfirmed(item) ? '你确认过' : '只是建议' }}</text>
+            </view>
+            <view class="page-me__audit-meta">
+              <text class="u-note">{{ relativeTime(item.created_at) }}</text>
+              <text v-if="auditAffected(item) > 0" class="u-note">影响 {{ auditAffected(item) }} 条</text>
+            </view>
+          </view>
+        </view>
+
+        <view v-if="!auditItems.length" class="u-empty">
+          <text class="u-empty__title">还没有 AI 操作记录</text>
+          <text class="u-empty__desc">在班级页点「📷 拍课表 / 说一句」，AI 会先给你一份草稿，你确认后才建。</text>
+        </view>
+      </view>
+    </view>
+
     <!-- ── 订阅日历 ─────────────────────────────── -->
     <view class="u-card">
       <view class="u-card__head">
@@ -218,7 +260,7 @@
 
 <script>
 import {
-  apiCreateSubscription, apiGetSettings, apiListClasses, apiListPayments,
+  apiCreateSubscription, apiGetSettings, apiListClasses, apiListIntentAudit, apiListPayments,
   apiListSubscriptions, apiMe, apiRevokeSubscription, apiSetPin, apiSetSettings,
 } from '../../api/index.js'
 import { request } from '../../utils/request.js'
@@ -247,6 +289,15 @@ const RELATION_ZH = {
   maternal_grandma: '外婆', student: '学生', guardian: '监护人', family: '家人',
 }
 
+/**
+ * 审计 action → 中文。只显示映射后的文案；
+ * 未知动作统一兜底，绝不把后端内部枚举原文露给用户。
+ */
+const AUDIT_ACTION_ZH = {
+  draft_class: '拟了个建课方案',
+  create_class: '建了班级',
+}
+
 export default {
   components: { FeedbackCard },
   data() {
@@ -265,6 +316,11 @@ export default {
       pinError: '',
       savingPin: false,
       exportText: '',
+      // U2：AI 活动流。点开才拉；拉取成功才缓存，失败下次点开可重试。
+      auditOpen: false,
+      auditLoaded: false,
+      auditLoading: false,
+      auditItems: [],
     }
   },
   computed: {
@@ -495,6 +551,68 @@ export default {
         toast(err && err.message ? err.message : '撤销失败，请重试')
       }
     },
+    /* ── AI 帮我做过什么（U2：懒加载 + 故障静默）────── */
+    async toggleAudit() {
+      this.auditOpen = !this.auditOpen
+      if (!this.auditOpen || this.auditLoaded || this.auditLoading) return
+      this.auditLoading = true
+      try {
+        const data = await apiListIntentAudit({ limit: 20 })
+        const items = data && Array.isArray(data.items) ? data.items : []
+        // 只挑白名单字段：原始 audit JSON（preview/result/channel…）绝不进页面状态。
+        this.auditItems = items.map((item) => ({
+          id: item && item.id,
+          action: item && item.action,
+          created_at: item && item.created_at,
+          affected: item && item.affected,
+          confirmed: item && item.confirmed,
+        }))
+        this.auditLoaded = true
+      } catch (err) {
+        // AI 故障不可见：失败 → 空态，不弹错、不转圈。
+        this.auditItems = []
+      } finally {
+        this.auditLoading = false
+      }
+    },
+    /** 审计动作 → 中文；未知值统一兜底，不回显原始枚举。 */
+    auditActionLabel(action) {
+      const key = String(action || '')
+      return AUDIT_ACTION_ZH[key] || '做了一次操作'
+    },
+    /** 后端 confirmed 可能是 bool，也可能是 1/0；两种都认。 */
+    auditConfirmed(item) {
+      const value = item && item.confirmed
+      return value === true || value === 1 || value === '1'
+    },
+    /** affected 仅在 >0 时显示，避免 0 / 空值也占一行。 */
+    auditAffected(item) {
+      const n = Number(item && item.affected)
+      return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0
+    },
+    /**
+     * created_at → 相对时间。后端存的是本地时间字符串「YYYY-MM-DD HH:MM:SS」
+     * （+08:00 语义），手工按本地时区解析，不交给 Date 的字符串构造。
+     */
+    relativeTime(text) {
+      const matched = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?/.exec(String(text || ''))
+      if (!matched) return ''
+      const date = new Date(
+        Number(matched[1]), Number(matched[2]) - 1, Number(matched[3]),
+        Number(matched[4]), Number(matched[5]), Number(matched[6] || 0)
+      )
+      if (isNaN(date.getTime())) return ''
+      const diff = Date.now() - date.getTime()
+      if (diff < 0) return '刚刚'
+      const minutes = Math.floor(diff / 60000)
+      if (minutes < 1) return '刚刚'
+      if (minutes < 60) return minutes + ' 分钟前'
+      const hours = Math.floor(minutes / 60)
+      if (hours < 24) return hours + ' 小时前'
+      const days = Math.floor(hours / 24)
+      if (days < 7) return days + ' 天前'
+      return (date.getMonth() + 1) + '月' + date.getDate() + '日'
+    },
     /* ── 界面偏好（chip 即时生效，prefs.js 内部保存 + 失败回滚）── */
     prefIs(key, value) {
       return prefsFor(key) === value
@@ -586,6 +704,31 @@ export default {
 
 .page-me__filter {
   margin-bottom: var(--cc-s-1);
+}
+
+/* AI 活动流：折叠头命中区 ≥44px，列表信息按「动作 / 相对时间 / 影响 / 确认」两行排 */
+.page-me__audit-toggle {
+  min-height: var(--cc-tap-md);
+  margin-bottom: 0;
+}
+
+.page-me__audit-body {
+  margin-top: var(--cc-s-3);
+}
+
+.page-me__audit-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--cc-s-2);
+}
+
+.page-me__audit-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--cc-s-2);
+  margin-top: var(--cc-s-1);
 }
 
 /* 成员行：头像 + 两行信息 + 右侧动作（u-rowitem 已定义骨架） */

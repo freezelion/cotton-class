@@ -68,3 +68,8 @@ export const apiListSuggestions = (query) => get('/api/suggestions', query, { ti
 export const apiMarkSuggestionShown = (body) => post('/api/suggestions/shown', body)
 /** 用户反应：adopted / dismissed。 */
 export const apiRespondSuggestion = (body) => post('/api/suggestions/respond', body)
+
+/* ── AI 活动流（P2）──────────────────────────────────
+   ⚠️ 故障静默由调用方 catch 保证：失败不弹错、不转圈、不渲染原始字段。 */
+/** 本家庭最近的 AI 操作审计；8s 超时，超时即由调用方显示为空态。 */
+export const apiListIntentAudit = (query) => get('/api/intent/audit', query, { timeout: 8000 })
