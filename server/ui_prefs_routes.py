@@ -123,7 +123,13 @@ def ui_prefs_post(body: dict = Body(default=None),
     body = body if isinstance(body, dict) else {}
     mid = str(body.get("member_id") or "")
     dev = str(body.get("device_id") or "") or None
-    raw_patch = body.get("patch")
+    # 接受三种形状（实测教训：外部调用方第一反应是包一层 "prefs"）：
+    #   ① {"patch": {...}}        ② {"prefs": {...}}        ③ 顶层直接给键值
+    raw_patch = None
+    for _wrapper in ("patch", "prefs"):
+        if isinstance(body.get(_wrapper), dict):
+            raw_patch = body[_wrapper]
+            break
     if raw_patch is None:
         raw_patch = {key: value for key, value in body.items()
                      if key not in ("member_id", "device_id")}

@@ -233,3 +233,27 @@ def test_ui_patch_route_is_readonly(client, register, login):
     assert data["patch"] == {"calendar_view": "week"}
     assert data["writes"] is False
     assert counts() == before
+
+
+def test_post_accepts_three_body_shapes(make_family):
+    """POST /api/ui/prefs 接受三种形状（2026-12-11 实测补充）。
+
+    实测教训：外部调用方第一反应是包一层 {"prefs": {...}}，而原实现只认
+    {"patch": {...}} 与顶层键值 → 那种形状被当成非法键静默忽略，写入看着
+    「成功」但值没变。故三种形状都要认。
+    """
+    fam = make_family()
+    h = fam["headers"]
+    url = "/api/ui/prefs"
+
+    r1 = fam["client"].post(url, json={"patch": {"calendar_view": "week"}}, headers=h)
+    assert r1.status_code == 200, r1.text
+    assert r1.json()["prefs"]["calendar_view"] == "week", r1.text
+
+    r2 = fam["client"].post(url, json={"prefs": {"calendar_view": "month"}}, headers=h)
+    assert r2.status_code == 200, r2.text
+    assert r2.json()["prefs"]["calendar_view"] == "month", r2.text
+
+    r3 = fam["client"].post(url, json={"calendar_view": "week"}, headers=h)
+    assert r3.status_code == 200, r3.text
+    assert r3.json()["prefs"]["calendar_view"] == "week", r3.text
