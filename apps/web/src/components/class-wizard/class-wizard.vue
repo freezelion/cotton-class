@@ -7,6 +7,7 @@
         :key="label"
         class="cc-wizard__step"
         :class="{ 'cc-wizard__step--on': step === index + 1 }"
+        @click="gotoStep(index + 1)"
       >
         <text class="cc-wizard__step-index">{{ index + 1 }}</text>
         <text class="cc-wizard__step-text">{{ label }}</text>
@@ -16,7 +17,7 @@
     <!-- ── 步骤 1：场景选择引导 + 名字 + 机构 ───────── -->
     <view v-if="step === 1" class="cc-wizard__panel">
       <!-- 场景分类引导（用户明确要求：不同家庭情况不同，填法要分类说清） -->
-      <view class="cc-wizard__scen">
+      <view v-if="!isEdit" class="cc-wizard__scen">
         <view class="cc-wizard__scen-head" @click="showScenarios = !showScenarios">
           <text class="u-strong">不知道怎么填？看看你的情况</text>
           <text class="cc-wizard__scen-toggle">{{ showScenarios ? '收起' : '展开' }}</text>
@@ -291,45 +292,136 @@
         :class="{ 'u-btn--disabled': submitting }"
         :disabled="submitting"
         @click="next"
-      >{{ submitting ? '保存中…' : (step === 4 ? '完成，建课' : '下一步') }}</button>
+      >{{ submitting ? '保存中…' : (step === 4 ? (isEdit ? '保存修改' : '完成，建课') : '下一步') }}</button>
     </view>
   </view>
 </template>
 
 <script>
-import { apiCreateClass } from '../../api/index.js'
+import { apiCreateClass, apiUpdateClass } from '../../api/index.js'
 import { countSessionsInWeeks, todayText, WEEKDAY_NAMES } from '../../utils/date.js'
 import { toast } from '../../utils/notify.js'
 
 const STEP_LABELS = ['名字', '排课', '默认成员', '确认']
 
+/** 空时段：时段级默认人留空 = 沿用班级默认成员。 */
+function emptySlot() {
+  return { days: [], time: '16:00', duration: 90, defaultAttendeeIds: [] }
+}
+
+/** 空表单（建课态）：开始日期与后端默认一致取今天。 */
+function emptyForm() {
+  return {
+    name: '',
+    institution: '',
+    slots: [emptySlot()],
+    enrolledIds: [],
+    mode: 'sessions',
+    totalSessions: '',
+    priceCny: '',
+    startDate: todayText(),
+    endDate: '',
+  }
+}
+
+/** 班级 → 表单初值；list/PUT 返回已带 slots_parsed 与 enrolled_student_ids。 */
+function formFromClass(cls) {
+  if (!cls) return emptyForm()
+  const parsed = cls.slots_parsed || []
+  const slots = parsed.length
+    ? parsed.map((slot) => ({
+        days: (slot.days || []).slice(),
+        time: slot.time || '16:00',
+        duration: Number(slot.duration) || 90,
+        defaultAttendeeIds: (slot.default_attendee_ids || []).slice(),
+      }))
+    : [emptySlot()]
+  return {
+    name: cls.name || '',
+    institution: cls.institution || '',
+    mode: cls.mode === 'unlimited' ? 'unlimited' : 'sessions',
+    totalSessions: cls.total_sessions === null || cls.total_sessions === undefined
+      ? '' : String(cls.total_sessions),
+    priceCny: cls.price_cny === null || cls.price_cny === undefined
+      ? '' : String(cls.price_cny),
+    enrolledIds: (cls.enrolled_student_ids || []).slice(),
+    startDate: cls.start_date || '',
+    endDate: cls.end_date || '',
+    slots: slots,
+  }
+}
+
+function cloneForm(form) {
+  return JSON.parse(JSON.stringify(form))
+}
+
+/** 表单 → 后端载荷（字段名与后端一致）；建课/编辑共用同一套映射。 */
+function payloadFromForm(form) {
+  // 「谁在这个班上课」= 班级默认成员 + 各时段单独指定的人的并集
+  const enrolled = (form.enrolledIds || []).slice()
+  const slots = form.slots || []
+  slots.forEach((slot) => {
+    (slot.defaultAttendeeIds || []).forEach((id) => {
+      if (enrolled.indexOf(id) < 0) enrolled.push(id)
+    })
+  })
+  const total = Number(form.totalSessions)
+  return {
+    name: String(form.name || '').trim(),
+    institution: String(form.institution || '').trim(),
+    mode: form.mode,
+    total_sessions: form.mode === 'unlimited'
+      ? null
+      : (form.totalSessions === '' || !Number.isFinite(total) ? null : total),
+    price_cny: form.priceCny === '' || form.priceCny === null
+      ? null : Number(form.priceCny),
+    slots: slots.map((slot) => ({
+      days: (slot.days || []).slice(),
+      time: slot.time,
+      duration: slot.duration,
+      default_attendee_ids: (slot.defaultAttendeeIds || []).slice(),
+    })),
+    enrolled_student_ids: enrolled,
+    start_date: form.startDate || null,
+    end_date: form.endDate || null,
+  }
+}
+
+/** PUT 哨兵语义：只返回真正变了的键；没变的键不传，显式 null 才是清空。 */
+function diffPayload(original, next) {
+  const changes = {}
+  Object.keys(next).forEach((key) => {
+    if (JSON.stringify(original[key]) !== JSON.stringify(next[key])) {
+      changes[key] = next[key]
+    }
+  })
+  return changes
+}
+
 export default {
   props: {
     /** 家庭成员（供选择默认参加人 / 上课人）。 */
     members: { type: Array, default: () => [] },
+    /** 编辑态：传入要改的班级；不传 = 建课（今天页首班向导走这条）。 */
+    classItem: { type: Object, default: null },
   },
   emits: ['done', 'cancel'],
   data() {
+    const form = formFromClass(this.classItem)
     return {
       STEP_LABELS: STEP_LABELS,
       WEEKDAY_NAMES: WEEKDAY_NAMES,
       step: 1,
       showScenarios: true,   // 首次进入默认展开场景引导，用户可收起（不写流程状态）
       submitting: false,
-      form: {
-        name: '',
-        institution: '',
-        slots: [this.newSlot()],
-        enrolledIds: [],
-        mode: 'sessions',
-        totalSessions: '',
-        priceCny: '',
-        startDate: todayText(),   // 与后端默认一致：不填开始日期就按今天
-        endDate: '',              // 空 = 长期有效
-      },
+      form: form,
+      originalForm: cloneForm(form),  // 编辑态 diff 基线：只提交改动过的字段
     }
   },
   computed: {
+    isEdit() {
+      return !!this.classItem
+    },
     /** 未来 4 周按排课规则能排出的节数（口径与后端 (date,time) 去重一致）。 */
     futureCount() {
       return countSessionsInWeeks(this.form.slots, 4)
@@ -390,7 +482,11 @@ export default {
     newSlot() {
       // 时段级默认人：留空 = 沿用班级默认成员（后端三级回落到 enrolled）；
       // 单独选人 = 51talk 那种每个时段 1对1。
-      return { days: [], time: '16:00', duration: 90, defaultAttendeeIds: [] }
+      return emptySlot()
+    },
+    /** 编辑态可直接跳到想改的分区；建课态仍逐项校验，不给跳。 */
+    gotoStep(target) {
+      if (this.isEdit) this.step = target
     },
     onInput(key, event) {
       this.form[key] = event.detail.value
@@ -501,41 +597,24 @@ export default {
     async submit() {
       this.submitting = true
       try {
-        // 「谁在这个班上课」= 班级默认成员 + 各时段单独指定的人的并集。
-        // 班级默认可以留空（该时段各自决定），但后端至少要求一名班级成员。
-        const enrolled = this.form.enrolledIds.slice()
-        this.form.slots.forEach((slot) => {
-          const ids = slot.defaultAttendeeIds || []
-          ids.forEach((id) => {
-            if (enrolled.indexOf(id) < 0) enrolled.push(id)
-          })
-        })
-        const payload = {
-          name: String(this.form.name || '').trim(),
-          institution: String(this.form.institution || '').trim(),
-          mode: this.form.mode,
-          total_sessions: this.form.mode === 'unlimited'
-            ? null
-            : Number(this.form.totalSessions),
-          price_cny: this.form.priceCny === '' || this.form.priceCny === null
-            ? null
-            : Number(this.form.priceCny),
-          slots: this.form.slots.map((slot) => ({
-            days: slot.days.slice(),
-            time: slot.time,
-            duration: slot.duration,
-            // 字段名与后端一致；留空 → 后端三级回落按班级默认成员
-            default_attendee_ids: (slot.defaultAttendeeIds || []).slice(),
-          })),
-          enrolled_student_ids: enrolled,
-          start_date: this.form.startDate || null,
-          end_date: this.form.endDate || null,
+        const payload = payloadFromForm(this.form)
+        let data
+        if (this.isEdit) {
+          // 哨兵语义：只提交改动过的字段；没传的保持原值，显式 null 才清空
+          const changes = diffPayload(payloadFromForm(this.originalForm), payload)
+          if (!Object.keys(changes).length) {
+            toast('还没有改动')
+            return
+          }
+          data = await apiUpdateClass(this.classItem.id, changes)
+          toast('已保存修改')
+        } else {
+          data = await apiCreateClass(payload)
+          toast('班级已建好')
         }
-        const data = await apiCreateClass(payload)
-        toast('班级已建好')
         this.$emit('done', data && data.class ? data.class : null)
       } catch (err) {
-        toast(err && err.message ? err.message : '建课失败，请重试')
+        toast(err && err.message ? err.message : (this.isEdit ? '保存失败，请重试' : '建课失败，请重试'))
       } finally {
         this.submitting = false
       }
