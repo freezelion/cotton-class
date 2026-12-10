@@ -1,0 +1,36 @@
+# 构建上下文排除：避免把 .git / 虚拟环境 / node_modules 打进镜像，
+# 也避免把本机绝对路径写进镜像层（泄露信息 + 构建极慢）。
+.git
+.gitignore
+.github
+
+# Python
+.venv
+venv/
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.mypy_cache/
+
+# Node
+node_modules/
+apps/web/node_modules/
+apps/web/dist/
+apps/web/.hbuilderx/
+
+# 数据与本地状态（绝不能进镜像）
+# ⚠️ demo_account.json 不在排除之列：它被 git 跟踪，且 scripts/reset_demo.py
+#    运行时要读它（演示家庭复原的账号唯一真相）。
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+data/
+*.bak
+*.log
+
+# 任务书 / 本机资料
+docs/design/
+cotton-class-taskbooks/
+.DS_Store
