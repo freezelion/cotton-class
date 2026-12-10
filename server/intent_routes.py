@@ -9,15 +9,17 @@
 3. 草案不写业务表；只有用户 `confirm=true` 走 `POST /api/intent/confirm`
    才调用**既有** `classes.create_class`（不新写业务逻辑）。未实现的 action
    返回 `E_ACTION_NOT_SUPPORTED`，不假装成功。
-4. 四条路由都**不在** `deps.PUBLIC_API_PATHS` 白名单里 —— 必须登录
+4. 本模块所有路由都**不在** `deps.PUBLIC_API_PATHS` 白名单里 —— 必须登录
    （中间件 fail-closed + 依赖 `deps.current_family` 双保险）。
 """
 import json
 import logging
+import re
 
-from fastapi import APIRouter, Body, Depends
+from fastapi import APIRouter, Body, Depends, Request
+from starlette.concurrency import run_in_threadpool
 
-from . import agent_guard, auth, classes, db, deps, intent
+from . import agent_guard, asr, auth, classes, db, deps, intent
 from .helpers import ApiError
 from .intent import build_draft
 
@@ -245,3 +247,80 @@ def intent_ui_patch(body: dict = Body(default=None),
         patch = {}
     return {"ok": True, "patch": patch, "writes": False,
             "source": "rule" if patch else "none"}
+
+
+def _upload_from_multipart(raw, content_type):
+    """从 multipart/form-data 原字节里取 `file` 字段 → (bytes, filename)。
+
+    §0 硬约束「不引入新依赖」：FastAPI 的 `File(...)` 依赖 python-multipart，
+    本仓库 requirements 里没有也不能加，所以这里只用标准库解析。
+    前端 `uni.uploadFile` 发的是标准 multipart，拒绝非 multipart / 无边界。
+    """
+    if not content_type or "multipart/form-data" not in content_type.lower():
+        return None, None
+    boundary = None
+    for part in str(content_type).split(";"):
+        part = part.strip()
+        if part.lower().startswith("boundary="):
+            boundary = part.split("=", 1)[1].strip().strip('"')
+    if not boundary:
+        return None, None
+
+    delimiter = ("--" + boundary).encode("utf-8")
+    for chunk in raw.split(delimiter):
+        if chunk.startswith(b"\r\n"):
+            chunk = chunk[2:]
+        if chunk.endswith(b"\r\n"):
+            chunk = chunk[:-2]
+        if not chunk or chunk == b"--":
+            continue
+        head, sep, body = chunk.partition(b"\r\n\r\n")
+        if not sep:
+            continue
+        if 'name="file"' not in head.decode("utf-8", "replace").lower():
+            continue
+        found = re.search(r'filename="([^"]*)"',
+                          head.decode("utf-8", "replace"), re.IGNORECASE)
+        filename = found.group(1) if found else "audio.mp3"
+        return body, filename
+    return None, None
+
+
+@router.post("/api/intent/transcribe")
+async def intent_transcribe(request: Request,
+                            ctx=Depends(deps.current_family)):
+    """P6-A U1：录音 → 文本（只回填输入框，不触发生成草案）。
+
+    · ASR 未配置 / 超限 / 失败 → `degraded=True` + `text=''`，**静默**，不 5xx。
+    · 必须登录：不进公开白名单（中间件 fail-closed + 本路由依赖双保险）。
+    · 流式读入且带硬上限，超限直接降级，不让内存被打爆。
+    · ASR 是旁路：放线程池执行，不阻塞事件循环，也不自动提交草案。
+    """
+    chunks = []
+    total = 0
+    cap = asr.MAX_AUDIO_BYTES + 65536       # multipart 头/边界的宽裕余量
+    try:
+        async for chunk in request.stream():
+            total += len(chunk)
+            if total > cap:
+                return {"ok": True, "text": "", "degraded": True}
+            chunks.append(chunk)
+        raw = b"".join(chunks)
+        data, filename = _upload_from_multipart(
+            raw, request.headers.get("content-type"))
+    except Exception:
+        _LOG.debug("录音读取/解析失败，静默降级", exc_info=True)
+        return {"ok": True, "text": "", "degraded": True}
+
+    if data is None or len(data) > asr.MAX_AUDIO_BYTES:
+        return {"ok": True, "text": "", "degraded": True}
+
+    try:
+        text = await run_in_threadpool(asr.transcribe, data,
+                                       filename or "audio.mp3")
+    except Exception:
+        # 双保险：transcribe 本身保证不抛，仍兜一层，绝不把故障暴露成 5xx。
+        _LOG.debug("ASR 路由异常，静默降级", exc_info=True)
+        text = ""
+    text = text.strip() if isinstance(text, str) else ""
+    return {"ok": True, "text": text, "degraded": not bool(text)}
