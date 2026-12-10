@@ -341,6 +341,20 @@ CREATE TABLE IF NOT EXISTS agent_suggestion_weights (
     updated_at      TEXT NOT NULL DEFAULT (datetime('now','localtime')),
     PRIMARY KEY (family_id, kind)
 );
+
+-- ── 用户级界面偏好（AI 个性化落地处）────────────────────────
+-- ⚠️ 只有「用户级」+「设备级」两层，**没有家庭级**（用户 2026-10-11 定）。
+-- 按 member_id 存（换人坐这台前就该换视图）；scope='device' 时 device_id 为共用
+-- 设备兜底键。本表按成员定位，成员本身已归属唯一家庭，故不另设 family_id 列；
+-- 写操作的 family_id 由路由层从服务端上下文传给 agent_guard 审计。
+CREATE TABLE IF NOT EXISTS user_ui_prefs (
+    member_id     TEXT NOT NULL,          -- 用户级：谁的偏好
+    device_id     TEXT,                   -- 设备级兜底（共用设备时用）
+    scope         TEXT NOT NULL CHECK (scope IN ('user','device')),
+    prefs_json    TEXT NOT NULL,          -- 见 §U2 的字段白名单
+    updated_at    TEXT NOT NULL,
+    PRIMARY KEY (member_id, scope)
+);
 """
 
 EXPECTED_TABLES = (
@@ -348,7 +362,7 @@ EXPECTED_TABLES = (
     "classes", "class_sessions", "session_attendees", "payments",
     "class_slot_skips", "app_settings", "ical_subscriptions",
     "agent_audit_log", "idempotency_keys",
-    "agent_suggestions", "agent_suggestion_weights",
+    "agent_suggestions", "agent_suggestion_weights", "user_ui_prefs",
 )
 
 # ── 幂等加列（老库升级用）──────────────────────────────
