@@ -13,6 +13,7 @@ import { reactive } from 'vue'
 import {
   apiLogin, apiLogout, apiMe, apiRegister, apiVerifyPin,
 } from '../api/index.js'
+import { request } from '../utils/request.js'
 import { onSessionExpired } from '../utils/events.js'
 import {
   dropPinTicket, dropSessionToken, readCurrentMemberId, readPinTicket, readSessionToken,
@@ -137,6 +138,23 @@ export async function verifyPin(memberId, pin) {
   auth.pinToken = (data && data.pin_token) || ''
   auth.pinExpiresAt = expiresAt
   auth.currentMemberId = memberId
+  return data
+}
+
+/* ── 演示会话（登录页「一键体验演示」）────────────────── */
+/**
+ * 走演示账号登录后，向后端要一张**免 PIN 的个人视图票**。
+ * 后端只对演示家庭开放（其它家庭一律 404），所以访客不需要知道演示成员的生日 PIN。
+ */
+export async function enterDemoSession() {
+  const data = await request('/api/demo/session', { method: 'POST', body: {} })
+  const ttl = Number(data && data.expires_in) || 300
+  const expiresAt = Date.now() + ttl * 1000
+  if (data && data.pin_token) savePinTicket(data.pin_token, expiresAt)
+  if (data && data.member_id) saveCurrentMemberId(data.member_id)
+  auth.pinToken = (data && data.pin_token) || ''
+  auth.pinExpiresAt = expiresAt
+  auth.currentMemberId = (data && data.member_id) || ''
   return data
 }
 

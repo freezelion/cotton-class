@@ -106,6 +106,15 @@ def pin_lock_minutes() -> int:
     return _int_env("COTTON_PIN_LOCK_MINUTES", PIN_LOCK_MINUTES)
 
 
+def demo_family_name() -> str:
+    """演示家庭名（登录页「一键体验演示」免 PIN 直通用）。
+
+    ⚠️ 改这个值要同步改 scripts/seed_demo.py 的 FAMILY_NAME 与
+    scripts/reset_demo.py 的 FAMILY_NAME，否则复原脚本会找不到家。
+    """
+    return os.environ.get("COTTON_DEMO_FAMILY", "棉花家（演示）").strip()
+
+
 # ── 内部工具 ────────────────────────────────────────────
 def _int_env(name: str, default: int) -> int:
     """读整型 env；空值/非法值回落默认值（不让脏 env 把服务打挂）。"""

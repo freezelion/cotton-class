@@ -55,6 +55,16 @@
       <button class="u-btn u-btn--ghost u-btn--block page-login__secondary" @click="goRegister">
         还没有账号？去注册
       </button>
+      <!-- 一键体验：访客不用先注册就能看到真实界面（演示家庭，含 3 个示例班） -->
+      <button
+        class="u-btn u-btn--soft u-btn--block page-login__demo"
+        :class="{ 'u-btn--disabled': loading }"
+        :disabled="loading"
+        @click="enterDemo"
+      >
+        {{ demoLoading ? '正在进入…' : '🎈 一键体验演示' }}
+      </button>
+      <text class="u-note page-login__demo-hint">不用注册，先看看里面长什么样（演示数据，随时可退出）</text>
     </view>
 
     <text class="u-note page-login__foot">一家人一个账号，登录后选「我是谁」开始记课时。</text>
@@ -65,6 +75,7 @@
 import { login } from '../../stores/auth.js'
 import { isPassword, isPhone } from '../../utils/validate.js'
 import { toast } from '../../utils/notify.js'
+import { DEMO_ACCOUNT } from '../../utils/demo.js'
 
 export default {
   data() {
@@ -72,6 +83,7 @@ export default {
       form: { phone: '', password: '' },
       errorText: '',
       loading: false,
+      demoLoading: false,
     }
   },
   async onLoad() {
@@ -91,6 +103,30 @@ export default {
     },
     goRegister() {
       uni.navigateTo({ url: '/pages/register/register' })
+    },
+    /**
+     * 一键体验演示：直接用演示账号登录并进入。
+     * 目的：访客/推广者不用先注册就能看到真实界面（演示家庭含 3 个示例班）。
+     * ⚠️ 演示账号是公共的，登录后进入的是**只读性质的演示家庭**；
+     *    访客在这里的任何改动只影响演示数据，不影响真实用户。
+     */
+    async enterDemo() {
+      if (this.demoLoading || this.loading) return
+      this.demoLoading = true
+      this.errorText = ''
+      try {
+        await login(DEMO_ACCOUNT.phone, DEMO_ACCOUNT.password)
+        // 拿免 PIN 的个人视图票（后端只对演示家庭开放）
+        const { enterDemoSession } = await import('../../stores/auth.js')
+        await enterDemoSession()
+        // 有票就直接进今天页，不再让访客选「我是谁」
+        uni.switchTab({ url: '/pages/today/today' })
+      } catch (err) {
+        this.errorText = err && err.message ? err.message : '演示账号暂时不可用，请稍后再试'
+        toast(this.errorText)
+      } finally {
+        this.demoLoading = false
+      }
     },
     goMain(hasPin) {
       if (hasPin) {
@@ -148,6 +184,18 @@ export default {
 
 .page-login__secondary {
   margin-top: 10px;
+}
+
+/* 一键体验演示：比「去注册」更轻的入口，放在次要操作之后 */
+.page-login__demo {
+  margin-top: 10px;
+}
+
+.page-login__demo-hint {
+  display: block;
+  margin-top: 6px;
+  text-align: center;
+  color: var(--cc-text-3);
 }
 
 .page-login__foot {
