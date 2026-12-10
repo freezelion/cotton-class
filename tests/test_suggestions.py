@@ -347,12 +347,24 @@ def test_all_four_routes_require_login_and_stay_off_whitelist(client):
 
 
 def test_get_list_honors_limit(make_family):
-    """?limit= 生效：两条候选只回一条。"""
+    """?limit= 生效：limit=1 只回一条。
+
+    ⚠️ 2026-12-11 修正：本测试原用「两个班（同一类型 sessions_low）」造候选，
+       期望 limit=2 回 2 条 —— 这与「同类折叠成一条」的新口径冲突。
+       本意是验证 **limit 参数生效**，故改为造**两种不同类型**的候选
+       （sessions_low + missed_streak），既验证 limit，又与新口径自洽。
+    """
     fam = make_family()
     fid = fam["family_id"]
-    for name in ("甲班", "乙班"):
-        cid = _add_class(fid, name=name, total=1)
-        _add_sessions(fid, cid, [_day(-1)])
+    # 甲班：总课时 1 且已有 1 次打卡 → 余额 0 → 触发 sessions_low
+    cid_low = _add_class(fid, name="甲班", total=1)
+    sids = _add_sessions(fid, cid_low, [_day(-1)])
+    member_ids = fam.get("member_ids") or []
+    assert member_ids, "make_family 应返回 member_ids"
+    _attend(fid, sids[0], member_ids[0])
+    # 乙班：连着 3 次无打卡 → 触发 missed_streak
+    cid_miss = _add_class(fid, name="乙班", total=10)
+    _add_sessions(fid, cid_miss, [_day(-1), _day(-2), _day(-3)])
     resp = fam["client"].get(LIST_PATH + "?limit=1", headers=fam["headers"])
     assert resp.status_code == 200, resp.text
     data = resp.json()
@@ -424,3 +436,55 @@ def test_settings_route_read_write_and_isolation(make_family):
                            json={"kind": "not_a_kind", "enabled": True})
     assert bad.status_code == 400
     assert bad.json()["code"] == "E_SUGGEST_KIND"
+
+
+def test_same_kind_deduped_to_one(make_family):
+    """同类建议只出第一条（2026-12-11 实测修正）。
+
+    原实现按班级逐条出，演示库（从无打卡）一次返回 3 条 missed_streak，
+    正好把「每日 ≤3 条」上限吃光，其它类型反而出不来。
+    """
+    import server.suggestions as sg
+
+    class _FakeConn:
+        def execute(self, sql, params=()):
+            return self
+
+        def fetchone(self):
+            return None
+
+        def fetchall(self):
+            return []
+
+        def close(self):
+            pass
+
+    items = [
+        {"kind": "missed_streak", "title": "A 连着 5 次没人打卡"},
+        {"kind": "missed_streak", "title": "B 连着 9 次没人打卡"},
+        {"kind": "sessions_low", "title": "C 只剩 1 节了"},
+    ]
+    orig_triggers = sg.collect_triggers
+    orig_can = sg._can_show
+    orig_row = sg._weight_row
+    orig_val = sg._weight_value
+    orig_connect = sg.db.connect
+    try:
+        sg.collect_triggers = lambda fid: items
+        sg._can_show = lambda *a, **k: (True, "ok")
+        sg._weight_row = lambda *a, **k: None
+        sg._weight_value = lambda *a, **k: 0.5
+        sg.db.connect = lambda *a, **k: _FakeConn()
+        out = sg.list_suggestions("f1", limit=5)
+    finally:
+        sg.collect_triggers = orig_triggers
+        sg._can_show = orig_can
+        sg._weight_row = orig_row
+        sg._weight_value = orig_val
+        sg.db.connect = orig_connect
+
+    kinds = [x["kind"] for x in out]
+    assert kinds.count("missed_streak") == 1, "同类建议应只出一条，实际 %s" % kinds
+    assert "sessions_low" in kinds, "不同类应照常出现，实际 %s" % kinds
+    first = [x for x in out if x["kind"] == "missed_streak"][0]
+    assert first.get("also") == 1, "应折叠提示还有 1 条同类，实际 %s" % first.get("also")

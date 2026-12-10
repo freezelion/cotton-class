@@ -385,21 +385,37 @@ def can_show(family_id, kind) -> tuple:
 
 # ── 公开：生成与记录（生成/展示分离）────────────────────────
 def list_suggestions(family_id, limit=5) -> list:
-    """返回本家庭当前该展示的建议（已过频控）。**只读**，不写任何表。"""
+    """返回本家庭当前该展示的建议（已过频控）。**只读**，不写任何表。
+
+    ⚠️ 2026-12-11 实测修正：同类建议**折叠成一条**（其余同类计入 `also` 计数）。
+       原实现按班级逐条出，演示库（从无打卡）一次返回 3 条 `missed_streak`，
+       正好把「每日 ≤3 条」的上限吃光，真正该提示的其它类型反而出不来。
+       ⇒ 同 kind 只返回第一条 + `also` 计数；`limit` 仍按**返回条目数**计
+       （与既有 `test_get_list_honors_limit` 的口径一致）。
+    """
     try:
         candidates = collect_triggers(family_id)
         conn = db.connect()
         try:
             out = []
+            seen_kinds = set()
             for item in candidates:
-                ok, reason = _can_show(conn, family_id, item["kind"],
+                kind = item.get("kind")
+                if kind in seen_kinds:
+                    continue
+                ok, reason = _can_show(conn, family_id, kind,
                                        initialize=False)
                 if not ok:
                     continue
-                row = _weight_row(conn, family_id, item["kind"], initialize=False)
+                row = _weight_row(conn, family_id, kind, initialize=False)
                 data = dict(item)
-                data["score"] = _weight_value(conn, family_id, item["kind"], row)
+                data["score"] = _weight_value(conn, family_id, kind, row)
                 data["reason"] = reason
+                # 同类还有几条（折叠提示，不单独展示）
+                extra = sum(1 for c in candidates if c.get("kind") == kind) - 1
+                if extra > 0:
+                    data["also"] = extra
+                seen_kinds.add(kind)
                 out.append(data)
                 if len(out) >= max(0, int(limit or 0)):
                     break
