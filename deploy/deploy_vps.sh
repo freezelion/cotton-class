@@ -24,6 +24,15 @@ GATEWAY=172.18.0.1
 PORT=8300
 MODE="${1:-deploy}"
 
+# ★ 2026-12-11：ASR（语音转写）配置 —— **放在仓库外**。
+#   理由：cotton-class 是公开开源仓库，ASR 的内网地址与密钥绝不能进 git。
+#   本机文件默认 ~/.cotton-class/asr.env（可用 COTTON_ASR_ENV_FILE 覆盖），
+#   部署时 scp 到 VPS 的 /etc/cotton-class/asr.env（600），systemd 用
+#   EnvironmentFile=- 引用（前面的 - 表示文件不存在时不报错）。
+#   没有这个文件 = 不启用 ASR（前端自动走静默降级，功能不受影响）。
+ASR_ENV_FILE="${COTTON_ASR_ENV_FILE:-$HOME/.cotton-class/asr.env}"
+ASR_ENV_REMOTE=/etc/cotton-class/asr.env
+
 step(){ echo; echo "===== $* ====="; }
 sshv(){ ssh "$VPS" "$@"; }
 
@@ -67,6 +76,16 @@ if ! sshv "[ -x $VENV/bin/python ]"; then sshv "python3 -m venv $VENV"; fi
 sshv "$VENV/bin/pip install -q -r $APP/requirements.txt && $VENV/bin/python -c 'import fastapi,uvicorn,multipart;print(\"deps_ok\")'"
 
 step "4/6 systemd 单元（仅 init 写入；每次重启）"
+# ★ ASR 配置（可选）：本机有 ~/.cotton-class/asr.env 就推到 VPS（600）。
+#   没有 = 不启用 ASR（静默降级，不影响其它功能）。
+if [ -f "$ASR_ENV_FILE" ]; then
+  sshv "sudo mkdir -p \$(dirname $ASR_ENV_REMOTE) && sudo install -m 600 /dev/null $ASR_ENV_REMOTE"
+  scp -q "$ASR_ENV_FILE" "$VPS:/tmp/cotton-asr.env"
+  sshv "sudo install -m 600 /tmp/cotton-asr.env $ASR_ENV_REMOTE && rm -f /tmp/cotton-asr.env"
+  echo "asr_env_ok（$(grep -cE '^COTTON_ASR_' "$ASR_ENV_FILE") 项，值不打印）"
+else
+  echo "未找到 $ASR_ENV_FILE → 不启用 ASR（静默降级）"
+fi
 if [ "$MODE" = "init" ]; then
   UNIT="cat > /etc/systemd/system/cotton-class.service <<'EOF'
 [Unit]
@@ -81,6 +100,7 @@ Environment=COTTON_DB=$DATA/cotton.db
 Environment=COTTON_STATIC=$STATIC
 Environment=COTTON_REG_RATE_PER_HOUR=5
 Environment=COTTON_TRUST_PROXY=1
+EnvironmentFile=-$ASR_ENV_REMOTE
 ExecStart=$VENV/bin/python run.py
 Restart=always
 RestartSec=5

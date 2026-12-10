@@ -162,12 +162,39 @@ npm run build:mp-weixin
 | `COTTON_ASR_KEY` | 空 | ASR 服务的 Bearer 密钥；留空则不发 `Authorization` 头。只放后端，绝不下发前端 |
 | `COTTON_ASR_MODEL` | `Qwen3-ASR-0.6B-MLX-4bit` | ASR 模型名，随音频以 `model` 字段上传 |
 
+### 🎙 启用语音转写（可选）
+
+转写服务要**另跑一个 OpenAI 兼容的 ASR**（如 oMLX 的 `Qwen3-ASR-0.6B`、faster-whisper server），
+把三个变量喂给后端即可：
+
+```bash
+# ① 服务端自备一个 ASR（示例：oMLX / vLLM 的 OpenAI 兼容端点）
+#    确认它有 Qwen3-ASR-0.6B-MLX-4bit 之类的模型，并能用 Bearer 鉴权
+
+# ② 写配置到【仓库外】的文件（别放进 git —— 里面有内网地址和密钥）
+mkdir -p ~/.cotton-class && cat > ~/.cotton-class/asr.env <<'EOF'
+COTTON_ASR_URL=http://<你的ASR>:8000/v1
+COTTON_ASR_KEY=<你的密钥>
+COTTON_ASR_MODEL=Qwen3-ASR-0.6B-MLX-4bit
+EOF
+chmod 600 ~/.cotton-class/asr.env
+
+# ③ 部署（脚本会把它装到 VPS 的 /etc/cotton-class/asr.env，600 权限，
+#    systemd 用 EnvironmentFile 引用；文件不存在 = 不启用，语音静默降级）
+./deploy/deploy_vps.sh deploy
+```
+
+**没配 ASR 也不会坏**：录音按钮照常可点，转写返回空并静默回填，其它功能不受影响。
+用 Docker 部署时直接把三个变量写进 `docker-compose.yml` 的 `environment:` 即可。
+
+中文数字也会被解析 —— 「上午十点」「六十分钟」能正确变成 `10:00` / `60` 分钟。
+
 ## 📁 目录
 
 ```
 server/     后端（FastAPI：app / auth / pins / classes / sessions_gen / attendance / payments / settings / ical / feedback）
 apps/web/   uni-app 前端（H5/PWA + 微信小程序单码双端）
-tests/      pytest 用例（284 条）
+tests/      pytest 用例（313 条）
 tools/      质量门禁（脱敏 / 设计审计 / 对比度 / 可访问性 / 类名语义）
 scripts/    演示数据种子、演示家庭复原、反馈状态管理
 deploy/     Docker Compose + 反代示例
@@ -190,7 +217,7 @@ docs/       架构说明与截图
 ## 🧪 开发与质量门禁
 
 ```bash
-.venv/bin/python -m pytest -q                  # 284 条回归
+.venv/bin/python -m pytest -q                  # 313 条回归
 .venv/bin/python tools/sanitize_check.py       # 发布前脱敏门（真实人名/号段/内网信息）
 cd apps/web
 node tools/check-class-names.mjs               # 类名语义唯一

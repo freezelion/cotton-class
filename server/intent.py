@@ -174,8 +174,32 @@ def _apply_ampm(hour, ampm):
     return hour
 
 
+# ── 中文数字 ──────────────────────────────────────────────
+# 🚨 2026-12-11 实测：语音输入产出的是「上午十点」「六十分钟」这种中文数字，
+#   而旧正则只认阿拉伯数字 → 匹配不上 → 静默落到默认值（16:00 / 90 分钟），
+#   用户却以为系统听懂了。**语音是主场景，中文数字必须原生支持。**
+_CN_DIGIT_MAP = {"零": 0, "〇": 0, "一": 1, "二": 2, "两": 2, "三": 3, "四": 4,
+                 "五": 5, "六": 6, "七": 7, "八": 8, "九": 9}
+_CN_NUM_CHARS = "零〇一二两三四五六七八九十"
+
+
+def _cn_to_int(text):
+    """中文数字 → int（支持 0–99：十=10 十一=11 二十=20 二十三=23）；不支持返回 None。"""
+    if not text:
+        return None
+    if "十" in text:
+        left, _, right = text.partition("十")
+        tens = _CN_DIGIT_MAP.get(left, 1) if left else 1
+        ones = _CN_DIGIT_MAP.get(right, 0) if right else 0
+        value = tens * 10 + ones
+        return value if 0 <= value <= 99 else None
+    if len(text) == 1:
+        return _CN_DIGIT_MAP.get(text)
+    return None
+
+
 def _find_time(text):
-    """→ ("HH:MM", start, end) | None；支持 24h / 12h am-pm / 中文点制。"""
+    """→ ("HH:MM", start, end) | None；支持 24h / 12h am-pm / 中文点制（含中文数字）。"""
     match = re.search(r"(\d{1,2}):([0-5]\d)\s*([ap]\.?m\.?)?", text, re.I)
     if match:
         hour = _apply_ampm(int(match.group(1)), match.group(3))
@@ -183,6 +207,7 @@ def _find_time(text):
         if 0 <= hour <= 23:
             return "%02d:%02d" % (hour, minute), match.start(), match.end()
 
+    # 中文点制：阿拉伯数字（上午10点）与中文数字（上午十点）都要认
     match = re.search(
         r"(上午|下午|晚上|中午)?\s*(\d{1,2})\s*点\s*(半|([0-5]?\d)\s*分?)?", text)
     if match:
@@ -193,28 +218,65 @@ def _find_time(text):
             minute = int(match.group(4))
         else:
             minute = 0
-        if period in ("下午", "晚上") and hour < 12:
-            hour += 12
-        elif period == "中午" and hour < 12:
-            hour = 12
-        elif period == "上午" and hour == 12:
-            hour = 0
-        if 0 <= hour <= 23 and 0 <= minute <= 59:
-            return "%02d:%02d" % (hour, minute), match.start(), match.end()
+        return _finish_time(period, hour, minute, match.start(), match.end())
+
+    # 中文数字点制：上午十点 / 晚上七点半 / 中午十二点
+    match = re.search(
+        r"(上午|下午|晚上|中午)?\s*([%s]{1,3})\s*点\s*(半|([%s]{1,3})\s*分?)?"
+        % (_CN_NUM_CHARS, _CN_NUM_CHARS), text)
+    if match:
+        period = match.group(1) or ""
+        hour = _cn_to_int(match.group(2))
+        if hour is None:
+            return None
+        if match.group(3) == "半":
+            minute = 30
+        elif match.group(4):
+            minute = _cn_to_int(match.group(4))
+            if minute is None:
+                minute = 0
+        else:
+            minute = 0
+        return _finish_time(period, hour, minute, match.start(), match.end())
+    return None
+
+
+def _finish_time(period, hour, minute, start, end):
+    """把「时段词 + 小时 + 分钟」折算成 HH:MM（时段规则只在这里一份）。"""
+    if period in ("下午", "晚上") and hour < 12:
+        hour += 12
+    elif period == "中午" and hour < 12:
+        hour = 12
+    elif period == "上午" and hour == 12:
+        hour = 0
+    if 0 <= hour <= 23 and 0 <= minute <= 59:
+        return "%02d:%02d" % (hour, minute), start, end
     return None
 
 
 def _find_duration(text):
     match = re.search(r"(\d+(?:\.\d+)?)\s*(个小时|小时|分钟|h)", text, re.I)
-    if not match:
+    if match:
+        value = float(match.group(1))
+        unit = match.group(2).lower()
+        if "小时" in unit or unit == "h":
+            value *= 60
+        duration = int(round(value))
+        if 0 < duration <= 1440:
+            return duration, match.start(), match.end()
         return None
-    value = float(match.group(1))
-    unit = match.group(2).lower()
-    if "小时" in unit or unit == "h":
-        value *= 60
-    duration = int(round(value))
-    if 0 < duration <= 1440:
-        return duration, match.start(), match.end()
+    # 中文数字时长：六十分钟 / 一个半小时（半不支持）/ 两个小时
+    match = re.search(r"([%s]{1,3})\s*(个小时|小时|分钟)" % _CN_NUM_CHARS, text)
+    if match:
+        value = _cn_to_int(match.group(1))
+        if value is None:
+            return None
+        unit = match.group(2)
+        if "小时" in unit:
+            value *= 60
+        duration = int(round(value))
+        if 0 < duration <= 1440:
+            return duration, match.start(), match.end()
     return None
 
 
