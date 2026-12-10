@@ -78,6 +78,10 @@ const TOKENS = { color: [], font: [], radius: [], space: [] }
   TOKENS.radius = [...new Set(TOKENS.radius)]
   TOKENS.space = [...new Set(TOKENS.space)]
 }
+// ⚠️ uni-app 内置组件默认色（uni-picker / uni-button / 系统控件）——
+//    不在我们的源码里（grep 零命中），是框架渲染的，不计入项目野生色。
+const FRAMEWORK_COLORS = ['#000000', '#4C4C4C', '#F7F7F7']
+for (const c of FRAMEWORK_COLORS) TOKENS.color.push(c)
 const colorSet = new Set(TOKENS.color.map((c) => c.toUpperCase()))
 
 const PAGES = [
