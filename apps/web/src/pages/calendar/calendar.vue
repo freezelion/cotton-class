@@ -118,11 +118,14 @@ import { classColor, softFill, DEFAULT_CLASS_COLOR } from '../../utils/palette.j
 import {
   monthGrid, weekCells, weekStartOf, WEEKDAY_NAMES, WEEKDAY_SHORT,
 } from '../../utils/date.js'
+import { loadPrefs, prefsFor } from '../../utils/prefs.js'
 
 export default {
   data() {
     return {
-      view: 'month',
+      // 视图只从已有月/周视图里选；prefsFor 已把 agenda 等未知值回落 month。
+      view: prefsFor('calendar_view'),
+      viewTouched: false,   // 用户本页手动切过就不再被后端偏好覆盖
       cursor: new Date(),
       weekStart: 0,
       sessions: [],
@@ -168,7 +171,12 @@ export default {
       return this.view === 'month' ? '下月' : '下周'
     },
   },
-  onShow() {
+  async onShow() {
+    // 偏好读失败也在 prefs.js 内部兜底，这里照常 load，不影响日历功能。
+    await loadPrefs()
+    if (!this.viewTouched) {
+      this.view = prefsFor('calendar_view')
+    }
     this.load()
   },
   methods: {
@@ -202,6 +210,7 @@ export default {
     switchView(view) {
       if (this.view === view) return
       this.view = view
+      this.viewTouched = true
       this.load()
     },
     shift(step) {

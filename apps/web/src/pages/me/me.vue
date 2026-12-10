@@ -136,6 +136,28 @@
       </view>
     </view>
 
+    <!-- ── 界面偏好（普通设置项；只列已有视图/间距档，不做 AI 专属面板）── -->
+    <view class="u-card page-me__pref-card">
+      <view class="u-card__head">
+        <text class="u-strong">界面偏好</text>
+        <text class="u-note">按当前「我是谁」保存，换人就换视图。</text>
+      </view>
+
+      <view v-for="(options, key) in prefOptions" :key="key" class="page-me__pref-row">
+        <text class="page-me__pref-label">{{ prefLabels[key] || key }}</text>
+        <view class="page-me__pref-chips">
+          <view
+            v-for="option in options"
+            :key="option.value"
+            class="u-chip page-me__pref-chip"
+            :class="{ 'u-chip--on': prefIs(key, option.value) }"
+            :aria-label="(prefLabels[key] || key) + '：' + option.label"
+            @click="setPref(key, option.value)"
+          >{{ option.label }}</view>
+        </view>
+      </view>
+    </view>
+
     <!-- ── 反馈（表单 + 大家的反馈，全局公开）──────── -->
     <feedback-card ref="feedbackCard" />
 
@@ -208,6 +230,9 @@ import { confirm, toast } from '../../utils/notify.js'
 import { WEEKDAY_NAMES } from '../../utils/date.js'
 import { avatarColor } from '../../utils/palette.js'
 import FeedbackCard from '../../components/feedback-card/feedback-card.vue'
+import {
+  loadPrefs, PREF_LABELS, PREF_OPTIONS, prefsFor, savePrefs,
+} from '../../utils/prefs.js'
 
 const APP_VERSION = '1.0.0'
 
@@ -228,6 +253,8 @@ export default {
     return {
       WEEKDAY_NAMES: WEEKDAY_NAMES,
       appVersion: APP_VERSION,
+      prefOptions: PREF_OPTIONS,
+      prefLabels: PREF_LABELS,
       showArchived: false,
       settings: { warn_sessions_threshold: 3, week_start: 0, reminder_minutes: 60 },
       subscriptions: [],
@@ -255,7 +282,8 @@ export default {
       return this.showArchived ? list : list.filter((member) => !member.archived_at)
     },
   },
-  onShow() {
+  async onShow() {
+    await loadPrefs()
     this.load()
     // 反馈列表是全局公开的 no-store 列表：重进页面重新拉一次，状态改动能及时看到
     const card = this.$refs.feedbackCard
@@ -466,6 +494,14 @@ export default {
       } catch (err) {
         toast(err && err.message ? err.message : '撤销失败，请重试')
       }
+    },
+    /* ── 界面偏好（chip 即时生效，prefs.js 内部保存 + 失败回滚）── */
+    prefIs(key, value) {
+      return prefsFor(key) === value
+    },
+    async setPref(key, value) {
+      await savePrefs({ [key]: value })
+      // 不弹 toast：偏好是普通设置项，点了就变，失败已静默回滚
     },
     /* ── 设置 ─────────────────────────────── */
     onSettingInput(key, event) {
@@ -688,6 +724,36 @@ export default {
 .page-me__weekstart {
   display: flex;
   flex-wrap: wrap;
+}
+
+/* 界面偏好行：chip 复用 u-chip，命中区抬到 44px 硬底线 */
+.page-me__pref-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--cc-s-2);
+  min-height: var(--cc-tap-lg);
+  padding: var(--cc-s-2) 0;
+  border-bottom: 1px solid var(--cc-line);
+}
+
+.page-me__pref-row:last-child {
+  border-bottom: none;
+}
+
+.page-me__pref-label {
+  flex: 0 0 auto;
+  font-size: var(--cc-fs-body);
+  color: var(--cc-text-2);
+}
+
+.page-me__pref-chips {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.page-me__pref-chip {
+  min-height: var(--cc-tap-md);
 }
 
 .page-me__setting-actions {

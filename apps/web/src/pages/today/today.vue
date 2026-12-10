@@ -85,6 +85,7 @@
         v-for="item in sessionCards"
         :key="item.session.id"
         class="u-card page-today__card"
+        :class="{ 'page-today__card--compact': compactCards }"
       >
         <view class="page-today__card-head">
           <view class="page-today__card-title">
@@ -108,7 +109,7 @@
         </view>
 
         <view class="page-today__card-foot">
-          <text class="u-note">默认应到已勾上，取消勾选就是没来。</text>
+          <text v-if="detailLevel !== 'concise'" class="u-note page-today__card-note">{{ detailNote }}</text>
           <button
             :id="'cc-save-' + item.session.id"
             class="u-btn u-btn--primary u-btn--sm page-today__save"
@@ -143,6 +144,7 @@ import {
   weekdayIndex, WEEKDAY_NAMES,
 } from '../../utils/date.js'
 import { toast } from '../../utils/notify.js'
+import { loadPrefs, prefsFor } from '../../utils/prefs.js'
 
 /** 12 颗星的固定迸射偏移（px，相对按钮中心）：纯 CSS 图案，不依赖动画库。 */
 const STAR_BURST = [
@@ -226,6 +228,19 @@ export default {
     streak() {
       return attendedStreak(this.recentSessions)
     },
+    /** 文案详略：concise 隐藏次要说明；verbose 把保存口径也展开。 */
+    detailLevel() {
+      return prefsFor('detail_level')
+    },
+    detailNote() {
+      return this.detailLevel === 'verbose'
+        ? '默认应到已勾上，取消勾选就是没来。保存后计入这节课的课时。'
+        : '默认应到已勾上，取消勾选就是没来。'
+    },
+    /** 卡片密度：紧凑档用令牌里更小一档间距，不新造间距值。 */
+    compactCards() {
+      return prefsFor('today_card_density') === 'compact'
+    },
     /** 课次卡片（含颜色、默认勾选草稿）。 */
     sessionCards() {
       return this.sessions.map((session) => {
@@ -244,7 +259,9 @@ export default {
       })
     },
   },
-  onShow() {
+  async onShow() {
+    // 偏好拉取失败由 prefs.js 兜底，这里照常拉课次，不打断页面。
+    await loadPrefs()
     this.load()
   },
   methods: {
@@ -592,6 +609,20 @@ function addMinutes(time, minutes) {
 /* 临时课弹层：内容比空态多，限高可滚 */
 .page-today__sheet {
   max-height: 88vh;
+}
+
+/* 卡片密度：紧凑档只换已有的间距令牌，不改字号/命中区/对比度 */
+.page-today__card--compact {
+  padding: var(--cc-s-2);
+  margin-bottom: var(--cc-s-2);
+}
+
+.page-today__card--compact .page-today__card-head {
+  margin-bottom: var(--cc-s-2);
+}
+
+.page-today__card-note {
+  color: var(--cc-text-2);
 }
 
 .page-today__card-head {

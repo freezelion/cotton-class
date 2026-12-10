@@ -27,6 +27,7 @@ from .pins import router as pins_router
 from .sessions_gen import router as sessions_router
 from .settings import router as settings_router
 from .suggest_routes import router as suggest_router
+from .ui_prefs_routes import router as ui_prefs_router
 
 
 @asynccontextmanager
@@ -93,6 +94,8 @@ app.include_router(feedback_router)
 app.include_router(intent_router)
 # 主动建议（P3-A / U3）：四条路由均按 family_id 隔离、需登录，不进公开白名单。
 app.include_router(suggest_router)
+# 界面偏好（P4-A / U2）：两条路由均按 family_id 隔离、需登录，不进公开白名单。
+app.include_router(ui_prefs_router)
 
 @app.get("/api/health")
 def health():
