@@ -19,7 +19,7 @@
           </view>
           <text v-if="!sessionCards.length" class="u-hero__sub page-today__head-sub">{{ weekdayText }} · 今天没课</text>
         </view>
-        <image class="u-hero__mascot" src="/static/cotton/cotton_mascot_smile.webp" mode="aspectFit" />
+        <image class="u-hero__mascot" src="/static/cotton/cotton_mascot_smile.webp" mode="aspectFit"  alt=""/>
       </view>
 
       <!-- 页顶状态卡：未打完报剩余节数；全打完云朵卡 + 棉棉 celebrate -->
@@ -33,6 +33,7 @@
           class="page-today__status-mian"
           src="/static/cotton/cotton_mascot_celebrate.webp"
           mode="aspectFit"
+          alt=""
         />
         <text class="page-today__status-text">{{ statusText }}</text>
         <!-- reduced-motion 降级：不撒星，状态卡上淡入一个 ✓ -->
@@ -71,6 +72,7 @@
           class="page-today__empty-mian"
           src="/static/cotton/cotton_mascot_sleep.webp"
           mode="aspectFit"
+          alt=""
         />
         <text class="u-empty__title">今天没有课呀～</text>
         <text class="u-empty__desc">歇一歇，或者去安排下一门课。</text>

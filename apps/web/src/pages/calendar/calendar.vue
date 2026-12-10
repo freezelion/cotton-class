@@ -5,7 +5,7 @@
         <text class="u-hero__title">日历</text>
         <text class="u-hero__sub">{{ rangeText }}</text>
       </view>
-      <image class="u-hero__mascot" src="/static/cotton/cotton_mascot_smile.webp" mode="aspectFit" />
+      <image class="u-hero__mascot" src="/static/cotton/cotton_mascot_smile.webp" mode="aspectFit"  alt=""/>
     </view>
 
     <!-- 视图切换 -->

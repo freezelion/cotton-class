@@ -1,9 +1,14 @@
 <script>
 import { onSessionExpired } from './utils/events.js'
 import { auth, restoreSession } from './stores/auth.js'
+import startA11yPatch from './utils/a11y.js'
 
 export default {
   onLaunch: function () {
+    // H5 无障碍补丁（uni 组件 inheritAttrs:false ⇒ alt/aria-label 不透传到真实 DOM）
+    // ⚠️ 必须在这里启动（App 挂载后、页面渲染前），不能放 main.js 的 createApp ——
+    //    那时 document.body 还没有内容，首屏图片补不到。
+    startA11yPatch()
     // 启动即恢复会话（token 在 storage，失败就当未登录）
     restoreSession()
     // 会话过期（请求层判定）→ 回登录页

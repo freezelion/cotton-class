@@ -44,8 +44,7 @@
           placeholder="默认按班级排课"
           placeholder-class="u-field__value--placeholder"
           :value="form.durationMin"
-          @input="onDurationInput"
-        />
+          @input="onDurationInput" aria-label="时长（分钟）"/>
       </view>
     </view>
 
@@ -72,8 +71,7 @@
           placeholder="选填"
           placeholder-class="u-field__value--placeholder"
           :value="form.note"
-          @input="onNoteInput"
-        />
+          @input="onNoteInput" aria-label="备注"/>
       </view>
     </view>
 

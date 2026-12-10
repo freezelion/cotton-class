@@ -2,7 +2,7 @@
   <view class="u-card cc-classcard" @click="$emit('open', item)">
     <!-- 头图 banner（§114）：命中关键词→插画铺满+白字浮层；未命中→马卡龙淡底色块（ink 字） -->
     <view class="cc-classcard__banner" :style="cover ? '' : { backgroundColor: soft }">
-      <image v-if="cover" class="cc-classcard__banner-img" :src="cover" mode="aspectFill" />
+      <image v-if="cover" class="cc-classcard__banner-img" :src="cover" mode="aspectFill" :alt="(item.name || '') + ' 的课程封面'"/>
       <!-- 右上角文字动作：独立命中区，.stop 不吞掉整卡的「打开详情」 -->
       <view class="cc-classcard__edit" @click.stop="$emit('edit', item)">
         <text class="u-action">编辑</text>

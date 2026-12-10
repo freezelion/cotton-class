@@ -1,11 +1,13 @@
 <template>
-  <view class="u-page page-classes">
+  <!-- ⚠️ tabindex="-1"：本页内容比其它页长（会形成可滚动区域），
+       键盘/读屏用户需要能聚焦进滚动区，否则 axe 判 scrollable-region-focusable。 -->
+  <view class="u-page page-classes" tabindex="-1">
     <view class="u-hero page-classes__hero">
       <view class="u-hero__text">
         <text class="u-hero__title">班级</text>
         <text class="u-hero__sub">{{ classes.length }} 个班</text>
       </view>
-      <image class="u-hero__mascot" src="/static/cotton/cotton_mascot_smile.webp" mode="aspectFit" />
+      <image class="u-hero__mascot" src="/static/cotton/cotton_mascot_smile.webp" mode="aspectFit"  alt=""/>
     </view>
 
     <view class="page-classes__filter">
@@ -67,7 +69,7 @@
     <view v-if="detail" class="u-sheet__panel page-classes__sheet">
       <!-- 详情头图：同款 banner 放大 100px（命中→插画；未命中→马卡龙淡底色块） -->
       <view class="page-classes__detail-banner" :style="detailCover ? '' : { backgroundColor: detailSoft }">
-        <image v-if="detailCover" class="page-classes__detail-banner-img" :src="detailCover" mode="aspectFill" />
+        <image v-if="detailCover" class="page-classes__detail-banner-img" :src="detailCover" mode="aspectFill" :alt="(detailClass && detailClass.name || '') + ' 的课程封面'"/>
       </view>
       <view class="u-sheet__head">
         <text class="u-strong">{{ detail.name }}</text>
@@ -157,8 +159,7 @@
                 placeholder="整数元"
                 placeholder-class="u-field__value--placeholder"
                 :value="payForm.amount"
-                @input="onPayInput('amount', $event)"
-              />
+                @input="onPayInput('amount', $event)" aria-label="金额（元）"/>
             </view>
           </view>
           <view class="u-field">
@@ -182,8 +183,7 @@
                 placeholder="选填"
                 placeholder-class="u-field__value--placeholder"
                 :value="payForm.note"
-                @input="onPayInput('note', $event)"
-              />
+                @input="onPayInput('note', $event)" aria-label="备注"/>
             </view>
           </view>
           <button

@@ -15,7 +15,7 @@
           </view>
         </view>
       </view>
-      <image class="u-hero__mascot" src="/static/cotton/cotton_mascot_smile.webp" mode="aspectFit" />
+      <image class="u-hero__mascot" src="/static/cotton/cotton_mascot_smile.webp" mode="aspectFit"  alt=""/>
     </view>
 
     <!-- ── 步骤 1：账号 ─────────────────────────── -->
@@ -31,8 +31,7 @@
             placeholder="11 位手机号（登录用）"
             placeholder-class="u-field__value--placeholder"
             :value="form.phone"
-            @input="onInput('phone', $event)"
-          />
+            @input="onInput('phone', $event)" aria-label="手机号"/>
         </view>
       </view>
       <view class="u-field">
@@ -44,8 +43,7 @@
             placeholder="至少 6 位"
             placeholder-class="u-field__value--placeholder"
             :value="form.password"
-            @input="onInput('password', $event)"
-          />
+            @input="onInput('password', $event)" aria-label="密码"/>
         </view>
       </view>
       <view class="u-field">
@@ -57,8 +55,7 @@
             placeholder="再输一次"
             placeholder-class="u-field__value--placeholder"
             :value="form.confirm"
-            @input="onInput('confirm', $event)"
-          />
+            @input="onInput('confirm', $event)" aria-label="确认密码"/>
         </view>
       </view>
       <view class="u-field">
@@ -69,8 +66,7 @@
             placeholder="选填，例如「我们家」"
             placeholder-class="u-field__value--placeholder"
             :value="form.familyName"
-            @input="onInput('familyName', $event)"
-          />
+            @input="onInput('familyName', $event)" aria-label="家庭名称"/>
         </view>
       </view>
       <text class="u-note page-register__hint">一家人一个账号：这个手机号登录后能看到全家的课。</text>
@@ -111,8 +107,7 @@
               placeholder="怎么称呼"
               placeholder-class="u-field__value--placeholder"
               :value="member.name"
-              @input="onMemberInput(index, 'name', $event)"
-            />
+              @input="onMemberInput(index, 'name', $event)" aria-label="姓名"/>
           </view>
         </view>
 
@@ -133,8 +128,7 @@
             placeholder="填个关系，例如「姑姑」"
             placeholder-class="u-field__value--placeholder"
             :value="member.relationCustom"
-            @input="onMemberInput(index, 'relationCustom', $event)"
-          />
+            @input="onMemberInput(index, 'relationCustom', $event)" aria-label="关系"/>
         </view>
 
         <view class="u-field">

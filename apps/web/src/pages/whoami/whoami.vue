@@ -5,7 +5,7 @@
         <text class="u-hero__title">我是谁？</text>
         <text class="u-hero__sub">{{ familyName }} · 点一下头像，输生日就能进去</text>
       </view>
-      <image class="u-hero__mascot" src="/static/cotton/cotton_mascot_smile.webp" mode="aspectFit" />
+      <image class="u-hero__mascot" src="/static/cotton/cotton_mascot_smile.webp" mode="aspectFit"  alt=""/>
     </view>
 
     <view class="page-whoami__grid">

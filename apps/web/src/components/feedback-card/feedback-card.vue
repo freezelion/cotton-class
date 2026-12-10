@@ -27,8 +27,7 @@
           class="u-input cc-feedback-card__textarea"
           maxlength="2000"
           placeholder="哪里用着不顺手？想加什么功能？写下来就行。"
-          placeholder-class="u-field__value--placeholder"
-        />
+          placeholder-class="u-field__value--placeholder" aria-label="联系方式"/>
       </view>
 
       <view class="u-field">
@@ -39,8 +38,7 @@
             class="u-input"
             maxlength="120"
             placeholder="选填，不会公开"
-            placeholder-class="u-field__value--placeholder"
-          />
+            placeholder-class="u-field__value--placeholder" aria-label="联系方式"/>
         </view>
       </view>
 

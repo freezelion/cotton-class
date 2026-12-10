@@ -62,8 +62,7 @@
               placeholder="填大于 0 的分钟数"
               placeholder-class="u-field__value--placeholder"
               :value="form.durationMin"
-              @input="onDurationInput"
-            />
+              @input="onDurationInput" aria-label="时长（分钟）"/>
           </view>
         </view>
         <view class="cc-session__save-row">
