@@ -204,52 +204,13 @@
           @click="manualFormOpen = !manualFormOpen"
         >{{ manualFormOpen ? '收起' : '＋ 补录一节临时课' }}</button>
 
-        <view v-if="manualFormOpen" class="u-card page-classes__pay-form">
-          <view class="u-field">
-            <text class="u-field__label">上课日期</text>
-            <view class="u-field__control">
-              <picker
-                mode="date"
-                :value="manualForm.planDate"
-                class="page-classes__picker"
-                @change="onManualDateChange"
-              >
-                <view class="u-field__value">{{ manualForm.planDate }}</view>
-              </picker>
-            </view>
-          </view>
-          <view class="u-field">
-            <text class="u-field__label">上课时间</text>
-            <view class="u-field__control">
-              <picker
-                mode="time"
-                :value="manualForm.planTime"
-                class="page-classes__picker"
-                @change="onManualTimeChange"
-              >
-                <view class="u-field__value">{{ manualForm.planTime }}</view>
-              </picker>
-            </view>
-          </view>
-          <view class="u-field">
-            <text class="u-field__label">备注</text>
-            <view class="u-field__control">
-              <input
-                class="u-input"
-                placeholder="选填"
-                placeholder-class="u-field__value--placeholder"
-                :value="manualForm.note"
-                @input="onManualInput('note', $event)"
-              />
-            </view>
-          </view>
-          <button
-            class="u-btn u-btn--primary u-btn--block"
-            :class="{ 'u-btn--disabled': savingManual }"
-            :disabled="savingManual"
-            @click="saveManual"
-          >{{ savingManual ? '保存中…' : '补录这一节' }}</button>
-        </view>
+        <!-- 补录表单抽成组件，今天页复用同一套；班级页固定到当前详情班 -->
+        <quick-session
+          v-if="manualFormOpen && detail"
+          :classes="[detail]"
+          :class-id="detail.id"
+          @done="onManualDone"
+        />
       </view>
       <view class="u-sheet__foot">
         <button
@@ -266,7 +227,7 @@
 
 <script>
 import {
-  apiAddClassPayment, apiArchiveClass, apiCreateSession, apiListClassPayments,
+  apiAddClassPayment, apiArchiveClass, apiListClassPayments,
   apiListClasses, apiGetSettings, apiUpdateClass,
 } from '../../api/index.js'
 import { auth } from '../../stores/auth.js'
@@ -294,8 +255,6 @@ export default {
       savingPeriod: false,
       periodForm: { startDate: todayText(), endDate: '' },
       manualFormOpen: false,
-      savingManual: false,
-      manualForm: { planDate: todayText(), planTime: '16:00', note: '' },
     }
   },
   computed: {
@@ -467,34 +426,11 @@ export default {
         this.savingPayment = false
       }
     },
-    onManualInput(key, event) {
-      this.manualForm[key] = event.detail.value
-    },
-    onManualDateChange(event) {
-      this.manualForm.planDate = event.detail.value
-    },
-    onManualTimeChange(event) {
-      this.manualForm.planTime = event.detail.value
-    },
-    async saveManual() {
-      if (!this.detail) return
-      this.savingManual = true
-      try {
-        await apiCreateSession({
-          class_id: this.detail.id,
-          plan_date: this.manualForm.planDate,
-          plan_time: this.manualForm.planTime,
-          note: this.manualForm.note,
-        })
-        this.manualFormOpen = false
-        this.manualForm = { planDate: todayText(), planTime: '16:00', note: '' }
-        toast('已补录一节临时课')
-        this.load()
-      } catch (err) {
-        toast(err && err.message ? err.message : '补录失败，请重试')
-      } finally {
-        this.savingManual = false
-      }
+    /** quick-session 补录成功：收起表单并刷新（课次随即出现在日历/今天）。 */
+    onManualDone() {
+      this.manualFormOpen = false
+      toast('已补录一节临时课')
+      this.load()
     },
     async archive() {
       if (!this.detail) return
