@@ -3,7 +3,11 @@
 用例对应任务书 §四.5 / §四.6。
 """
 
-from server import auth, deps
+import uuid
+
+import pytest
+
+from server import auth, db, deps
 
 
 def _bearer(token):
@@ -225,4 +229,41 @@ def test_no_trust_proxy_ignores_xff(client, monkeypatch):
                     headers={"X-Forwarded-For": "5.6.7.8"})
     assert a.status_code == 200, a.text
     assert b.status_code == 429, b.text  # 同一 socket IP（testclient），XFF 无效
+
+
+# ── 护栏新表隔离守卫（P2-A / U3）──────────────────────────
+GUARD_TABLES = ("agent_audit_log", "idempotency_keys")
+
+
+@pytest.mark.parametrize("table", GUARD_TABLES)
+def test_guard_tables_are_family_scoped(db_env, table):
+    """新增护栏表必须带 family_id，A/B 两家数据按 family_id 分区互不可见。"""
+    conn = db.connect()
+    try:
+        cols = {r["name"] for r in conn.execute("PRAGMA table_info(%s)" % table)}
+        assert "family_id" in cols, table
+        if table == "agent_audit_log":
+            for fam in ("fam-a", "fam-b"):
+                conn.execute(
+                    "INSERT INTO agent_audit_log "
+                    "(id, family_id, actor_id, channel, action, created_at) "
+                    "VALUES (?,?,?,?,?,?)",
+                    (uuid.uuid4().hex, fam, "u-" + fam, "intent_draft",
+                     "draft_class", db.now_str()))
+        else:
+            # 同 key 跨家庭也必须能共存（主键 = key + family_id）
+            shared_key = uuid.uuid4().hex
+            for fam in ("fam-a", "fam-b"):
+                conn.execute(
+                    "INSERT INTO idempotency_keys "
+                    "(key, family_id, action, request_hash, created_at) "
+                    "VALUES (?,?,?,?,?)",
+                    (shared_key, fam, "create_class", "hash-a", db.now_str()))
+        total = conn.execute("SELECT COUNT(*) AS n FROM %s" % table).fetchone()["n"]
+        only_a = conn.execute(
+            "SELECT COUNT(*) AS n FROM %s WHERE family_id = ?" % table,
+            ("fam-a",)).fetchone()["n"]
+        assert total == 2 and only_a == 1, (table, total, only_a)
+    finally:
+        conn.close()
 
