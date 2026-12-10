@@ -38,7 +38,7 @@
     <view v-if="wizardVisible" class="u-sheet__panel page-classes__sheet">
       <view class="u-sheet__head">
         <text class="u-strong">新增班级</text>
-        <text class="u-note">四步走完：名字 → 排课 → 谁在上 → 确认</text>
+        <text class="u-note">四步走完：名字 → 排课 → 默认成员 → 确认</text>
       </view>
       <view class="u-sheet__body">
         <class-wizard :members="members" @done="onWizardDone" />
