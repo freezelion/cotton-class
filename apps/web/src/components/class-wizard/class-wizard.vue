@@ -110,16 +110,32 @@
             />
           </view>
         </view>
+
+        <!-- 时段级默认应到人：共享课时池 + 每时段 1对1 -->
+        <view class="cc-wizard__slot-attendees">
+          <text class="cc-wizard__label">这个时段谁上</text>
+          <text class="u-note">单独选人时，这个时段只有这几个人上课；留空就按班级默认成员来。</text>
+          <view class="cc-wizard__attendee-chips">
+            <view
+              v-for="member in members"
+              :key="member.id"
+              class="u-chip"
+              :class="{ 'u-chip--on': slot.defaultAttendeeIds.indexOf(member.id) >= 0 }"
+              @click="toggleSlotAttendee(slotIndex, member.id)"
+            >{{ member.name }}</view>
+            <text v-if="!members.length" class="u-note">还没有成员，先去「我的」添加。</text>
+          </view>
+        </view>
       </view>
 
       <button class="u-btn u-btn--ghost u-btn--block" @click="addSlot">＋ 加一个时段</button>
-      <text class="u-note cc-wizard__tip">每个时段都按步骤3勾选的上课人来；打卡时再按人勾出席。</text>
+      <text class="u-note cc-wizard__tip">比如时段1 19:30 只有哥哥、时段2 20:00 只有弟弟 —— 1对1 的课就这么填；留空的时段按班级默认成员来。</text>
     </view>
 
-    <!-- ── 步骤 3：谁在上 + 课时 ────────────────── -->
+    <!-- ── 步骤 3：班级默认成员 + 课时 ────────────── -->
     <view v-else-if="step === 3" class="cc-wizard__panel">
-      <text class="cc-wizard__label">谁在上（可以多选）</text>
-      <text class="u-note">这里选的人默认参加每个课次；打卡时再按人勾出席。</text>
+      <text class="cc-wizard__label">班级默认成员（可以多选）</text>
+      <text class="u-note">每个时段没单独指定人时，就按这里的人来；也可以留空，让每个时段各自决定。打卡时再按人勾出席。</text>
       <view class="cc-wizard__enrolled">
         <view
           v-for="member in members"
@@ -203,8 +219,13 @@
         </view>
 
         <view class="cc-wizard__confirm-line">
-          <text class="u-sub">上课的人</text>
+          <text class="u-sub">班级默认成员</text>
           <text class="u-strong">{{ enrolledText }}</text>
+        </view>
+
+        <view v-if="slotAttendeeText" class="cc-wizard__confirm-line">
+          <text class="u-sub">各时段谁上</text>
+          <text class="u-strong">{{ slotAttendeeText }}</text>
         </view>
 
         <view class="cc-wizard__confirm-line">
@@ -214,7 +235,7 @@
       </view>
 
       <text class="u-note cc-wizard__footnote">
-        两个孩子上同一班课请勾两个人（共用课时池），不用建两门课
+        两个孩子上同一班课请勾两个人（共用课时池），不用建两门课；1对1 的课在排课那步给每个时段单独选人。
       </text>
     </view>
 
@@ -240,7 +261,7 @@ import { apiCreateClass } from '../../api/index.js'
 import { countSessionsInWeeks, WEEKDAY_NAMES } from '../../utils/date.js'
 import { toast } from '../../utils/notify.js'
 
-const STEP_LABELS = ['名字', '排课', '谁在上', '确认']
+const STEP_LABELS = ['名字', '排课', '默认成员', '确认']
 
 export default {
   props: {
@@ -295,7 +316,21 @@ export default {
           return member ? member.name : ''
         })
         .filter((text) => text)
-      return names.length ? names.join('、') : '（未选择）'
+      return names.length ? names.join('、') : '（每个时段各自决定）'
+    },
+    /** 确认页展示每个时段单独指定的人；没有就不显示这一行。 */
+    slotAttendeeText() {
+      const parts = []
+      this.form.slots.forEach((slot, index) => {
+        const names = (slot.defaultAttendeeIds || [])
+          .map((id) => {
+            const member = this.members.find((item) => item.id === id)
+            return member ? member.name : ''
+          })
+          .filter((text) => text)
+        if (names.length) parts.push('时段' + (index + 1) + ' ' + names.join('、'))
+      })
+      return parts.join('；')
     },
     quotaText() {
       if (this.form.mode === 'unlimited') return '不限次'
@@ -305,9 +340,9 @@ export default {
   },
   methods: {
     newSlot() {
-      // 时段级默认人（slot.defaultAttendeeIds）是后端高级能力，v1 前端不暴露：
-      // 传空数组 → 后端三级回落 classes.default → enrolled，行为正确。
-      return { days: [], time: '16:00', duration: 90 }
+      // 时段级默认人：留空 = 沿用班级默认成员（后端三级回落到 enrolled）；
+      // 单独选人 = 51talk 那种每个时段 1对1。
+      return { days: [], time: '16:00', duration: 90, defaultAttendeeIds: [] }
     },
     onInput(key, event) {
       this.form[key] = event.detail.value
@@ -338,6 +373,16 @@ export default {
         this.form.enrolledIds.push(memberId)
       }
     },
+    toggleSlotAttendee(slotIndex, memberId) {
+      const slot = this.form.slots[slotIndex]
+      if (!slot.defaultAttendeeIds) slot.defaultAttendeeIds = []
+      const index = slot.defaultAttendeeIds.indexOf(memberId)
+      if (index >= 0) {
+        slot.defaultAttendeeIds.splice(index, 1)
+      } else {
+        slot.defaultAttendeeIds.push(memberId)
+      }
+    },
     setMode(mode) {
       this.form.mode = mode
     },
@@ -365,8 +410,10 @@ export default {
         return true
       }
       if (this.step === 3) {
-        if (!this.form.enrolledIds.length) {
-          toast('至少选择一名上课的成员')
+        const hasSlotAttendees = this.form.slots.some(
+          (slot) => (slot.defaultAttendeeIds || []).length > 0)
+        if (!this.form.enrolledIds.length && !hasSlotAttendees) {
+          toast('至少选一名班级默认成员，或给每个时段指定上课的人')
           return false
         }
         if (this.form.mode === 'sessions') {
@@ -392,7 +439,15 @@ export default {
     async submit() {
       this.submitting = true
       try {
+        // 「谁在这个班上课」= 班级默认成员 + 各时段单独指定的人的并集。
+        // 班级默认可以留空（该时段各自决定），但后端至少要求一名班级成员。
         const enrolled = this.form.enrolledIds.slice()
+        this.form.slots.forEach((slot) => {
+          const ids = slot.defaultAttendeeIds || []
+          ids.forEach((id) => {
+            if (enrolled.indexOf(id) < 0) enrolled.push(id)
+          })
+        })
         const payload = {
           name: String(this.form.name || '').trim(),
           institution: String(this.form.institution || '').trim(),
@@ -407,8 +462,8 @@ export default {
             days: slot.days.slice(),
             time: slot.time,
             duration: slot.duration,
-            // v1 前端不暴露时段级默认人；空数组 → 后端回落 classes.default/enrolled
-            default_attendee_ids: [],
+            // 字段名与后端一致；留空 → 后端三级回落按班级默认成员
+            default_attendee_ids: (slot.defaultAttendeeIds || []).slice(),
           })),
           enrolled_student_ids: enrolled,
         }
@@ -481,7 +536,8 @@ export default {
 .cc-wizard__days,
 .cc-wizard__defaults,
 .cc-wizard__enrolled,
-.cc-wizard__modes {
+.cc-wizard__modes,
+.cc-wizard__attendee-chips {
   display: flex;
   flex-wrap: wrap;
 }
@@ -503,6 +559,12 @@ export default {
   font-size: 14px;
   color: var(--cc-danger);
   padding: 4px 6px;
+}
+
+.cc-wizard__slot-attendees {
+  margin-top: var(--cc-s-2);
+  padding-top: var(--cc-s-2);
+  border-top: 1px solid var(--cc-line);
 }
 
 .cc-wizard__picker {
