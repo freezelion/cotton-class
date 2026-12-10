@@ -231,34 +231,61 @@ def test_no_trust_proxy_ignores_xff(client, monkeypatch):
     assert b.status_code == 429, b.text  # 同一 socket IP（testclient），XFF 无效
 
 
-# ── 护栏新表隔离守卫（P2-A / U3）──────────────────────────
-GUARD_TABLES = ("agent_audit_log", "idempotency_keys")
+# ── 护栏/建议新表隔离守卫（P2-A / P3-A U1）─────────────────
+GUARD_TABLES = (
+    "agent_audit_log", "idempotency_keys",
+    "agent_suggestions", "agent_suggestion_weights",
+)
 
 
 @pytest.mark.parametrize("table", GUARD_TABLES)
 def test_guard_tables_are_family_scoped(db_env, table):
-    """新增护栏表必须带 family_id，A/B 两家数据按 family_id 分区互不可见。"""
+    """新增护栏/建议表必须带 family_id，A/B 两家数据按 family_id 分区互不可见。"""
     conn = db.connect()
     try:
         cols = {r["name"] for r in conn.execute("PRAGMA table_info(%s)" % table)}
         assert "family_id" in cols, table
-        if table == "agent_audit_log":
-            for fam in ("fam-a", "fam-b"):
+
+        # 新表的结构规格：id 为 TEXT uuid4 / 复合主键 / enabled 开关列
+        if table == "agent_suggestions":
+            pk = [r for r in conn.execute("PRAGMA table_info(%s)" % table)
+                  if r["pk"] == 1]
+            assert pk and pk[0]["type"].upper() == "TEXT", table
+        elif table == "agent_suggestion_weights":
+            assert "enabled" in cols, table
+            pk = [r["name"] for r in conn.execute("PRAGMA table_info(%s)" % table)
+                  if r["pk"]]
+            assert pk == ["family_id", "kind"], (table, pk)
+
+        # 同 key 跨家庭也必须能共存（幂等键主键 = key + family_id）
+        shared_key = uuid.uuid4().hex
+        for fam in ("fam-a", "fam-b"):
+            if table == "agent_audit_log":
                 conn.execute(
                     "INSERT INTO agent_audit_log "
                     "(id, family_id, actor_id, channel, action, created_at) "
                     "VALUES (?,?,?,?,?,?)",
                     (uuid.uuid4().hex, fam, "u-" + fam, "intent_draft",
                      "draft_class", db.now_str()))
-        else:
-            # 同 key 跨家庭也必须能共存（主键 = key + family_id）
-            shared_key = uuid.uuid4().hex
-            for fam in ("fam-a", "fam-b"):
+            elif table == "idempotency_keys":
                 conn.execute(
                     "INSERT INTO idempotency_keys "
                     "(key, family_id, action, request_hash, created_at) "
                     "VALUES (?,?,?,?,?)",
                     (shared_key, fam, "create_class", "hash-a", db.now_str()))
+            elif table == "agent_suggestions":
+                conn.execute(
+                    "INSERT INTO agent_suggestions "
+                    "(id, family_id, kind, title, shown_at, created_at) "
+                    "VALUES (?,?,?,?,?,?)",
+                    (uuid.uuid4().hex, fam, "sessions_low", "测试建议",
+                     db.now_str(), db.now_str()))
+            else:  # agent_suggestion_weights
+                conn.execute(
+                    "INSERT INTO agent_suggestion_weights "
+                    "(family_id, kind, enabled, updated_at) "
+                    "VALUES (?,?,?,?)",
+                    (fam, "sessions_low", 1, db.now_str()))
         total = conn.execute("SELECT COUNT(*) AS n FROM %s" % table).fetchone()["n"]
         only_a = conn.execute(
             "SELECT COUNT(*) AS n FROM %s WHERE family_id = ?" % table,
