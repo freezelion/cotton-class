@@ -137,6 +137,9 @@
       </view>
     </view>
 
+    <!-- ── 反馈（表单 + 大家的反馈，全局公开）──────── -->
+    <feedback-card ref="feedbackCard" />
+
     <!-- ── 关于 + 退出 ──────────────────────────── -->
     <view class="u-card">
       <text class="u-strong">关于</text>
@@ -206,6 +209,7 @@ import { maskPhone } from '../../utils/validate.js'
 import { confirm, toast } from '../../utils/notify.js'
 import { WEEKDAY_NAMES } from '../../utils/date.js'
 import { avatarColor } from '../../utils/palette.js'
+import FeedbackCard from '../../components/feedback-card/feedback-card.vue'
 
 const APP_VERSION = '1.0.0'
 
@@ -221,6 +225,7 @@ const RELATION_ZH = {
 }
 
 export default {
+  components: { FeedbackCard },
   data() {
     return {
       WEEKDAY_NAMES: WEEKDAY_NAMES,
@@ -254,6 +259,9 @@ export default {
   },
   onShow() {
     this.load()
+    // 反馈列表是全局公开的 no-store 列表：重进页面重新拉一次，状态改动能及时看到
+    const card = this.$refs.feedbackCard
+    if (card && typeof card.reload === 'function') card.reload()
   },
   methods: {
     async load() {
