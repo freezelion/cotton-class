@@ -35,12 +35,35 @@ MEMBERS = [
 
 
 def hash_password(password: str) -> str:
-    """与 server/security.py 同格式：pbkdf2$<hex-salt>$<hex-dk>（sha256/200000/16B）。"""
+    """生成 `pbkdf2$<hex-salt>$<hex-dk>`。
+
+    ⚠️ 必须与 server/security.py **完全一致**，否则登录会失败（E_AUTH_FAILED）。
+    参数：pbkdf2 / sha256 / 200000 轮 / 16B salt / **dklen 走 hashlib 默认（32B）**。
+
+    （历史坑一：曾手写 pbkdf2_hmac(..., dklen=16)，而后端用默认 dklen=32
+      ⇒ 哈希长度不同 ⇒ 演示账号登录失败「手机号或密码错误」。
+     历史坑二：本脚本部署在 VPS 上运行时未必能 import 到 server 包，
+      所以这里**自包含**实现，不依赖后端模块；改参数时必须同步改 server/security.py。）
+    """
     import hashlib
     import secrets
     salt = secrets.token_bytes(16)
-    dk = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, 200000, dklen=16)
+    dk = hashlib.pbkdf2_hmac("sha256", str(password).encode("utf-8"), salt, 200000)
     return "pbkdf2$%s$%s" % (salt.hex(), dk.hex())
+
+
+def verify_password(password: str, stored: str) -> bool:
+    """自检用：与 server/security.verify_password 同口径。"""
+    import hashlib
+    try:
+        parts = str(stored).split("$")
+        if len(parts) != 3 or parts[0] != "pbkdf2":
+            return False
+        dk = hashlib.pbkdf2_hmac("sha256", str(password).encode("utf-8"),
+                                 bytes.fromhex(parts[1]), 200000)
+        return dk.hex() == parts[2]
+    except (ValueError, TypeError):
+        return False
 
 
 def build_demo_classes(today_weekday: int, member_ids):
@@ -143,15 +166,16 @@ def main():
 
         today = datetime.date.today()
         for c in build_demo_classes(today.weekday(), new_member_ids):
-            cid = str(uuid.uuid4())
+            # ⚠️ classes.id 是 INTEGER PRIMARY KEY AUTOINCREMENT ⇒ 不能插 UUID
             conn.execute(
-                "INSERT INTO classes (id, family_id, name, institution, mode, total_sessions, "
+                "INSERT INTO classes (family_id, name, institution, mode, total_sessions, "
                 "weekday_mask, start_time, duration_min, enrolled_student_ids, price_cny, "
-                "status, note, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                (cid, fam_id, c["name"], c["institution"], c["mode"], c.get("total_sessions"),
+                "status, note, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (fam_id, c["name"], c["institution"], c["mode"], c.get("total_sessions"),
                  c["weekday_mask"], c["start_time"], c["duration_min"],
                  __import__("json").dumps(c["enrolled_student_ids"]), c.get("price_cny"),
                  "active", c.get("note"), now, now))
+            cid = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
             # 生成未来 6 周的课次
             for week in range(6):
                 day = today + datetime.timedelta(days=week * 7)
@@ -161,15 +185,22 @@ def main():
                     d = day + datetime.timedelta(days=(dow - today.weekday()) % 7)
                     if d < today:
                         continue
+                    # ⚠️ class_sessions.id 是 INTEGER PRIMARY KEY AUTOINCREMENT
+                    #    ⇒ 不能插 UUID 字符串（datatype mismatch），交给 SQLite 自增
                     conn.execute(
-                        "INSERT INTO class_sessions (id, class_id, family_id, plan_date, "
+                        "INSERT INTO class_sessions (class_id, family_id, plan_date, "
                         "plan_time, duration_min, is_modified, source, created_at) "
-                        "VALUES (?,?,?,?,?,?,0,'auto',?)",
-                        (str(uuid.uuid4()), cid, fam_id, d.isoformat(), c["start_time"],
+                        "VALUES (?,?,?,?,?,0,'auto',?)",
+                        (cid, fam_id, d.isoformat(), c["start_time"],
                          c["duration_min"], now))
 
     # ── 验证 ────────────────────────────────────────
     print("\n复原后：")
+    stored = conn.execute("SELECT password_hash FROM users WHERE id=?", (uid,)).fetchone()["password_hash"]
+    ok = verify_password(PASSWORD, stored)
+    print(f"   密码自检：{PASSWORD} → {'✅ 可验证' if ok else '❌ 验证失败（登录会报手机号或密码错误）'}")
+    if not ok:
+        print("   ⚠️ 哈希口径与 server/security.py 不一致，请核对 pbkdf2/sha256/200000/dklen")
     for r in conn.execute("SELECT name, relation FROM members WHERE family_id=?", (fam_id,)):
         print("   成员", dict(r))
     for r in conn.execute("SELECT name, total_sessions, mode FROM classes WHERE family_id=?", (fam_id,)):
