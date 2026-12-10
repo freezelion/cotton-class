@@ -225,6 +225,33 @@ def pin_verify(body: dict = Body(default=None), ctx=Depends(deps.current_family)
     return {"ok": True, "pin_token": token, "expires_in": ttl}
 
 
+@router.post("/api/demo/session")
+def demo_session(body: dict = Body(default=None), ctx=Depends(deps.current_family)):
+    """**演示专用**：为演示家庭的户主直接签发个人视图票（免 PIN）。
+
+    用途：登录页「一键体验演示」——访客不该被要求知道演示账号成员的生日 PIN。
+    只对**演示家庭**生效（family 名 = 棉花家（演示）），且必须是该家庭的 owner；
+    其它家庭调用一律 404（不泄露该端点存在）。
+
+    返回 pin_token（与 /api/pin/verify 同款，TTL 同款），前端当作已选身份处理。
+    """
+    family = ctx.get("family") or {}
+    if str(family.get("name") or "") != config.demo_family_name():
+        return JSONResponse(status_code=404, content={"ok": False, "error": "Not Found"})
+    conn = db.connect()
+    try:
+        owner = conn.execute(
+            "SELECT id FROM members WHERE family_id=? AND is_owner=1 LIMIT 1",
+            (ctx["family_id"],)).fetchone()
+    finally:
+        conn.close()
+    if not owner:
+        return JSONResponse(status_code=404, content={"ok": False, "error": "Not Found"})
+    token, ttl = issue_pin_token(owner["id"], ctx["family_id"])
+    return {"ok": True, "pin_token": token, "expires_in": ttl,
+            "member_id": owner["id"], "member_name": "演示家长"}
+
+
 @router.post("/api/pins/{member_id}/set")
 def pin_set(member_id: str, request: Request, body: dict = Body(default=None),
             ctx=Depends(deps.current_family)):
