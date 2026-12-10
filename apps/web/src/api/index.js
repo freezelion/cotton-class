@@ -31,6 +31,7 @@ export const apiArchiveClass = (classId) => del('/api/classes/' + classId)
 /* ── 课次 / 打卡 ──────────────────────────────────── */
 export const apiListSessions = (query) => get('/api/sessions', query)
 export const apiCreateSession = (body) => post('/api/sessions', body)
+export const apiUpdateSession = (sessionId, body) => put('/api/sessions/' + sessionId, body)
 export const apiDeleteSession = (sessionId) => del('/api/sessions/' + sessionId)
 export const apiAddAttendee = (sessionId, memberId, body) =>
   post('/api/sessions/' + sessionId + '/attendees/' + encodeURIComponent(memberId), body || {})
