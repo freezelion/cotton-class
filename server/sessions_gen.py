@@ -360,6 +360,83 @@ def delete_manual_session(family_id, session_id):
     return True
 
 
+# ── 调整课次（家长手动改时间 / 日期 / 时长）───────────────
+def update_session(family_id, session_id, fields):
+    """部分更新课次（哨兵语义 + 归属校验 + 归档拒绝 + `is_modified` 置 1）。
+
+    哨兵（与 classes.update_class 同款）：
+      · 键不存在 → 保持原值；
+      · 显式 `null` → 清空该字段（`note` / `duration_min` 可清，
+        `plan_date` / `plan_time` 不允许清空 → 400）；
+      · 其它 → 校验后写入。
+    `attendee_ids` 单独走 attendance.set_attendees（沿用本班成员校验）。
+    """
+    fields = fields or {}
+    conn = db.connect()
+    try:
+        # 归属：跨家庭 / 不存在 → 404（同文案，不泄露存在性，与 members_routes 一致）
+        row = conn.execute(
+            "SELECT s.id, s.class_id, s.family_id, s.plan_date, s.plan_time, "
+            "       s.duration_min, s.note, s.is_modified, s.source, "
+            "       c.status AS class_status "
+            "FROM class_sessions s JOIN classes c ON c.id = s.class_id "
+            "WHERE s.id = ? AND s.family_id = ?",
+            (session_id, family_id)).fetchone()
+        if not row:
+            raise ApiError(404, "E_SESSION_NOT_FOUND", "课次不存在")
+        # 归档班 = 软删的历史档案，课次一律拒绝调整（与「归档班不补生成」同口径）
+        if str(row["class_status"] or "active") == "archived":
+            raise ApiError(400, "E_CLASS_ARCHIVED", "归档班级的课次不能调整")
+
+        updates = {}
+        if "plan_date" in fields:
+            if fields["plan_date"] is None:
+                raise ApiError(400, "E_BAD_DATE", "上课日期不能清空")
+            updates["plan_date"] = helpers.require_date(
+                fields["plan_date"], "上课日期").isoformat()
+        if "plan_time" in fields:
+            if fields["plan_time"] is None:
+                raise ApiError(400, "E_BAD_TIME", "上课时间不能清空")
+            updates["plan_time"] = helpers.require_time(fields["plan_time"], "上课时间")
+        if "duration_min" in fields:
+            value = fields["duration_min"]
+            if value is None:
+                updates["duration_min"] = None       # 清空 → 回落班级默认时长
+            else:
+                try:
+                    duration = int(value)
+                except (TypeError, ValueError):
+                    raise ApiError(400, "E_BAD_DURATION", "时长必须是整数分钟")
+                if duration <= 0:
+                    raise ApiError(400, "E_BAD_DURATION", "时长必须大于 0 分钟")
+                updates["duration_min"] = duration
+        if "note" in fields:
+            value = fields["note"]
+            updates["note"] = None if value is None else str(value).strip()
+
+        attendee_ids = None
+        if "attendee_ids" in fields:
+            value = fields["attendee_ids"]
+            if value is not None and not isinstance(value, list):
+                raise ApiError(400, "E_BAD_ATTENDEES", "attendee_ids 必须是数组")
+            attendee_ids = value or []                # 显式 null = 清空名单
+
+        # 先换打卡名单（内部再校验归属 / 本班成员），全部校验通过后才写课次字段，
+        # 避免「成员不合法但时间已改」的半截更新。
+        if attendee_ids is not None:
+            from . import attendance  # 局部导入：attendance 依赖本模块，避免循环导入
+            attendance.set_attendees(family_id, session_id, attendee_ids)
+
+        updates["is_modified"] = 1                    # 语义：家长手动调过
+        sets = ", ".join("%s = ?" % key for key in updates)
+        vals = list(updates.values()) + [session_id, family_id]
+        conn.execute(
+            "UPDATE class_sessions SET %s WHERE id = ? AND family_id = ?" % sets, vals)
+    finally:
+        conn.close()
+    return get_session(family_id, session_id)
+
+
 # ── 接口 ──────────────────────────────────────────────────
 @router.get("/api/sessions")
 def api_list_sessions(from_date: str = Query(None, alias="from"),
@@ -423,6 +500,18 @@ def api_create_session(body: dict = Body(default=None),
         ctx["family_id"], class_id,
         body.get("plan_date"), body.get("plan_time"),
         note=body.get("note"), member_ids=body.get("member_ids"))
+    return {"ok": True, "session": item}
+
+
+@router.put("/api/sessions/{session_id}")
+def api_update_session(session_id: int, body: dict = Body(default=None),
+                       ctx=Depends(deps.current_family)):
+    """调整课次：body 可带 {plan_date?, plan_time?, duration_min?, note?, attendee_ids?}。
+
+    哨兵语义见 update_session：不传 = 保持，显式 null = 清空
+    （`plan_date` / `plan_time` 传 null → 400）。改完 `is_modified` 置 1。
+    """
+    item = update_session(ctx["family_id"], session_id, body or {})
     return {"ok": True, "session": item}
 
 

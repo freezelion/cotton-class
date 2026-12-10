@@ -34,7 +34,7 @@ def test_empty_text_rejected(client):
 
 def test_list_never_leaks_contact_or_client_hash(client):
     """GET 返回体里不能有 contact / client_hash 字段名，也不能有联系方式原文。"""
-    _post(client, "邮箱是 me@example.com 手机 13800001111", rating=4, contact="secret@example.com")
+    _post(client, "邮箱是 me@example.com 手机 13900000001", rating=4, contact="secret@example.com")
     r = client.get("/api/feedback")
     assert r.status_code == 200, r.text
     raw = r.text
@@ -42,14 +42,14 @@ def test_list_never_leaks_contact_or_client_hash(client):
     assert "client_hash" not in raw, raw
     assert "secret@example.com" not in raw, raw
     assert "me@example.com" not in raw, raw
-    assert "13800001111" not in raw, raw
+    assert "13900000001" not in raw, raw
     assert "【已隐藏】" in raw, raw
 
 
 def test_redaction_keeps_original_in_db(client):
     """输出脱敏，但**库里存原文**（运维要能查原文来回复）。"""
     from server import db
-    original = "联系我 13800001111 或 a@b.com"
+    original = "联系我 13900000001 或 a@b.com"
     _post(client, original)
     conn = db.connect()
     try:

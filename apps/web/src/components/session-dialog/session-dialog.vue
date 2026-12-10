@@ -6,6 +6,7 @@
         <view class="cc-session__dot" :style="{ backgroundColor: color }"></view>
         <text class="u-strong cc-session__name">{{ session.class_name }}</text>
         <text v-if="session.source === 'manual'" class="u-badge cc-session__manual">✎ 临时课</text>
+        <text v-if="session.is_modified" class="u-badge u-badge--owner cc-session__adjusted">已调整</text>
       </view>
       <text class="u-note">{{ dateText }} · {{ timeText }}</text>
     </view>
@@ -32,6 +33,55 @@
         <text v-else class="u-note">这节课没有备注</text>
       </view>
 
+      <!-- 调整这节课：日期 / 时间 / 时长（按钮原位反馈，不用居中 toast） -->
+      <view class="cc-session__adjust">
+        <text class="u-strong cc-session__section">调整这节课</text>
+        <view class="u-field">
+          <text class="u-field__label">上课日期</text>
+          <view class="u-field__control">
+            <picker mode="date" :value="form.planDate" class="cc-session__picker" @change="onDateChange">
+              <view class="u-field__value">{{ form.planDate }}</view>
+            </picker>
+          </view>
+        </view>
+        <view class="u-field">
+          <text class="u-field__label">上课时间</text>
+          <view class="u-field__control">
+            <picker mode="time" :value="form.planTime" class="cc-session__picker" @change="onTimeChange">
+              <view class="u-field__value">{{ form.planTime }}</view>
+            </picker>
+          </view>
+        </view>
+        <view class="u-field">
+          <text class="u-field__label">时长（分钟）</text>
+          <view class="u-field__control">
+            <input
+              class="u-input"
+              type="number"
+              maxlength="3"
+              placeholder="填大于 0 的分钟数"
+              placeholder-class="u-field__value--placeholder"
+              :value="form.durationMin"
+              @input="onDurationInput"
+            />
+          </view>
+        </view>
+        <view class="cc-session__save-row">
+          <button
+            class="u-btn u-btn--primary u-btn--sm"
+            :class="{ 'u-btn--disabled': savingAdjust }"
+            :disabled="savingAdjust"
+            @click="saveAdjust"
+          >{{ savingAdjust ? '保存中…' : '保存调整' }}</button>
+          <text
+            v-if="saveHint"
+            class="u-note cc-session__save-hint"
+            :class="{ 'cc-session__save-hint--error': saveError }"
+          >{{ saveHint }}</text>
+        </view>
+        <text class="u-note cc-session__hint">改完会标记「已调整」，日历和今天页都会跟着变。</text>
+      </view>
+
       <!-- 删除临时课（只有手动补录的课能删） -->
       <view v-if="session.source === 'manual'" class="cc-session__danger">
         <button
@@ -51,7 +101,7 @@
 </template>
 
 <script>
-import { apiAddAttendee, apiDeleteSession, apiRemoveAttendee } from '../../api/index.js'
+import { apiAddAttendee, apiDeleteSession, apiRemoveAttendee, apiUpdateSession } from '../../api/index.js'
 import { friendlyDateWithWeekday } from '../../utils/date.js'
 import { confirm, toast } from '../../utils/notify.js'
 import { DEFAULT_CLASS_COLOR } from '../../utils/palette.js'
@@ -68,6 +118,11 @@ export default {
     return {
       attendedIds: [],
       removing: false,
+      formSessionId: null,
+      form: { planDate: '', planTime: '16:00', durationMin: 90 },
+      savingAdjust: false,
+      saveHint: '',
+      saveError: false,
     }
   },
   computed: {
