@@ -55,11 +55,11 @@ export const PREF_OPTIONS = {
   ],
   detail_level: [
     { value: 'concise', label: '简洁' },
-    { value: 'normal', label: '标准' },
+    { value: 'normal', label: '正常' },
     { value: 'verbose', label: '详细' },
   ],
   today_card_density: [
-    { value: 'comfortable', label: '舒适' },
+    { value: 'comfortable', label: '宽松' },
     { value: 'compact', label: '紧凑' },
   ],
 }
