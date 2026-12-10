@@ -16,6 +16,8 @@
 
     <!-- ── 步骤 1：场景选择引导 + 名字 + 机构 ───────── -->
     <view v-if="step === 1" class="cc-wizard__panel">
+      <!-- 草案预填提示：仅 rule/llm 显示；degraded 走空白向导，不出现任何 AI 字样 -->
+      <text v-if="draftNotice" class="u-note cc-intent-note">AI 按你的描述填好了，改一改再点下一步。</text>
       <!-- 场景分类引导（用户明确要求：不同家庭情况不同，填法要分类说清） -->
       <view v-if="!isEdit" class="cc-wizard__scen">
         <view class="cc-wizard__scen-head" @click="showScenarios = !showScenarios">
@@ -399,6 +401,8 @@ export default {
     members: { type: Array, default: () => [] },
     /** 编辑态：传入要改的班级；不传 = 建课（今天页首班向导走这条）。 */
     classItem: { type: Object, default: null },
+    /** 意图草案（只读产物）：只在建课态首次收到时预填一次；不传 = 空白向导。 */
+    initialDraft: { type: Object, default: null },
   },
   emits: ['done', 'cancel'],
   data() {
@@ -409,6 +413,8 @@ export default {
       step: 1,
       showScenarios: true,   // 首次进入默认展开场景引导，用户可收起（不写流程状态）
       submitting: false,
+      draftApplied: false,   // 草案只预填一次，之后用户手改不再被覆盖
+      draftNotice: false,    // 仅 rule/llm 显示预填提示
       form: form,
       originalForm: cloneForm(form),  // 编辑态 diff 基线：只提交改动过的字段
     }
@@ -473,7 +479,48 @@ export default {
       return (start ? start + '，' : '') + end
     },
   },
+  watch: {
+    // immediate：向导打开时 initialDraft 往往已有值，普通 watch 不会触发。
+    initialDraft: {
+      immediate: true,
+      handler(draft) {
+        if (draft) this.applyInitialDraft(draft)
+      },
+    },
+  },
   methods: {
+    /**
+     * 草案 → 表单（只应用一次，且只在建课态）。
+     * degraded / 字段非法一律跳过：空白向导不出现 AI 字样、也不产生任何等待。
+     */
+    applyInitialDraft(draft) {
+      if (this.isEdit || this.draftApplied || !draft || typeof draft !== 'object') return
+      this.draftApplied = true
+      if (draft.source !== 'rule' && draft.source !== 'llm') return
+      const form = this.form
+      if (draft.name) form.name = String(draft.name)
+      if (draft.institution) form.institution = String(draft.institution)
+      if (draft.mode === 'sessions' || draft.mode === 'unlimited') form.mode = draft.mode
+      if (draft.mode === 'sessions' && draft.total_sessions != null && Number(draft.total_sessions) > 0) {
+        form.totalSessions = String(draft.total_sessions)
+      }
+      if (draft.price_cny != null && Number(draft.price_cny) > 0) form.priceCny = String(draft.price_cny)
+      if (Array.isArray(draft.enrolledIds) && draft.enrolledIds.length) {
+        form.enrolledIds = draft.enrolledIds.slice()
+      }
+      if (Array.isArray(draft.slots) && draft.slots.length) {
+        form.slots = draft.slots.map((slot) => ({
+          days: Array.isArray(slot && slot.days)
+            ? slot.days.filter((day) => Number.isInteger(day) && day >= 0 && day <= 6)
+            : [],
+          time: slot && /^([01]\d|2[0-3]):[0-5]\d$/.test(slot.time) ? slot.time : '16:00',
+          duration: slot && Number(slot.duration) > 0 ? Number(slot.duration) : 90,
+          defaultAttendeeIds: Array.isArray(slot && slot.defaultAttendeeIds)
+            ? slot.defaultAttendeeIds.slice() : [],
+        }))
+      }
+      this.draftNotice = true
+    },
     newSlot() {
       // 时段级默认人：留空 = 沿用班级默认成员（后端三级回落到 enrolled）；
       // 单独选人 = 51talk 那种每个时段 1对1。
@@ -734,6 +781,13 @@ export default {
 .cc-wizard__tip {
   display: block;
   margin-top: 8px;
+}
+
+/* 草案预填提示（令牌色，不新建设计系统） */
+.cc-intent-note {
+  display: block;
+  margin-bottom: var(--cc-s-2);
+  color: var(--cc-primary-deep);
 }
 
 .cc-wizard__confirm {

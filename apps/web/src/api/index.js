@@ -25,6 +25,8 @@ export const apiPinStatus = (memberId) => get('/api/pins/' + encodeURIComponent(
 export const apiListClasses = (query) => get('/api/classes', query)
 export const apiGetClass = (classId) => get('/api/classes/' + classId)
 export const apiCreateClass = (body) => post('/api/classes', body)
+/** 意图草案：只读，后端不写库；唯一写路径仍是 apiCreateClass（用户点「完成，建课」）。 */
+export const apiDraftIntent = (body) => post('/api/intent/draft', body)
 export const apiUpdateClass = (classId, body) => put('/api/classes/' + classId, body)
 export const apiArchiveClass = (classId) => del('/api/classes/' + classId)
 
