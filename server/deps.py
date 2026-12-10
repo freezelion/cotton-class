@@ -21,6 +21,10 @@ PUBLIC_API_PATHS = frozenset({
     "/api/health",     # 存活探测
     "/api/register",   # 注册（自带限流）
     "/api/login",      # 登录
+    # 反馈：公开可提交 + 公开只读列表（"大家的反馈"，与影像站口径一致）。
+    # ⚠️ GET 只回白名单字段并做输出脱敏（联系方式绝不出接口）；
+    #    POST 自带每 IP 限流。改这里 = 改安全边界，务必同步看 server/feedback.py。
+    "/api/feedback",
 })
 
 SESSION_COOKIE_NAME = "session_token"
