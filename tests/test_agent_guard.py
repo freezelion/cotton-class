@@ -132,7 +132,7 @@ def test_list_audit_cross_family_invisible(db_env):
 
 def test_record_redacts_phone_email_token_and_bearer(db_env):
     """§4-3：preview_json 里的手机号/邮箱（及 token/Bearer）不落原文。"""
-    secret = {"text": "联系 13812345678 或 a.b@example.com",
+    secret = {"text": "联系 13800138009 或 a.b@example.com",
               "token": "fca_abc123",
               "headers": {"Authorization": "Bearer abc.def"}}
     conn = db.connect()
@@ -144,7 +144,7 @@ def test_record_redacts_phone_email_token_and_bearer(db_env):
 
     rows = _audit_rows("fam-a")
     stored = (rows[0]["preview_json"] or "") + (rows[0]["result_json"] or "")
-    for raw in ("13812345678", "a.b@example.com", "fca_abc123", "abc.def"):
+    for raw in ("13800138009", "a.b@example.com", "fca_abc123", "abc.def"):
         assert raw not in stored, raw
     assert "[PHONE]" in stored and "[EMAIL]" in stored
     assert "fca_[REDACTED]" in stored and "Bearer [REDACTED]" in stored
@@ -330,9 +330,9 @@ def test_audit_http_cross_family_invisible(client, client_factory, register, log
     """§4-15：GET /api/intent/audit 跨家庭不可见。"""
     a = _login_family(register, login)
     b_client = client_factory()
-    b_info = register(phone="13911112222", client_obj=b_client)
+    b_info = register(phone="13800138009", client_obj=b_client)
     b_member = next(m["id"] for m in b_info["members"] if m["name"] == "小明")
-    b_headers = auth_headers(login(phone="13911112222", client_obj=b_client))
+    b_headers = auth_headers(login(phone="13800138009", client_obj=b_client))
 
     a_resp = client.post(
         CONFIRM,

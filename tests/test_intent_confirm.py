@@ -255,9 +255,9 @@ def test_audit_cross_family_invisible_over_http(client, client_factory, register
     """A 家的审计接口看不到 B 家的任何记录（family_id 强过滤）。"""
     a = _login_family(register, login)
     b_client = client_factory()
-    b_info = register(phone="13999990001", client_obj=b_client)
+    b_info = register(phone="13800138007", client_obj=b_client)
     b_member = next(m["id"] for m in b_info["members"] if m["name"] == "小明")
-    b_headers = auth_headers(login(phone="13999990001", client_obj=b_client))
+    b_headers = auth_headers(login(phone="13800138007", client_obj=b_client))
 
     assert client.post(CONFIRM, json=_confirm_payload([a["member_id"]],
                        draft=_draft([a["member_id"]], name="甲家专属课")),
