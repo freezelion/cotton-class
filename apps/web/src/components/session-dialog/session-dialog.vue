@@ -13,7 +13,7 @@
 
     <view class="u-sheet__body">
       <!-- 出席 -->
-      <text class="u-strong cc-session__section">出席（点一下切换）</text>
+      <text class="u-strong cc-session__section">打卡（点一下切换）</text>
       <view class="cc-session__chips">
         <view
           v-for="member in students"
@@ -104,6 +104,7 @@ import { apiAddAttendee, apiDeleteSession, apiRemoveAttendee, apiUpdateSession }
 import { friendlyDateWithWeekday } from '../../utils/date.js'
 import { confirm, toast } from '../../utils/notify.js'
 import { DEFAULT_CLASS_COLOR } from '../../utils/palette.js'
+import { expectedStudents } from '../../utils/attendees.js'
 
 export default {
   props: {
@@ -126,7 +127,9 @@ export default {
   },
   computed: {
     students() {
-      return (this.session && this.session.enrolled_students) || []
+      // ★ 2026-12-11 用户反馈 #2：按【时段级应到人】取（口径与今天页共用 utils/attendees.js）
+      if (!this.session) return []
+      return expectedStudents(this.session)
     },
     dateText() {
       return this.session ? friendlyDateWithWeekday(this.session.plan_date) : ''

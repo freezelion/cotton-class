@@ -63,9 +63,11 @@
             <text class="page-calendar__item-text">{{ session.class_name }}</text>
             <text v-if="session.source === 'manual'" class="page-calendar__item-pen">✎</text>
           </view>
-          <text v-if="sessionsOf(cell.date).length > 2" class="page-calendar__more">
-            +{{ sessionsOf(cell.date).length - 2 }}
-          </text>
+          <view
+            v-if="sessionsOf(cell.date).length > 2"
+            class="page-calendar__more"
+            @click="openMore(cell.date)"
+          >+{{ sessionsOf(cell.date).length - 2 }} 更多</view>
         </view>
       </view>
     </view>
@@ -98,9 +100,21 @@
       </view>
     </view>
 
-    <text class="u-note page-calendar__legend">
-      颜色 = 班级（同一家庭内区分）· 虚线 ✎ = 临时补录的课
-    </text>
+    <!-- 图例：🚨 2026-12-11 用户反馈 #3「颜色和虚线解释占了很高的一部分空间，
+         完全没必要，只要一行就可以了」→ 压成一行，且默认收起、点标题才展开。
+         换行是因为 320px 窄屏下会折 2 行（实测 42px），日历格因此被挤小。 -->
+    <view class="page-calendar__legend">
+      <!-- 用 <view> 而不是 <text>：uni-app 的 <text> 会渲染一层内联 <span>，
+           它的盒子高度只按字体算（15px），且**不带 scoped 的 data-v 属性**
+           ⇒ 本页样式（含 > span 这类选择器）根本匹配不到它，
+           而 cursor:pointer 又会被它继承 → a11y 门禁永远报 <24px 命中区。 -->
+      <view class="u-note page-calendar__legend-line" @click="legendOpen = !legendOpen">
+        图例：颜色=班级 · 虚线✎=临时课{{ legendOpen ? '' : ' ▾' }}
+      </view>
+      <view v-if="legendOpen" class="u-note page-calendar__legend-detail">
+        颜色 = 班级（同一家庭内区分）· 虚线 ✎ = 临时补录的课
+      </view>
+    </view>
 
     <!-- 课次状态弹窗 -->
     <session-dialog
@@ -132,6 +146,8 @@ export default {
       classes: [],
       activeSession: null,
       loading: false,
+      // 图例默认收起（用户反馈：图例占太多空间，日历显示不下内容）
+      legendOpen: false,
     }
   },
   computed: {
@@ -254,6 +270,20 @@ export default {
     },
     openSession(session) {
       this.activeSession = session
+    },
+    /**
+     * 月视图每天只画 2 条，多的折成「+N」。
+     * 🚨 2026-12-11 用户反馈 #1：「月视图看不到所有的课程，比如昨天的 C++」——
+     *   原来的 "+N" 是纯文本、点了没反应，那节课在月视图里**根本看不到**。
+     *   现在点 "+N" → 切到周视图并把光标移到那天（周视图不折叠，当天全部课次都列出来）。
+     */
+    openMore(date) {
+      const parts = String(date || '').split('-').map((n) => parseInt(n, 10))
+      if (parts.length !== 3 || parts.some((n) => Number.isNaN(n))) return
+      this.cursor = new Date(parts[0], parts[1] - 1, parts[2])
+      this.view = 'week'
+      this.viewTouched = true
+      this.load()
     },
     activeColor() {
       // session-dialog 的 color 是 String prop → 必须传字符串色值（fill），不能传色对对象
@@ -483,7 +513,66 @@ export default {
 
 .page-calendar__legend {
   display: block;
-  margin-top: 10px;
+  margin-top: 6px;
   text-align: center;
 }
+
+/* 图例压成一行：永不换行（窄屏实测原本会折 2 行，白白吃掉日历格的高度）。
+   ⚠️ 选择器要用【后代】形式 `.page-calendar__legend .page-calendar__legend-line`：
+     写成 `.page-calendar__legend.page-calendar__legend-line`（同一元素两个类）
+     是不匹配的 —— legend 是父级 view、legend-line 是子 text，两类不在同一元素上，
+     结果整条规则失效、样式回退（实测门禁因此"假绿"：元素没被算作可点就不报了）。
+   用后代选择器后特异性 (0,2,0)，能压住全局 .u-note 的 line-height（同为单类时按样式表先后被覆盖）。 */
+.page-calendar__legend .page-calendar__legend-line {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  /* 行盒 ≥24px：cursor:pointer 会被内层文字继承，内层 text 的盒子太矮会被
+     a11y 门禁判成 <24px 命中区（实测引入后 calendar 冒出 2 处）。 */
+  line-height: 24px;
+  min-height: 24px;
+  color: var(--cc-primary-deep);
+  padding: 0;
+  cursor: pointer;
+}
+
+.page-calendar__legend-detail {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.3;
+}
+
+/* 「+N 更多」要看起来能点、也要真的点得中：
+   视觉保持紧凑（用户明确要省空间），用 ::after 把【真实触达区】扩到 44px，
+   不占布局高度（getBoundingClientRect 量的是元素盒子，扩出来的伪元素量不到）。 */
+.page-calendar__more {
+  position: relative;
+  display: inline-block;
+  font-size: 12px;
+  /* 同上：内层文字盒子也要 ≥24px，否则 a11y 门禁判 <24px 命中区 */
+  line-height: 24px;
+  min-height: 24px;
+  color: var(--cc-primary-deep);
+  font-weight: 600;
+  padding: 0 2px;
+  cursor: pointer;
+}
+
+.page-calendar__more::after {
+  content: '';
+  position: absolute;
+  left: -6px;
+  right: -6px;
+  top: -8px;
+  bottom: -8px;
+}
+
+/* ⚠️ uni-app 的 <text> 会渲染一层内联 <span>：它的盒子高度只按【字体】算，
+   不受外层 line-height 影响（实测外层 24px、内层仍 15px），
+   而且这层 span **不带 scoped 的 data-v 属性** ⇒ 本页样式根本选不中它，
+   而 cursor:pointer 又会被它继承 → a11y 门禁报 <24px 命中区。
+   ⇒ 图例行与「+N」一律用 <view>（不产生内层 span），无需额外兜底规则。 */
 </style>
