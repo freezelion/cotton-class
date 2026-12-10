@@ -5,7 +5,9 @@
 #   多阶段让镜像自带 H5，单端口同时出 API + 页面（靠 COTTON_STATIC）。
 
 # ── Stage 1: 前端（uni-app H5）────────────────────────────────
-FROM node:20-alpine AS web
+# ⚠️ node 必须 ≥22.12：@dcloudio/vite-plugin-uni 声明 engines.node >=22.12.0。
+#    用 node:20 时构建只是打 EBADENGINE 警告、这次侥幸编过，但属于随时会炸的地基。
+FROM node:22-alpine AS web
 
 WORKDIR /web
 

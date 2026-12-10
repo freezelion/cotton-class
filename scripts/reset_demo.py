@@ -191,6 +191,7 @@ def main():
             (owner_id, fam_id, NICKNAME, "家长", None, "parent", None, now))
 
         today = datetime.date.today()
+        created = {}
         for c in build_demo_classes(today.weekday(), new_member_ids):
             # ⚠️ classes.id 是 INTEGER PRIMARY KEY AUTOINCREMENT ⇒ 不能插 UUID
             conn.execute(
@@ -202,6 +203,7 @@ def main():
                  __import__("json").dumps(c["enrolled_student_ids"]), c.get("price_cny"),
                  "active", c.get("note"), now, now))
             cid = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+            created[c["name"]] = cid
             # 生成未来 6 周的课次
             for week in range(6):
                 day = today + datetime.timedelta(days=week * 7)
@@ -219,6 +221,21 @@ def main():
                         "VALUES (?,?,?,?,?,0,'auto',?)",
                         (cid, fam_id, d.isoformat(), c["start_time"],
                          c["duration_min"], now))
+
+        # ── 今天的两节「临时课」───────────────────────────────
+        # 常规排课的 weekday_mask 是相对复原当天算的，所以「今天」只会落在
+        # 篮球课一节上 —— 今天页太空，看不出多课次的样子。
+        # 这里补两节 manual 课次：既让演示首屏有 3 节课，也顺带演示「临时加课」功能。
+        # ⚠️ UNIQUE(class_id, plan_date, plan_time) ⇒ 用 OR IGNORE 保证幂等。
+        for name, time_, dur in (("英语阅读", "18:30", 60), ("创意美术", "10:00", 120)):
+            cid = created.get(name)
+            if not cid:
+                continue
+            conn.execute(
+                "INSERT OR IGNORE INTO class_sessions (class_id, family_id, plan_date, "
+                "plan_time, duration_min, is_modified, source, created_at) "
+                "VALUES (?,?,?,?,?,0,'manual',?)",
+                (cid, fam_id, today.isoformat(), time_, dur, now))
 
     # ── 验证 ────────────────────────────────────────
     print("\n复原后：")
