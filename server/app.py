@@ -20,6 +20,7 @@ from .auth import router as auth_router
 from .classes import router as classes_router
 from .ical import router as ical_router
 from .feedback import router as feedback_router
+from .intent_routes import router as intent_router
 from .members_routes import router as members_router
 from .payments import router as payments_router
 from .pins import router as pins_router
@@ -87,6 +88,8 @@ app.include_router(settings_router)
 app.include_router(ical_router)
 app.include_router(members_router)
 app.include_router(feedback_router)
+# 意图草案（P1-A / U2）：只产草案不落库；两条路由均需登录，不进公开白名单。
+app.include_router(intent_router)
 
 @app.get("/api/health")
 def health():
