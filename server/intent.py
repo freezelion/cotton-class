@@ -1,0 +1,560 @@
+"""意图草案（P1-A / U1）：**AI 只产草案，绝不落库**。
+
+三条硬约束（见 design-docs/115-ai-native-agent-layer.md §15.1 与 P1-A 任务书 §0）：
+
+1. 本模块是纯函数集合：输入文本 + 当前家庭真实成员，输出一个 dict 草案。
+   **不碰数据库、不写任何表**；唯一写路径仍是用户点「确定」后的 POST /api/classes。
+2. 故障不可见：模型未配置 / 超时 / 坏 JSON / 字段缺失 → 一律返回 `degraded`，
+   **绝不向上抛异常**；主链路（手填）零依赖模型、零新增等待。
+3. 成员 id 只能来自传入的 `members`（已由路由按 family_id 取好的真实成员）；
+   模型编造的 id 在 `call_llm` 与 `build_draft` 两处都会被剔除 + warning。
+
+不引入新依赖：只用标准库 `urllib.request` / `json` / `re` / `os`。
+所有模型调用硬超时 1.5 秒（`urllib.request.urlopen(..., timeout=1.5)`）。
+"""
+import json
+import os
+import re
+import urllib.request
+
+# 模型调用硬超时（秒）——任务书 §0.3，绝不放宽。
+LLM_TIMEOUT = 1.5
+
+# ── 星期词表（Python weekday：Mon=0 … Sun=6）──────────────
+_WEEK_CHARS = "一二三四五六日天"
+_WEEK_MAP = {"一": 0, "二": 1, "三": 2, "四": 3, "五": 4, "六": 5, "日": 6, "天": 6}
+
+# 带前缀的星期：`每周二四` / `周一和周三` / `星期一三五`
+_WEEK_PREFIX_RE = re.compile(r"(?:每周|每星期|周|星期)([%s1-7和、与及]+)" % _WEEK_CHARS)
+# 裸星期串：`二四` / `一三五`（前面不能是「周/每/数字/第十」等，避免误吞）
+_WEEK_BARE_RE = re.compile(
+    r"(?<![周每\d第十])(?:[%s]{1,3}(?:[和、与及][%s]{1,3})*)" % (_WEEK_CHARS, _WEEK_CHARS))
+
+# 班级名引号：「篮球」/『英语阅读』/"创意美术"/'钢琴'
+_NAME_QUOTE_RE = re.compile(r"[「『“\"']([^」』”\"']{1,30})[」』”\"']")
+
+# 非班级名的高频噪声词（避免把「两个孩子」「每周」当成班名）
+_STOPWORDS = {
+    "孩子", "两个", "三个", "几个", "小孩", "儿童", "学生", "家长", "老师",
+    "每周", "每天", "不限次", "按次", "分钟", "小时", "上课", "班级", "课程",
+    "课时", "时间", "晚上", "上午", "下午", "中午", "和", "与", "及", "的",
+    "在", "有", "要", "想", "请", "帮", "我", "们", "个", "节", "次",
+}
+# 常见课程名词：只用于抑制「X和Y」误报为成员名，**不能**当噪声词——
+# 否则「篮球」「英语阅读」这类合法班级名会被解析掉（主用例会挂）。
+_SCHEDULE_WORDS = {
+    "篮球", "足球", "英语", "阅读", "美术", "创意", "钢琴", "舞蹈", "数学",
+    "语文", "游泳", "画画", "写字", "围棋", "编程",
+}
+# 名字样式：小棉 / 大虎 / 阿宝 —— 这类 token 一律不做班级名
+_NAME_LIKE_RE = re.compile(r"(?:小|大|阿)[\u4e00-\u9fff]")
+
+
+# ── 公共骨架 ──────────────────────────────────────────────
+def empty_draft():
+    """DRAFT 全字段空壳（字段集合与建课向导 form 对齐，见任务书 §U1）。"""
+    return {
+        "name": "",
+        "institution": "",
+        "mode": "sessions",
+        "total_sessions": None,
+        "price_cny": None,
+        "enrolledIds": [],
+        "slots": [],
+        "confidence": 0.0,
+        "source": "degraded",
+        "warnings": [],
+    }
+
+
+def degraded_draft():
+    """故障 / 解析不出时的草案：空名字 + source=degraded（前端静默开空白向导）。"""
+    draft = empty_draft()
+    draft["warnings"] = ["未能生成草案，请手动填写"]
+    return draft
+
+
+def _is_stopword(token):
+    if not token:
+        return True
+    if token in _STOPWORDS or token.isdigit():
+        return True
+    if "孩子" in token or "课时" in token or "分钟" in token or "小时" in token:
+        return True
+    if token[0] in _WEEK_CHARS:
+        return True
+    return False
+
+
+def valid_member_ids(members):
+    """当前 family 的真实 member id 集合（唯一可信来源）。"""
+    out = set()
+    for member in members or []:
+        if not isinstance(member, dict):
+            continue
+        mid = member.get("id")
+        if mid is not None and str(mid).strip():
+            out.add(str(mid).strip())
+    return out
+
+
+def sanitize_draft(draft, members):
+    """最后一道校验：剔除任何不在 `members` 里的 id + 留 warning。
+
+    `enrolledIds` 与每个 slot 的 `defaultAttendeeIds` 都要过这一关。
+    幂等：同一 id 剔除一次只写一条 warning。
+    """
+    if not isinstance(draft, dict):
+        return degraded_draft()
+    valid = valid_member_ids(members)
+    warnings = []
+    for warning in draft.get("warnings") or []:
+        if warning:
+            warnings.append(str(warning))
+
+    def _clean(values):
+        out = []
+        for value in values or []:
+            mid = str(value).strip() if value is not None else ""
+            if not mid or mid not in valid:
+                if mid:
+                    warnings.append("已剔除无效成员 id：%s" % mid)
+                continue
+            if mid not in out:
+                out.append(mid)
+        return out
+
+    draft["enrolledIds"] = _clean(draft.get("enrolledIds"))
+    for slot in draft.get("slots") or []:
+        if isinstance(slot, dict):
+            slot["defaultAttendeeIds"] = _clean(slot.get("defaultAttendeeIds"))
+    draft["warnings"] = warnings
+    return draft
+
+
+# ── L0 纯规则解析（零 token / 零网络）─────────────────────
+def _chars_to_days(chunk):
+    """`一三五` / `二和四` / `1、3` → [0,2,4] / [1,3]。"""
+    out = []
+    for char in chunk:
+        if char in "和、与及":
+            continue
+        if char in _WEEK_MAP:
+            day = _WEEK_MAP[char]
+        elif char.isdigit():
+            day = int(char) - 1          # `1`=周一 … `7`=周日
+        else:
+            continue
+        if 0 <= day <= 6 and day not in out:
+            out.append(day)
+    return sorted(out)
+
+
+def _find_days(text):
+    days, spans = set(), []
+    for match in _WEEK_PREFIX_RE.finditer(text):
+        days.update(_chars_to_days(match.group(1)))
+        spans.append((match.start(), match.end()))
+    for match in _WEEK_BARE_RE.finditer(text):
+        chunk = match.group(0)
+        if sum(1 for ch in chunk if ch in _WEEK_MAP) >= 2:
+            days.update(_chars_to_days(chunk))
+            spans.append((match.start(), match.end()))
+    return sorted(days), spans
+
+
+def _apply_ampm(hour, ampm):
+    ampm = (ampm or "").lower().replace(".", "")
+    if "p" in ampm and hour < 12:
+        hour += 12
+    if "a" in ampm and hour == 12:
+        hour = 0
+    return hour
+
+
+def _find_time(text):
+    """→ ("HH:MM", start, end) | None；支持 24h / 12h am-pm / 中文点制。"""
+    match = re.search(r"(\d{1,2}):([0-5]\d)\s*([ap]\.?m\.?)?", text, re.I)
+    if match:
+        hour = _apply_ampm(int(match.group(1)), match.group(3))
+        minute = int(match.group(2))
+        if 0 <= hour <= 23:
+            return "%02d:%02d" % (hour, minute), match.start(), match.end()
+
+    match = re.search(
+        r"(上午|下午|晚上|中午)?\s*(\d{1,2})\s*点\s*(半|([0-5]?\d)\s*分?)?", text)
+    if match:
+        period, hour = match.group(1) or "", int(match.group(2))
+        if match.group(3) == "半":
+            minute = 30
+        elif match.group(4):
+            minute = int(match.group(4))
+        else:
+            minute = 0
+        if period in ("下午", "晚上") and hour < 12:
+            hour += 12
+        elif period == "中午" and hour < 12:
+            hour = 12
+        elif period == "上午" and hour == 12:
+            hour = 0
+        if 0 <= hour <= 23 and 0 <= minute <= 59:
+            return "%02d:%02d" % (hour, minute), match.start(), match.end()
+    return None
+
+
+def _find_duration(text):
+    match = re.search(r"(\d+(?:\.\d+)?)\s*(个小时|小时|分钟|h)", text, re.I)
+    if not match:
+        return None
+    value = float(match.group(1))
+    unit = match.group(2).lower()
+    if "小时" in unit or unit == "h":
+        value *= 60
+    duration = int(round(value))
+    if 0 < duration <= 1440:
+        return duration, match.start(), match.end()
+    return None
+
+
+def _find_plan(text):
+    """不限次 / 总节数 → (mode, total_sessions, spans)。"""
+    spans, mode, total = [], "sessions", None
+    match = re.search(r"不限次|不限制次数|按次(?:收费|计费)?", text)
+    if match:
+        mode = "unlimited"
+        spans.append((match.start(), match.end()))
+    match = re.search(r"(\d+)\s*(节|次|课时|堂课)", text)
+    if match:
+        value = int(match.group(1))
+        if value > 0:
+            total = value
+            spans.append((match.start(), match.end()))
+    if mode == "unlimited":
+        total = None
+    return mode, total, spans
+
+
+def _find_people(text, members):
+    """成员名 → 真实 id；匹配不到留空 + warning；返回名字样式 token 的 span。"""
+    by_name = {}
+    for member in members or []:
+        if not isinstance(member, dict):
+            continue
+        name = str(member.get("name") or "").strip()
+        mid = str(member.get("id") or "").strip()
+        if name and mid:
+            by_name.setdefault(name, mid)
+
+    enrolled, warnings, spans = [], [], []
+    warned_tokens = set()
+    for name, mid in by_name.items():
+        index = text.find(name)
+        if index >= 0:
+            spans.append((index, index + len(name)))
+            if mid not in enrolled:
+                enrolled.append(mid)
+
+    def _warn_name(token):
+        if token in by_name or token in warned_tokens:
+            return
+        warned_tokens.add(token)
+        warnings.append("未找到成员「%s」，已留空" % token)
+
+    # 小X / 大X / 阿X：无论是否匹配到成员，都不该被当成班级名
+    for match in _NAME_LIKE_RE.finditer(text):
+        token = match.group(0)
+        spans.append((match.start(), match.end()))
+        _warn_name(token)
+
+    # 「张三和李四」这类 2–3 字人名（已知成员上面已处理，这里只补警告）
+    for match in re.finditer(
+            r"[\u4e00-\u9fff]{2,3}(?:\s*[和、与及]\s*[\u4e00-\u9fff]{2,3})+", text):
+        for token in re.split(r"\s*[和、与及]\s*", match.group(0)):
+            if _is_stopword(token) or token in _SCHEDULE_WORDS:
+                continue
+            if any(word in token for word in _SCHEDULE_WORDS):
+                continue                  # 「语阅读」「美术课」这类课程词误报
+            _warn_name(token)
+    return enrolled, warnings, spans
+
+
+def _extract_name(text, spans):
+    """引号内文字优先；否则从剥掉时段/成员后的残句里取第一个非噪声 token。"""
+    quoted = _NAME_QUOTE_RE.search(text)
+    if quoted:
+        name = quoted.group(1).strip()
+        if name:
+            return name
+
+    residual = text
+    for start, end in sorted(set(spans), reverse=True):
+        residual = residual[:start] + " " + residual[end:]
+    residual = re.sub(r"^[和、与及和的在上课请帮我我要想\s]+", "", residual)
+    for token in re.findall(r"[\u4e00-\u9fffA-Za-z][\u4e00-\u9fffA-Za-z0-9·]{1,19}", residual):
+        if not _is_stopword(token):
+            return token
+    return None
+
+
+def parse_rule(text, members):
+    """纯规则 L0：解析不出班级名 → None（让上层降级，绝不瞎编）。
+
+    命中槽位（含班级名）≥3 → confidence 0.9；2 → 0.7；1 → 0.5。
+    """
+    text = str(text or "").strip()
+    if not text:
+        return None
+
+    enrolled, warnings, name_spans = _find_people(text, members)
+    days, day_spans = _find_days(text)
+    found_time = _find_time(text)
+    time_spans = [(found_time[1], found_time[2])] if found_time else []
+    found_duration = _find_duration(text)
+    duration_spans = [(found_duration[1], found_duration[2])] if found_duration else []
+    mode, total, plan_spans = _find_plan(text)
+
+    name = _extract_name(text, name_spans + day_spans + time_spans
+                         + duration_spans + plan_spans)
+    if not name:
+        return None
+
+    hits = sum((
+        1 if name else 0,
+        1 if days else 0,
+        1 if found_time else 0,
+        1 if found_duration else 0,
+        1 if enrolled else 0,
+        1 if (mode == "unlimited" or total is not None) else 0,
+    ))
+    confidence = 0.9 if hits >= 3 else (0.7 if hits == 2 else (0.5 if hits == 1 else 0.0))
+
+    draft = empty_draft()
+    draft["name"] = name
+    draft["mode"] = mode
+    draft["total_sessions"] = total
+    draft["enrolledIds"] = list(enrolled)
+    draft["source"] = "rule"
+    draft["confidence"] = confidence
+    draft["warnings"] = warnings
+    if days or found_time or found_duration:
+        draft["slots"] = [{
+            "days": days,
+            "time": found_time[0] if found_time else "16:00",
+            "duration": found_duration[0] if found_duration else 90,
+            "defaultAttendeeIds": list(enrolled),
+        }]
+    return draft
+
+
+# ── L1 模型调用（带 1.5s 硬超时，任何异常吞掉）────────────
+def _llm_config():
+    """每次调用时读 env（与 config.py 一致，便于测试 monkeypatch）。"""
+    return (
+        str(os.environ.get("COTTON_LLM_URL") or "").strip(),
+        str(os.environ.get("COTTON_LLM_MODEL") or "").strip(),
+        str(os.environ.get("COTTON_LLM_KEY") or "").strip(),
+    )
+
+
+def _coerce_slots(raw_slots):
+    """把模型给的 slots 收敛成 DRAFT 形状；非法项丢弃（不抛异常）。"""
+    out = []
+    for raw in raw_slots or []:
+        if not isinstance(raw, dict):
+            continue
+        days = []
+        for day in raw.get("days") or []:
+            try:
+                index = int(day)
+            except (TypeError, ValueError):
+                continue
+            if 0 <= index <= 6 and index not in days:
+                days.append(index)
+        if not days:
+            continue
+        slot_time = str(raw.get("time") or "16:00").strip()
+        if not re.match(r"^([01]\d|2[0-3]):[0-5]\d$", slot_time):
+            slot_time = "16:00"
+        try:
+            duration = int(raw.get("duration") or 90)
+        except (TypeError, ValueError):
+            duration = 90
+        if not (0 < duration <= 1440):
+            duration = 90
+        attendees = raw.get("defaultAttendeeIds")
+        if attendees is None:
+            attendees = raw.get("default_attendee_ids")
+        out.append({
+            "days": sorted(days),
+            "time": slot_time,
+            "duration": duration,
+            "defaultAttendeeIds": [str(x) for x in (attendees or []) if x is not None],
+        })
+    return out
+
+
+def _parse_llm_content(content):
+    """从模型 content 解析草案；缺关键字段 / 坏 JSON → None。"""
+    if isinstance(content, list):
+        content = "".join(
+            part.get("text", "") for part in content if isinstance(part, dict))
+    if isinstance(content, dict):
+        raw = content                     # 有的兼容端点直接回对象
+    else:
+        content = str(content or "").strip()
+        if content.startswith("```"):
+            content = re.sub(r"^```(?:json)?\s*", "", content)
+            content = re.sub(r"\s*```$", "", content)
+        raw = json.loads(content)
+    if not isinstance(raw, dict):
+        return None
+    if not str(raw.get("name") or "").strip():
+        return None
+    if "enrolledIds" not in raw or "slots" not in raw:
+        return None                      # 字段缺失 → 视为无建议
+
+    draft = empty_draft()
+    draft["name"] = str(raw.get("name")).strip()
+    draft["institution"] = str(raw.get("institution") or "").strip()
+    mode = str(raw.get("mode") or "sessions").strip().lower()
+    draft["mode"] = mode if mode in ("sessions", "unlimited") else "sessions"
+    if draft["mode"] == "unlimited":
+        draft["total_sessions"] = None
+    else:
+        total = raw.get("total_sessions")
+        try:
+            draft["total_sessions"] = int(total) if total is not None else None
+        except (TypeError, ValueError):
+            draft["total_sessions"] = None
+    price = raw.get("price_cny")
+    try:
+        draft["price_cny"] = float(price) if price is not None else None
+    except (TypeError, ValueError):
+        draft["price_cny"] = None
+    draft["enrolledIds"] = [str(x) for x in (raw.get("enrolledIds") or [])
+                            if x is not None]
+    draft["slots"] = _coerce_slots(raw.get("slots"))
+    try:
+        confidence = float(raw.get("confidence") if raw.get("confidence") is not None else 0.7)
+    except (TypeError, ValueError):
+        confidence = 0.7
+    draft["confidence"] = max(0.0, min(1.0, confidence))
+    draft["source"] = "llm"              # 不信模型的 source 字段
+    draft["warnings"] = [str(w) for w in (raw.get("warnings") or []) if w]
+    return draft
+
+
+def call_llm(text, members, image_b64=None):
+    """模型未配 → 直接 None（不发网络）；调用失败 → None（不抛异常）。"""
+    url, model, key = _llm_config()
+    if not url or not model:
+        return None
+
+    by_name = {}
+    for member in members or []:
+        if not isinstance(member, dict):
+            continue
+        name = str(member.get("name") or "").strip()
+        mid = str(member.get("id") or "").strip()
+        if name and mid:
+            by_name[mid] = name
+    roster = "; ".join("%s=%s" % (mid, name) for mid, name in by_name.items())
+    if roster:
+        roster = "当前家庭真实成员（id=名字）：" + roster + "。enrolledIds / defaultAttendeeIds 只能使用这些 id，严禁编造；按名字匹配不到就留空并在 warnings 说明。"
+    else:
+        roster = "当前家庭没有已知成员，enrolledIds 必须是空数组。"
+
+    system = (
+        "你是班级建课助手。只输出一个 JSON 对象，不要解释文字、不要 markdown 代码块。"
+        "字段：name(字符串), institution(字符串), mode(sessions 或 unlimited), "
+        "total_sessions(整数或 null), price_cny(数字或 null), "
+        "enrolledIds(字符串数组), slots(数组，元素含 days(0-6 整数数组), "
+        "time(HH:MM 字符串), duration(整数分钟), defaultAttendeeIds(字符串数组)), "
+        "confidence(0 到 1 的数字), source(固定 llm), warnings(字符串数组)。"
+        + roster
+    )
+    user_text = str(text or "").strip() or "（用户只发了一张图片）"
+    if image_b64:
+        user_text += "\n（用户还附了一张课表图片，请据此推断。）"
+
+    user_content = [{"type": "text", "text": user_text}]
+    if image_b64:
+        user_content.append({
+            "type": "image_url",
+            "image_url": {"url": "data:image/jpeg;base64,%s" % image_b64},
+        })
+
+    endpoint = url if url.rstrip("/").endswith("/chat/completions") else url.rstrip("/") + "/chat/completions"
+    payload = {
+        "model": model,
+        "messages": [
+            {"role": "system", "content": system},
+            {"role": "user", "content": user_content},
+        ],
+        "response_format": {"type": "json_object"},
+        "temperature": 0,
+    }
+    headers = {"Content-Type": "application/json"}
+    if key:
+        headers["Authorization"] = "Bearer %s" % key
+
+    try:
+        request = urllib.request.Request(
+            endpoint, data=json.dumps(payload).encode("utf-8"),
+            headers=headers, method="POST")
+        response = urllib.request.urlopen(request, timeout=LLM_TIMEOUT)
+        try:
+            status = getattr(response, "status", None)
+            if status is None:
+                code = getattr(response, "getcode", None)
+                status = code() if callable(code) else code
+            if status is not None and int(status) != 200:
+                return None
+            body = response.read()
+        finally:
+            close = getattr(response, "close", None)
+            if callable(close):
+                close()
+        if isinstance(body, bytes):
+            body = body.decode("utf-8", "replace")
+        outer = json.loads(body)
+        try:
+            content = outer["choices"][0]["message"]["content"]
+        except (KeyError, IndexError, TypeError):
+            if not isinstance(outer, dict) or "name" not in outer:
+                return None
+            content = outer                 # 少数兼容端点直接回草案对象
+        draft = _parse_llm_content(content)
+    except Exception:
+        return None                      # 超时 / 非 200 / 坏 JSON / 字段缺失 → 静默降级
+
+    if draft is None:
+        return None
+    return sanitize_draft(draft, members)
+
+
+# ── 编排：规则优先 → 模型 → degraded ──────────────────────
+def build_draft(body, members):
+    """产出草案（**只读**：不写任何表）。
+
+    顺序：parse_rule 命中且 confidence ≥ 0.7 就直接用（省 token）；
+    否则 call_llm；都不行 → degraded。最后统一过一遍成员 id 校验。
+    """
+    body = body if isinstance(body, dict) else {}
+    text = body.get("text")
+    if text is None:
+        text = body.get("input")
+    text = str(text or "").strip()
+    image_b64 = body.get("image_base64") or body.get("image_b64") or body.get("photo")
+    image_b64 = str(image_b64) if image_b64 else None
+
+    chosen = None
+    rule = parse_rule(text, members)
+    if rule and rule["confidence"] >= 0.7:
+        chosen = rule
+    elif text or image_b64:
+        chosen = call_llm(text, members, image_b64)
+
+    if not chosen:
+        return degraded_draft()
+    return sanitize_draft(chosen, members)
