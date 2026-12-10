@@ -1,0 +1,13 @@
+{
+  "_comment": "演示账号（公开沙盒）唯一真相。改密码只改这里。",
+  "_consumers": [
+    "apps/web/src/utils/demo.js（前端登录页「一键体验演示」）",
+    "scripts/seed_demo.py（建演示家庭）",
+    "scripts/reset_demo.py（定期复原演示家庭）",
+    "scripts/sanitize_check.py（脱敏门白名单：这里的手机号是公开示例号段）"
+  ],
+  "phone": "13800138008",
+  "password": "demo-123456",
+  "family_name": "棉花家（演示）",
+  "nickname": "棉花家长"
+}
