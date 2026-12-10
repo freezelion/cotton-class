@@ -5,9 +5,20 @@
 ## 开发流程
 
 1. `python3 -m venv .venv && .venv/bin/pip install -r requirements.txt`
-2. `.venv/bin/python -m pytest -q` —— 142 条测试必须全绿
+2. `.venv/bin/python -m pytest -q` —— 175 条测试必须全绿
 3. 前端：`cd apps/web && npm install && npm run dev:h5`；改完 `npm run build:h5` 与 `npm run build:mp-weixin` 都要通过
-4. 提交前：`.venv/bin/python tools/sanitize_check.py` —— 脱敏门必须过（真实人名/手机号/内网信息零命中，公开示例号段白名单）
+4. 设计门禁（改界面必跑）：
+   ```bash
+   cd apps/web
+   node tools/check-class-names.mjs    # 类名语义唯一
+   node tools/contrast-check.mjs      # 对比度不达标必须为 0
+   node tools/a11y-check.mjs          # axe-core WCAG 2.1 AA 违规必须为 0
+   node tools/design-audit.mjs        # 野生色 / 字阶 / 命中区体检
+   ```
+5. 提交前：`.venv/bin/python tools/sanitize_check.py` —— 脱敏门必须过（真实人名/手机号/内网信息零命中，公开示例号段白名单）
+
+> 颜色/字号/圆角的唯一真相是 `apps/web/src/styles/tokens.css` 与 `utils/palette.js`，
+> **不要再往组件里写十六进制色值**（历史上有 15 种野生色，收敛到 0 才过的门）。
 
 ## 铁律（违反会被拒）
 
