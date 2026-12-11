@@ -21,7 +21,7 @@ import {
 
 /** 固定存储键（直接用 uni.storage，兼容微信小程序；不用 localStorage）。 */
 export const PET_STORAGE_KEY = 'cotton_pet_v1'
-/** 气泡无人操作自动收回：8s。收回不算「已展示」，只有点「知道了」才标记。 */
+/** 气泡无人操作自动收回：8s。§0.5.2：渲染即消费——冒出来那一刻就按 kind 标 shown。 */
 export const BUBBLE_AUTO_HIDE_MS = 8000
 const GREET_MS = 600
 const PET_MS = 500
@@ -52,7 +52,7 @@ export const petState = reactive({
   active: null,     // 当前展示的建议 {kind,text,also}
   bubble: '',       // 喂给组件 props.bubble；空 = 不显示
   badge: 0,         // 剩余条数（不含当前这条）
-  /** §7.2：今天页已有信息更全的旧建议卡 → 关掉气泡，避免同一条建议一屏出现两次。 */
+  /** §0.5.2：四个 tab 页都冒泡；与今天页旧卡按 kind 互斥，不再整页关气泡。 */
   bubbleEnabled: true,
   mood: 'smile',
   sessionKey: '',       // 会话 token 指纹：换账号立刻清空上一家庭的展示态
@@ -85,7 +85,7 @@ function remainingCount() {
   return petState.items.filter((item) => !dismissed.has(item.kind)).length
 }
 
-/** 自动收回：不调 shown、不写 dismissed，只清气泡（服务端频控不因此误计）。 */
+/** 自动收回：只清气泡；shown / dismissed 已在渲染那一刻记过，收不收回都不重复消费。 */
 export function hidePetBubble() {
   if (hideTimer) {
     clearTimeout(hideTimer)
@@ -98,7 +98,6 @@ export function hidePetBubble() {
 /** 每次切页都调一次；当前气泡还没收回时不重排、不重置 8s 计时。 */
 export function applyPetBubble(now) {
   const at = typeof now === 'number' ? now : nowMs()
-  // 本页已有建议卡（今天页）→ 不冒气泡；但仍照常 ensureSuggestions 供总览条计数
   if (petState.bubbleEnabled === false) {
     petState.bubble = ''
     return
@@ -113,6 +112,11 @@ export function applyPetBubble(now) {
   petState.active = pick
   petState.bubble = pick.text
   petState.state.lastBubbleAt = at
+  // 「谁渲染谁消费」：既有 P3 语义是渲染即标 shown（服务端频控不许改）。
+  // 旧卡渲染时会标 shown，现在气泡先渲染 → 由气泡来标；同一条只消费一次。
+  apiMarkSuggestionShown({ kind: pick.kind }).catch(() => {})
+  // 本地同步标记：今天页旧卡按 kind 跳过这条，气泡 8s 收回后也不会二次冒出来。
+  markSuggestionHandled(pick.kind)
   writePetState()
   if (hideTimer) clearTimeout(hideTimer)
   hideTimer = setTimeout(hidePetBubble, BUBBLE_AUTO_HIDE_MS)
@@ -157,8 +161,8 @@ export function loadPetBubble() {
 }
 
 /**
- * §7.2 本页是否冒泡的开关。today 页 onShow 关掉；其余三个 tab 页打开。
- * 关掉时立刻收回当前气泡，但不动 items（建议卡/总览条还要用）。
+ * 本页是否冒泡的开关（保留给设置面板的「主动提醒 开/关」）。
+ * §0.5.2 后四个 tab 页默认全开；关掉时立刻收回气泡，但不动 items。
  */
 export function setPetBubbleEnabled(enabled) {
   petState.bubbleEnabled = !!enabled

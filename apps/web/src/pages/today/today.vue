@@ -181,10 +181,11 @@ import {
 import { loadPrefs, prefsFor } from '../../utils/prefs.js'
 import { expectedStudents } from '../../utils/attendees.js'
 import { isPendingSession } from '../../utils/ai-chat-logic.js'
+import { suggestionCardsForPage } from '../../utils/pet-logic.js'
 import { firstPendingSession, refreshTodayOverview } from '../../utils/today-overview.js'
 import {
   ensureSuggestions, getSuggestionItems, markSuggestionHandled,
-  petMixin, setPetBubbleEnabled,
+  petMixin, petState,
 } from '../../utils/pet-suggestions.js'
 import SessionDialog from '../../components/session-dialog/session-dialog.vue'
 
@@ -330,8 +331,7 @@ export default {
   async onShow() {
     // 偏好拉取失败由 prefs.js 兜底，这里照常拉课次，不打断页面。
     await loadPrefs()
-    // §7.2：本页已有信息更全的旧建议卡 → 不冒气泡（建议数据仍拉，供总览条计数）
-    setPetBubbleEnabled(false)
+    // §0.5.2：四个 tab 页都冒泡；旧卡与气泡按 kind 互斥（见 loadSuggestions）
     this.load()
     this.onPetPageShow()
   },
@@ -367,7 +367,13 @@ export default {
       try {
         // 复用单例数据源：全会话只 GET 一次，四个页面（含本页旧建议卡）共用
         await ensureSuggestions()
-        const cards = (getSuggestionItems() || [])
+        // §0.5.2 互斥：气泡正在显示的 kind、以及已经「渲染即消费」的 kind 都不再出卡。
+        // 判据是 kind（服务端条目没有 id），谁先渲染谁显示，同一条只出现一次。
+        const cards = suggestionCardsForPage(
+          getSuggestionItems(),
+          petState.active && petState.active.kind,
+          petState.state.dismissed,
+        )
           .map(normalizeSuggestion)
           .filter((card) => !!card.kind)
           .slice(0, 3)
