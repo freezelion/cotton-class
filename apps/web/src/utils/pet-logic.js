@@ -115,3 +115,23 @@ export function pickSuggestion(items, state, now) {
   }
   return null
 }
+
+/**
+ * 今天页旧建议卡的可渲染集合（§0.5.2 互斥判据）。
+ *
+ * 气泡与旧卡同一时刻只能显示一处，稳定键是 **kind**（服务端条目没有 id）：
+ *   · activeKind = 当前气泡正在显示的 kind → 旧卡跳过这条；
+ *   · dismissed = 已经「渲染即消费」的 kind（气泡渲染时也会写进去）→ 旧卡不再显示，
+ *     避免气泡 8 秒收回后同一条又在今天页冒出来（只出现一次、不重复）。
+ * 纯函数：不改入参，脏输入回落空数组。
+ */
+export function suggestionCardsForPage(items, activeKind, dismissed) {
+  const handled = new Set(Array.isArray(dismissed) ? dismissed : [])
+  const active = String(activeKind || '')
+  return (Array.isArray(items) ? items : [])
+    .filter((item) => item && typeof item === 'object' && item.kind)
+    .filter((item) => {
+      const kind = String(item.kind)
+      return kind !== active && !handled.has(kind)
+    })
+}

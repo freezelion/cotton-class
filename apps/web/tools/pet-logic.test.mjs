@@ -20,6 +20,7 @@ import {
   normalizePetState,
   pickSuggestion,
   resolvePress,
+  suggestionCardsForPage,
 } from '../src/utils/pet-logic.js'
 
 const IMPORTANT = ['sessions_low', 'missed_streak']
@@ -112,4 +113,30 @@ test('选建议：important 模式下只放两类默认启用的建议', () => {
   )
   assert.equal(out, null)
   assert.ok(IMPORTANT.includes('missed_streak'))
+})
+
+// §0.5.2：气泡与今天页旧卡互斥——同一 kind 只显示一处，谁先渲染谁显示。
+test('气泡与今天页旧卡按 kind 互斥，且已消费的不再渲染', () => {
+  const items = [
+    { kind: 'missed_streak', title: '篮球课连着 6 次没人打卡' },
+    { kind: 'sessions_low', title: '这周还有 3 节课没记呢' },
+  ]
+  // 气泡正显示第一条 → 旧卡只显示第二条
+  assert.deepEqual(
+    suggestionCardsForPage(items, 'missed_streak', []).map((x) => x.kind),
+    ['sessions_low'],
+  )
+  // 气泡已收回但该条已「渲染即消费」→ 旧卡仍然不显示（不会二次打扰）
+  assert.deepEqual(
+    suggestionCardsForPage(items, '', ['missed_streak']).map((x) => x.kind),
+    ['sessions_low'],
+  )
+  // 气泡显示第二条 → 旧卡只显示第一条
+  assert.deepEqual(
+    suggestionCardsForPage(items, 'sessions_low', []).map((x) => x.kind),
+    ['missed_streak'],
+  )
+  // 双方都无 → 两条都显示；脏输入不抛
+  assert.equal(suggestionCardsForPage(items, '', []).length, 2)
+  assert.deepEqual(suggestionCardsForPage(null, null, null), [])
 })
