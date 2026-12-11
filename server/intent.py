@@ -34,8 +34,11 @@ _WEEK_MAP = {"一": 0, "二": 1, "三": 2, "四": 3, "五": 4, "六": 5, "日": 
 # 带前缀的星期：`每周二四` / `周一和周三` / `星期一三五`
 _WEEK_PREFIX_RE = re.compile(r"(?:每周|每星期|周|星期)([%s1-7和、与及]+)" % _WEEK_CHARS)
 # 裸星期串：`二四` / `一三五`（前面不能是「周/每/数字/第十」等，避免误吞）
+# ⚠️ 2026-12-12：`天` 也是「周日」的同义词 ⇒ 「今天天气不错」被读成【周日】。
+#    但「今/明/昨/前/后 + 天」是时间词，不是星期 ⇒ 加负向前瞻。
 _WEEK_BARE_RE = re.compile(
-    r"(?<![周每\d第十])(?:[%s]{1,3}(?:[和、与及][%s]{1,3})*)" % (_WEEK_CHARS, _WEEK_CHARS))
+    r"(?<![周每\d第十])(?<![今明昨前后])[%s]{1,3}(?:[和、与及][%s]{1,3})*"
+    % (_WEEK_CHARS, _WEEK_CHARS))
 
 # 班级名引号：「篮球」/『英语阅读』/"创意美术"/'钢琴'
 _NAME_QUOTE_RE = re.compile(r"[「『“\"']([^」』”\"']{1,30})[」』”\"']")
@@ -347,6 +350,24 @@ def _find_people(text, members):
     return enrolled, warnings, spans
 
 
+# ★ 2026-12-12：班名必须**像课程名**（含课程/班级类词，或本身就是常见课程名）。
+#   否则「今天天气不错」→「气不错」、「帮我看看小棉下周的课」→「看看」
+#   都会被当成班名造出一张假课卡（用户点了「就这样」就会写脏数据）。
+_CLASS_WORD_RE = re.compile(
+    r"课|班|培训|辅导|课程|兴趣|教程|实验|教研|研修|工作坊|俱乐部|社团|"
+    r"钢琴|英语|数学|语文|美术|奥数|作文|书法|围棋|象棋|舞蹈|游泳|篮球|足球|"
+    r"羽毛球|乒乓|跆拳|机器人|编程|乐高|声乐|合唱|乐器|物理|化学|生物|地理|历史|"
+    r"国学|亲子|托育|早教|蒙氏"
+)
+
+
+def _looks_like_class_name(name):
+    """像课程名吗？引号里用户自己写的名字一律算数（用户明确指定）。"""
+    if not name:
+        return False
+    return bool(_CLASS_WORD_RE.search(name))
+
+
 def _extract_name(text, spans):
     """引号内文字优先；否则从剥掉时段/成员后的残句里取第一个非噪声 token。"""
     quoted = _NAME_QUOTE_RE.search(text)
@@ -385,6 +406,14 @@ def parse_rule(text, members):
     name = _extract_name(text, name_spans + day_spans + time_spans
                          + duration_spans + plan_spans)
     if not name:
+        return None
+    # ★ 2026-12-12：残句里随便一个词不算班名（避免「看看」「气不错」造出假课卡）
+    #   但**用户自己用引号指定的班名一律算数**（「「速算」每周二上午十点」不该被拦）。
+    if not _NAME_QUOTE_RE.search(text) and not _looks_like_class_name(name):
+        return None
+    # ★ 必须有课次线索（星期/时间/时长）才允许规则层出草案：
+    #   否则只会得到一张「只有名字、没有时间」的空壳卡。
+    if not (days or found_time or found_duration):
         return None
 
     hits = sum((
