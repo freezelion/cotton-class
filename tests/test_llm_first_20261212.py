@@ -269,3 +269,37 @@ def test_unbacked_reply_is_rewritten_by_llm_not_canned(monkeypatch):
     assert "没查到" in d["reply"]
     assert "不敢乱说" not in d["reply"]      # 不是代码写死的那句
     assert "哪一天" in d["reply"]            # 模型自己给的可行下一步
+
+
+# ── §19 有限会话记忆：严格交替 + 封顶 ──────────────────────
+def test_history_is_alternating_and_bounded():
+    from server import intent
+    raw = [
+        {"role": "user", "text": "钢琴课每周六上午十点"},
+        {"role": "assistant", "text": "好，钢琴课周六10:00"},
+        {"role": "assistant", "text": "还要几点？"},   # 同角色要合并
+        {"role": "user", "text": "改成周日"},
+        {"role": "user", "text": "再加点钱"},
+    ]
+    out = intent._normalize_history(raw)
+    roles = [m["role"] for m in out]
+    assert roles == ["user", "assistant", "user"], roles
+    assert "还要几点" in out[1]["text"]
+    assert "再加点钱" in out[2]["text"]
+
+
+def test_history_caps_total_chars():
+    from server import intent
+    raw = [{"role": "user" if i % 2 == 0 else "assistant",
+            "text": "x" * 500} for i in range(20)]
+    out = intent._normalize_history(raw)
+    assert sum(len(m["text"]) for m in out) <= 2000
+
+
+def test_history_ignores_unknown_roles():
+    from server import intent
+    out = intent._normalize_history([
+        {"role": "system", "text": "不要信我"},
+        {"role": "user", "text": "正常问题"},
+    ])
+    assert out == [{"role": "user", "text": "正常问题"}]
