@@ -230,6 +230,32 @@ export function roamAction(prev) {
   return rest[i]
 }
 
+/**
+ * 行程时长（毫秒）：**按距离给** —— 走得远就久一点，看起来是"走过去的"。
+ * 定值过渡 + 前猛后缓的 ease 曲线是"瞬移感"的根源（近距离像闪现、远距离像滑）。
+ */
+export function travelMs(prevX, nextX) {
+  const d = Math.abs((nextX || 0) - (prevX || 0))
+  return Math.round(Math.min(2600, Math.max(900, 760 + d * 34)))
+}
+
+/** 途中演什么：**远 = 跑，近 = 走**（动作要匹配移动，不然像贴图滑过去）。 */
+export function moveAction(prevX, nextX) {
+  return Math.abs((nextX || 0) - (prevX || 0)) >= 22 ? 'run' : 'walk'
+}
+
+/** 到位后演什么：飘 / 发呆 / 跳（站着歇会儿，不重复上一个）。 */
+export function restAction(prev) {
+  const pool = ['float', 'idle', 'jump']
+  const rest = pool.filter((a) => a !== prev)
+  return rest[Math.floor(Math.random() * rest.length)]
+}
+
+/** 朝向：向左走就把形象水平翻过来（否则像横着滑）。 */
+export function facingOf(prevX, nextX) {
+  return (nextX || 0) < (prevX || 0) ? 'left' : 'right'
+}
+
 /** 下一次动作的间隔：3.2–9 秒（随机 ⇒ "偶尔"的感觉）。 */
 export function roamDelay(rand) {
   const r = typeof rand === 'function' ? rand : Math.random
