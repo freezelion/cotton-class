@@ -98,6 +98,69 @@
       </view>
     </scroll-view>
 
+    <!-- ── 我的棉棉：可折叠养成区块（116 / P2，底部不新开页面）── -->
+    <view class="page-ai-chat__care">
+      <view
+        class="page-ai-chat__care-head"
+        role="button"
+        tabindex="0"
+        :aria-expanded="careOpen ? 'true' : 'false'"
+        :aria-label="'我的棉棉，' + stageLabel + ' · ' + moodLabel + ' · ' + petShells + ' 铃，' + (careOpen ? '收起' : '展开') + '养成面板'"
+        @click="toggleCare"
+        @keydown="onCareKey"
+      >
+        <text class="u-strong page-ai-chat__care-title">我的棉棉</text>
+        <text class="page-ai-chat__care-summary">{{ stageLabel }} · {{ moodLabel }} · {{ petShells }} 铃</text>
+      </view>
+
+      <view v-if="careOpen" class="page-ai-chat__care-body">
+        <view class="page-ai-chat__care-pet">
+          <!-- 可点元素一律 view：长按 400ms 抚摸，键盘 Enter/Space 同样可抚摸 -->
+          <view
+            class="page-ai-chat__care-tap"
+            :class="{ 'page-ai-chat__care-tap--hop': petHopping }"
+            role="button"
+            tabindex="0"
+            :aria-label="'抚摸棉棉，长按 400 毫秒或按回车，当前' + moodLabel"
+            @touchstart="onPetPressStart"
+            @touchend="onPetPressEnd"
+            @touchcancel="onPetPressCancel"
+            @mousedown="onPetPressStart"
+            @mouseup="onPetPressEnd"
+            @mouseleave="onPetPressCancel"
+            @keydown="onPetKey"
+          >
+            <image
+              class="page-ai-chat__care-img"
+              :src="careImage"
+              mode="aspectFit"
+              alt=""
+              aria-hidden="true"
+            />
+          </view>
+          <view class="page-ai-chat__care-info">
+            <text class="page-ai-chat__care-stage">{{ stageLabel }} · {{ moodLabel }}</text>
+            <text class="page-ai-chat__care-count">{{ petShells }} 铃</text>
+            <text class="page-ai-chat__care-hint" aria-live="polite">{{ careHint }}</text>
+          </view>
+        </view>
+
+        <view class="page-ai-chat__care-actions">
+          <view
+            class="page-ai-chat__care-feed"
+            :class="{ 'page-ai-chat__care-feed--off': !canFeed }"
+            role="button"
+            tabindex="0"
+            :aria-disabled="canFeed ? 'false' : 'true'"
+            :aria-label="canFeed ? '喂养棉棉，消耗 5 铃' : ('暂不能喂养，' + feedHintText)"
+            @click="onFeed"
+            @keydown="onFeedKey"
+          >{{ feeding ? '喂养中…' : '喂养（-5 铃）' }}</view>
+          <text v-if="!canFeed" class="page-ai-chat__care-no">{{ feedHintText }}</text>
+        </view>
+      </view>
+    </view>
+
     <!-- ── 常驻底部：说话 / 拍照 / 打字 ─────────────────────── -->
     <view class="page-ai-chat__composer">
       <view class="page-ai-chat__tools">
@@ -156,8 +219,11 @@
 
 <script>
 import {
-  apiConfirmIntent, apiDraftIntent, apiTranscribeAudio,
+  apiConfirmIntent, apiDraftIntent, apiGetPetState, apiPetAction, apiTranscribeAudio,
 } from '../../api/index.js'
+import {
+  feedHint, moodImage, moodLabel as moodName, stageLabel as stageName,
+} from '../../utils/pet-care.js'
 import {
   CREATE_ACTION, draftSummary, ensureIdempotencyKey, isDegradedDraft,
   needsSecondConfirm, parseTierFromError, restoreInputOnFailure, tierOfAction,
@@ -180,9 +246,37 @@ export default {
       context: '',
       scrollTop: 0,
       seq: 0,
+      // ── 养成面板（P2）──
+      careOpen: false,
+      petData: { stage: 'sprout', shells: 0, mood: 'smile', can_feed: false },
+      tmpMood: '',          // 抚摸/喂养的一次性表情，超时回到服务端情绪
+      careHint: '',         // 铃变化等可见反馈（不靠 toast）
+      petHopping: false,
+      petting: false,
+      feeding: false,
+      pressedPet: false,
+      pressedAt: 0,
     }
   },
   computed: {
+    stageLabel() {
+      return stageName(this.petData.stage)
+    },
+    moodLabel() {
+      return moodName(this.tmpMood || this.petData.mood)
+    },
+    careImage() {
+      return moodImage(this.tmpMood || this.petData.mood)
+    },
+    petShells() {
+      return Math.max(0, Number(this.petData.shells) || 0)
+    },
+    canFeed() {
+      return this.petData.can_feed === true && !this.feeding
+    },
+    feedHintText() {
+      return feedHint(this.petData)
+    },
     recordTimeText() {
       const seconds = Math.max(0, Number(this.recordSeconds) || 0)
       return Math.floor(seconds / 60) + ':' + ('0' + (seconds % 60)).slice(-2)
@@ -200,11 +294,15 @@ export default {
       this.context = '来自班级页 · 说一句或拍张课表'
       this.pushMessage('ai', 'ai', { text: '想建什么课？说一句，或者拍张课表给我。' })
     }
+    // §2.4：打开对话页 = 一次互动（每自然日只给 1 铃，服务端按 kind+日期去重）
+    this.reportInteraction('open_chat')
+    this.loadPetState()
   },
   onUnload() {
     if (isRecording()) stopRecording()
     this.clearRecordTimer()
     this.recording = false
+    this.clearPetTimers()
   },
   methods: {
     /* ── 消息流 ─────────────────────────────── */
@@ -253,6 +351,144 @@ export default {
       uni.navigateBack({
         fail: () => uni.switchTab({ url: '/pages/today/today' }),
       })
+    },
+
+    /* ── 我的棉棉（养成面板 · 116/P2）────────────── */
+
+    clearPetTimers() {
+      if (this._pressTimer) { clearTimeout(this._pressTimer); this._pressTimer = 0 }
+      if (this._moodTimer) { clearTimeout(this._moodTimer); this._moodTimer = 0 }
+      if (this._hopTimer) { clearTimeout(this._hopTimer); this._hopTimer = 0 }
+    },
+    /** 一次性表情：过了时长自动回到服务端情绪，不让 wink/celebrate 永久占位。 */
+    flashMood(mood, ms) {
+      this.tmpMood = mood
+      if (this._moodTimer) clearTimeout(this._moodTimer)
+      this._moodTimer = setTimeout(() => {
+        this.tmpMood = ''
+        this._moodTimer = 0
+      }, ms)
+    },
+    petHop() {
+      this.petHopping = true
+      if (this._hopTimer) clearTimeout(this._hopTimer)
+      this._hopTimer = setTimeout(() => {
+        this.petHopping = false
+        this._hopTimer = 0
+      }, 520)
+    },
+    applyPetData(data) {
+      if (!data || typeof data !== 'object') return
+      this.petData = Object.assign({}, this.petData, data)
+    },
+    /** 静默读状态：失败保持上一次值，不弹错、不转圈。 */
+    loadPetState() {
+      return apiGetPetState()
+        .then((res) => this.applyPetData(res && res.data))
+        .catch(() => {})
+    },
+    /** 静默上报互动：confirm 带草案幂等键，避免重试重复给铃。 */
+    reportInteraction(kind, dedupKey) {
+      const body = dedupKey ? { kind: kind, dedup_key: dedupKey } : { kind: kind }
+      return apiPetAction(body)
+        .then((res) => {
+          this.applyPetData(res && res.data)
+          return res
+        })
+        .catch(() => null)
+    },
+    toggleCare() {
+      this.careOpen = !this.careOpen
+      if (this.careOpen) this.loadPetState()
+    },
+    onCareKey(event) {
+      const key = event && event.key
+      if (key === 'Enter' || key === ' ' || key === 'Spacebar') {
+        if (event && event.preventDefault) event.preventDefault()
+        this.toggleCare()
+      }
+    },
+    onPetPressStart() {
+      if (this.petting || this.pressedPet) return
+      this.pressedPet = true
+      this.pressedAt = Date.now()
+      if (this._pressTimer) clearTimeout(this._pressTimer)
+      this._pressTimer = setTimeout(() => {
+        if (!this.pressedPet) return
+        this.pressedPet = false
+        this._pressTimer = 0
+        this.doPet()
+      }, 400)
+    },
+    onPetPressEnd() {
+      if (!this.pressedPet) return
+      const held = Date.now() - this.pressedAt
+      this.pressedPet = false
+      if (this._pressTimer) { clearTimeout(this._pressTimer); this._pressTimer = 0 }
+      // 本页没有「短按进对话页」的动作（已经在这里了）→ 短按也记一次抚摸。
+      // 长按的 400ms 定时器已经发过 doPet，这里不会再重复发。
+      if (held < 400) this.doPet()
+    },
+    onPetPressCancel() {
+      this.pressedPet = false
+      if (this._pressTimer) { clearTimeout(this._pressTimer); this._pressTimer = 0 }
+    },
+    onPetKey(event) {
+      const key = event && event.key
+      if (key === 'Enter' || key === ' ' || key === 'Spacebar') {
+        if (event && event.preventDefault) event.preventDefault()
+        this.doPet()
+      }
+    },
+    doPet() {
+      if (this.petting) return            // 请求进行中防连点
+      this.petting = true
+      this.petHop()
+      this.flashMood('wink', 900)
+      return apiPetAction({ kind: 'pet' })
+        .then((res) => {
+          const data = res && res.data
+          this.applyPetData(data)
+          this.careHint = data && data.gained > 0
+            ? '棉棉 +1 铃'
+            : ((data && data.message) || '棉棉很舒服')
+          this.petHop()                    // 铃变化可见：数字 + 棉棉动一下
+        })
+        .catch(() => {
+          this.careHint = ''               // 故障不可见：不弹 toast
+        })
+        .finally(() => { this.petting = false })  // 失败也恢复，绝不永久灰
+    },
+    onFeed() {
+      if (this.feeding) return             // 请求进行中防连点
+      if (!this.canFeed) {
+        this.careHint = this.feedHintText  // 不可喂必须有说明，不许点了没反应
+        return
+      }
+      this.feeding = true
+      this.flashMood('celebrate', 2000)
+      return apiPetAction({ kind: 'feed' })
+        .then((res) => {
+          const data = res && res.data
+          this.applyPetData(data)
+          if (data && data.gained < 0) {
+            this.careHint = '棉棉吃饱了，-5 铃'
+            this.petHop()
+          } else {
+            this.careHint = (data && data.message) || ''
+          }
+        })
+        .catch(() => {
+          this.careHint = ''
+        })
+        .finally(() => { this.feeding = false })
+    },
+    onFeedKey(event) {
+      const key = event && event.key
+      if (key === 'Enter' || key === ' ' || key === 'Spacebar') {
+        if (event && event.preventDefault) event.preventDefault()
+        this.onFeed()
+      }
     },
 
     /* ── 打字 ───────────────────────────────── */
@@ -401,6 +637,8 @@ export default {
           idempotency_key: card.idempotencyKey,
         })
         card.done = true
+        // §2.4：确认草案 = 一次互动 + 1 铃；按草案幂等键去重，失败静默不影响主链路
+        this.reportInteraction('confirm', card.idempotencyKey)
         this.pushMessage('ai', 'ai', { text: '安排好了，去班级页就能看到。' })
       } catch (err) {
         // 静默失败：卡还在、key 不变，用户可以再点一次重试
@@ -715,5 +953,161 @@ export default {
   margin-top: var(--cc-s-1);
   font-size: var(--cc-fs-note);
   color: var(--cc-text-2);
+}
+
+/* ── 我的棉棉：折叠头 44px 命中区，内容只在展开时占用高度 ── */
+.page-ai-chat__care {
+  margin: var(--cc-s-2) var(--cc-s-3) 0;
+  border: 1px solid var(--cc-line);
+  border-radius: var(--cc-r-md);
+  background-color: var(--cc-surface);
+  overflow: hidden;
+}
+
+.page-ai-chat__care-head {
+  display: flex;
+  align-items: center;
+  gap: var(--cc-s-2);
+  min-height: var(--cc-tap-md);
+  padding: 0 var(--cc-s-3);
+}
+
+/* 箭头用伪元素：不进可访问名，也不产生 24px 以下的可点子元素 */
+.page-ai-chat__care-head::after {
+  content: '⌄';
+  flex: 0 0 auto;
+  font-size: var(--cc-fs-lead);
+  font-weight: 700;
+  color: var(--cc-primary-deep);
+}
+
+.page-ai-chat__care-head[aria-expanded='true']::after {
+  content: '⌃';
+}
+
+.page-ai-chat__care-title {
+  flex: 0 0 auto;
+  font-size: var(--cc-fs-body);
+  color: var(--cc-text);
+}
+
+.page-ai-chat__care-summary {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: var(--cc-fs-note);
+  color: var(--cc-text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.page-ai-chat__care-body {
+  padding: var(--cc-s-3);
+  border-top: 1px solid var(--cc-line);
+}
+
+.page-ai-chat__care-pet {
+  display: flex;
+  align-items: center;
+  gap: var(--cc-s-3);
+}
+
+/* 60px 大号棉棉：只动 transform，尊重减弱动效 */
+.page-ai-chat__care-tap {
+  display: flex;
+  flex: 0 0 60px;
+  align-items: center;
+  justify-content: center;
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+  background-color: var(--cc-sky-1);
+  will-change: transform;
+}
+
+.page-ai-chat__care-tap--hop {
+  animation: cc-care-hop 520ms var(--cc-ease) both;
+}
+
+@keyframes cc-care-hop {
+  0% { transform: translateY(0) scale(1); }
+  40% { transform: translateY(-7px) scale(1.06); }
+  100% { transform: translateY(0) scale(1); }
+}
+
+.page-ai-chat__care-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.page-ai-chat__care-info {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.page-ai-chat__care-stage {
+  font-size: var(--cc-fs-body);
+  font-weight: 700;
+  color: var(--cc-text);
+}
+
+.page-ai-chat__care-count {
+  font-size: var(--cc-fs-sub);
+  font-weight: 700;
+  color: var(--cc-primary-deep);
+}
+
+.page-ai-chat__care-hint {
+  min-height: var(--cc-s-4);
+  font-size: var(--cc-fs-note);
+  color: var(--cc-text-2);
+  word-break: break-word;
+}
+
+.page-ai-chat__care-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--cc-s-2);
+  margin-top: var(--cc-s-3);
+}
+
+.page-ai-chat__care-feed {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 132px;
+  min-height: var(--cc-tap-md);
+  padding: 0 var(--cc-s-3);
+  border-radius: var(--cc-r-sm);
+  background-color: var(--cc-primary);
+  color: var(--cc-surface);
+  font-size: var(--cc-fs-body);
+  font-weight: 700;
+}
+
+.page-ai-chat__care-feed--off {
+  background-color: var(--cc-neutral-2);
+  color: var(--cc-text-disabled);
+}
+
+.page-ai-chat__care-no {
+  font-size: var(--cc-fs-note);
+  color: var(--cc-text-2);
+}
+
+.page-ai-chat__care-head:focus-visible,
+.page-ai-chat__care-tap:focus-visible,
+.page-ai-chat__care-feed:focus-visible {
+  outline: 2px solid var(--cc-primary);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page-ai-chat__care-tap--hop { animation: none !important; }
 }
 </style>
