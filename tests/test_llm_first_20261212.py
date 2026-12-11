@@ -303,3 +303,31 @@ def test_history_ignores_unknown_roles():
         {"role": "user", "text": "正常问题"},
     ])
     assert out == [{"role": "user", "text": "正常问题"}]
+
+
+# ── AI 不许谎称"已执行"（115 §5 / Hermes：声明只能来自工具返回值）──
+def test_write_claim_without_execution_is_detected():
+    from server import intent
+    assert intent._reply_claims_write_without_execution("已帮你改成周日啦", False)
+    assert not intent._reply_claims_write_without_execution("已帮你改成周日啦", True)
+    assert not intent._reply_claims_write_without_execution("钢琴课周六十点", False)
+
+
+def test_write_claim_is_rewritten_by_llm(monkeypatch):
+    from server import intent
+    _env(monkeypatch)
+    calls = []
+
+    def fake(t, m, family_id=None, history=None):
+        calls.append(t)
+        if len(calls) == 1:
+            return {"action": "reply", "reply": "好的，已经帮你改成周日啦。",
+                    "draft": {"name": "", "slots": [], "enrolledIds": []}}
+        return {"action": "reply",
+                "reply": "我还没真的改呢 —— 你说的是那门钢琴课对吧？要改我就先跟你确认一下。",
+                "draft": {"name": "", "slots": [], "enrolledIds": []}}
+
+    monkeypatch.setattr(intent, "call_llm_envelope", fake)
+    d = intent.build_draft({"text": "改成周日"}, MEMBERS, family_id="f1")
+    assert len(calls) == 2
+    assert "还没真的改" in d["reply"]
