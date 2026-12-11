@@ -11,7 +11,7 @@
         class="page-ai-chat__close"
         role="button"
         tabindex="0"
-        aria-label="退出对话页"
+        aria-label="× 退出对话页"
         @click="onClose"
         @keydown="onCloseKey"
       >×</view>
@@ -29,7 +29,7 @@
         v-for="msg in messages"
         :key="msg.id"
         class="page-ai-chat__row"
-        :class="msg.role === 'me' ? 'page-ai-chat__row--me' : 'page-ai-chat__row--ai'"
+        :class="rowClass(msg)"
       >
         <view v-if="msg.role === 'ai'" class="page-ai-chat__avatar" aria-hidden="true">
           <image
@@ -86,7 +86,7 @@
                   :class="{ 'page-ai-chat__draft-btn--danger': isRedCard(msg.card) }"
                   role="button"
                   tabindex="0"
-                  :aria-label="isRedCard(msg.card) ? '不可撤销，再确认一次' : '就这样，保存这份草案'"
+                  :aria-label="isRedCard(msg.card) ? '就这样，不可撤销，请再确认一次' : '就这样，保存这份草案'"
                   @click="onConfirm(msg.card)"
                   @keydown="onDraftKey(onConfirm, msg.card, $event)"
                 >{{ msg.card.busy ? '确认中…' : '就这样' }}</view>
@@ -105,7 +105,7 @@
           class="page-ai-chat__tool"
           role="button"
           tabindex="0"
-          :aria-label="recording ? '停止录音' : '说话录音，最多 15 秒'"
+          :aria-label="recording ? ('⏹ 停止 ' + recordTimeText + '，点停止') : '🎙 说话，录音最多 15 秒'"
           @click="onVoice"
           @keydown="onToolKey(onVoice, $event)"
         >{{ recording ? '⏹ 停止 ' + recordTimeText : '🎙 说话' }}</view>
@@ -113,7 +113,7 @@
           class="page-ai-chat__tool"
           role="button"
           tabindex="0"
-          aria-label="拍照或从相册选一张课表"
+          aria-label="📷 拍照，或从相册选一张课表"
           @click="onPhoto"
           @keydown="onToolKey(onPhoto, $event)"
         >📷 拍照</view>
@@ -121,7 +121,7 @@
           class="page-ai-chat__tool"
           role="button"
           tabindex="0"
-          aria-label="打字输入"
+          aria-label="⌨️ 打字输入"
           @click="focusInput"
           @keydown="onToolKey(focusInput, $event)"
         >⌨️ 打字</view>
@@ -217,6 +217,9 @@ export default {
     },
     isRedCard(card) {
       return !!(card && (card.tier === 'red' || card.warned))
+    },
+    rowClass(msg) {
+      return msg.role === 'me' ? 'page-ai-chat__row--me' : 'page-ai-chat__row--ai'
     },
     onInput(event) {
       this.inputText = event && event.detail ? String(event.detail.value || '') : ''

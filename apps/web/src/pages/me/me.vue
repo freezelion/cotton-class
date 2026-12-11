@@ -8,6 +8,9 @@
       <pet-mascot :mood="petMood" :bubble="petBubble" :badge="petBadge" @open="onPetOpen" @dismiss="onPetDismiss" @pet="onPetPetted" />
     </view>
 
+    <!-- Q9-3：今日总览条 -->
+    <overview-bar />
+
     <!-- ── 成员管理 ─────────────────────────────── -->
     <view class="u-card">
       <view class="u-card__head">
@@ -275,7 +278,8 @@ import FeedbackCard from '../../components/feedback-card/feedback-card.vue'
 import {
   loadPrefs, PREF_LABELS, PREF_OPTIONS, prefsFor, savePrefs,
 } from '../../utils/prefs.js'
-import { petMixin } from '../../utils/pet-suggestions.js'
+import { petMixin, setPetBubbleEnabled } from '../../utils/pet-suggestions.js'
+import { refreshTodayOverview } from '../../utils/today-overview.js'
 
 const APP_VERSION = '1.0.0'
 
@@ -343,7 +347,9 @@ export default {
   async onShow() {
     await loadPrefs()
     this.load()
+    setPetBubbleEnabled(true)
     this.onPetPageShow()
+    refreshTodayOverview()
     // 反馈列表是全局公开的 no-store 列表：重进页面重新拉一次，状态改动能及时看到
     const card = this.$refs.feedbackCard
     if (card && typeof card.reload === 'function') card.reload()
