@@ -1,0 +1,103 @@
+#!/usr/bin/env node
+/**
+ * 统一 AI 对话页纯逻辑单测（node --test，不依赖浏览器 / uni）。
+ *
+ * 任务书点名三块：红档二次确认判定 / 幂等键稳定性 / 失败不丢输入；
+ * 另加：degraded 判定、总览口径（与今天页共用）、服务端 tier 回显解析。
+ *
+ * 用法：cd apps/web && node --test tools/ai-chat-logic.test.mjs
+ */
+import test from 'node:test'
+import assert from 'node:assert/strict'
+
+import {
+  CREATE_ACTION,
+  draftSummary,
+  ensureIdempotencyKey,
+  isDegradedDraft,
+  isPendingSession,
+  needsSecondConfirm,
+  overviewCounts,
+  parseTierFromError,
+  restoreInputOnFailure,
+  tierOfAction,
+} from '../src/utils/ai-chat-logic.js'
+
+test('动作名只用服务端 SUPPORTED_ACTIONS 里的 create_class', () => {
+  assert.equal(CREATE_ACTION, 'create_class')
+})
+
+test('红档判定：create_class 在 affected>=5 时升红，未知动作 fail-closed 为红', () => {
+  assert.equal(tierOfAction('create_class', 1), 'yellow')
+  assert.equal(tierOfAction('create_class', 4), 'yellow')
+  assert.equal(tierOfAction('create_class', 5), 'red')
+  assert.equal(tierOfAction('draft_class', 1), 'yellow') // 服务端黄档清单成员
+  assert.equal(tierOfAction('made_up_action', 1), 'red') // 未登记动作 → 红兜底
+  assert.equal(tierOfAction('', 1), 'red')
+})
+
+test('二次确认：只有红档且还没警告过才需要再点一次', () => {
+  assert.equal(needsSecondConfirm('red', false), true)
+  assert.equal(needsSecondConfirm('red', true), false)
+  assert.equal(needsSecondConfirm('yellow', false), false)
+  assert.equal(needsSecondConfirm('', false), false)
+})
+
+test('幂等键稳定：同一张草案卡重试必须复用同一个 key', () => {
+  const card = {}
+  const a = ensureIdempotencyKey(card, 1700000000000, 'abc123')
+  const b = ensureIdempotencyKey(card, 1700000999999, 'zzzzzz')
+  assert.equal(b, a)
+  assert.match(a, /^1700000000000-abc123$/)
+  // 换一张卡才换 key
+  const other = {}
+  const c = ensureIdempotencyKey(other, 1700000000001, 'qwe')
+  assert.notEqual(c, a)
+})
+
+test('degraded：source=degraded 或 degraded=true 都算，空值也算', () => {
+  assert.equal(isDegradedDraft({ source: 'degraded' }), true)
+  assert.equal(isDegradedDraft({ degraded: true }), true)
+  assert.equal(isDegradedDraft(null), true)
+  assert.equal(isDegradedDraft({ name: '篮球', slots: [{ days: [1], time: '19:30' }] }), false)
+})
+
+test('失败不丢输入：用户没再输入时回填原文，已经补过字就保留新内容', () => {
+  assert.equal(restoreInputOnFailure('', '钢琴课 每周六 10:00'), '钢琴课 每周六 10:00')
+  assert.equal(restoreInputOnFailure('钢琴课 每周六 11:00', '钢琴课 每周六 10:00'), '钢琴课 每周六 11:00')
+  assert.equal(restoreInputOnFailure(null, '原话'), '原话')
+})
+
+test('总览口径与今天页一致：attended_count 或 attendees 任一有值即已打卡', () => {
+  assert.equal(isPendingSession({ attended_count: 0, attendees: [] }), true)
+  assert.equal(isPendingSession({ attended_count: 1, attendees: [] }), false)
+  assert.equal(isPendingSession({ attended_count: 0, attendees: [{ member_id: 'm1' }] }), false)
+  assert.equal(isPendingSession(null), false)
+})
+
+test('总览取不到数据只显示破折号，不猜数字', () => {
+  assert.deepEqual(overviewCounts(null, 2), { total: '—', pending: '—', confirmations: 2 })
+  assert.deepEqual(overviewCounts([{}, { attended_count: 1, attendees: [] }], 0), {
+    total: 2, pending: 1, confirmations: 0,
+  })
+})
+
+test('服务端 tier 回显：从 E_NEEDS_CONFIRM 的错误原文里读出 red', () => {
+  const msg = '需用户明确确认：tier=red；preview={"name":"钢琴"}'
+  assert.equal(parseTierFromError({ code: 'E_NEEDS_CONFIRM', message: msg }), 'red')
+  assert.equal(parseTierFromError({ code: 'E_NEEDS_CONFIRM', message: 'tier=yellow；preview={}' }), 'yellow')
+  assert.equal(parseTierFromError({ code: 'E_NETWORK', message: msg }), '')
+  assert.equal(parseTierFromError(null), '')
+})
+
+test('复述句含关键数字；degraded 不编造内容', () => {
+  const text = draftSummary({
+    name: '钢琴', slots: [{ days: [6], time: '10:00', duration: 90 }],
+    total_sessions: 8, enrolledIds: ['m1', 'm2'],
+  })
+  assert.match(text, /钢琴/)
+  assert.match(text, /10:00/)
+  assert.match(text, /90/)
+  assert.match(text, /8/)
+  assert.equal(draftSummary({ source: 'degraded' }), '我没看懂，能再说清楚一点吗')
+})
