@@ -28,6 +28,13 @@ export const apiGetClass = (classId) => get('/api/classes/' + classId)
 export const apiCreateClass = (body) => post('/api/classes', body)
 /** 意图草案：只读，后端不写库；唯一写路径仍是 apiCreateClass（用户点「完成，建课」）。 */
 export const apiDraftIntent = (body) => post('/api/intent/draft', body)
+/**
+ * 草案确认执行（P1 统一对话页）：action 只允许服务端 SUPPORTED_ACTIONS 里的 create_class。
+ * · 不传 confirm（或 false）→ 服务端 400 E_NEEDS_CONFIRM，错误原文带 tier/preview（预览用）。
+ * · confirm:true + idempotency_key → 真正执行，同 key 同内容 replay 不重复写。
+ * ⚠️ 红档必须先预览再让用户点第二次；失败由调用方静默吞掉，不弹 toast。
+ */
+export const apiConfirmIntent = (body) => post('/api/intent/confirm', body)
 
 /* ── 语音转写（P6-A U2）───────────────────────────────
    ⚠️ 故障静默：失败 / 未配置 / 401 一律 resolve(null)，由调用方无感处理。
