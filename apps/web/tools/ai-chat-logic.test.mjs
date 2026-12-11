@@ -184,11 +184,11 @@ test('memberHintText：0 人给提示，>0 给计数', () => {
 })
 
 /* ── ★ 2026-12-11 AI 界面自由游走 ───────────────────────── */
-test('roamSpot：位置在标题区内（含边距，不贴边/不出界）', () => {
+test('roamSpot：只在 title 条上左右移动（x 变、没有 y）', () => {
   for (let i = 0; i < 50; i += 1) {
     const p = roamSpot(() => Math.random())
-    assert.ok(p.x >= 8 && p.x <= 92, 'x=' + p.x)
-    assert.ok(p.y >= 0 && p.y <= 52, 'y=' + p.y)
+    assert.ok(p.x >= 4 && p.x <= 86, 'x=' + p.x)
+    assert.equal(p.y, undefined, '不应有纵向坐标（用户：不用上下）')
   }
 })
 test('roamSpot：随机源确定 ⇒ 同种子同结果（可复现）', () => {
@@ -196,9 +196,9 @@ test('roamSpot：随机源确定 ⇒ 同种子同结果（可复现）', () => {
   const b = roamSpot(() => 0.5)
   assert.deepEqual(a, b)
 })
-test('roamAction：不会连续两个相同动作', () => {
+test('roamAction：不会连续两个相同动作（跑/跳/走/飘 轮换）', () => {
   for (let i = 0; i < 30; i += 1) {
-    const prev = ['breath', 'hop', 'wave', 'idle'][i % 4]
+    const prev = ['run', 'jump', 'walk', 'float'][i % 4]
     assert.notEqual(roamAction(prev), prev)
   }
 })
