@@ -52,6 +52,39 @@ export function apiTranscribeAudio(filePath) {
     const header = {}
     const token = readSessionToken()
     if (token) header.Authorization = 'Bearer ' + token
+
+    // ★ §14A：H5 用 MediaRecorder 回退录音，产出 blob: URL；
+    //   uni.uploadFile 在 H5 不吃 blob: 路径 ⇒ 改走 fetch + FormData（同源 Cookie）。
+    //   原生（App/小程序）仍走下面的 uni.uploadFile，行为不变。
+    if (String(filePath).indexOf('blob:') === 0) {
+      if (typeof fetch !== 'function' || typeof FormData === 'undefined') {
+        resolve(null)
+        return
+      }
+      fetch(filePath).then((r) => r.blob()).then((blob) => {
+        const form = new FormData()
+        form.append('file', blob, 'audio.webm')
+        return fetch(buildUrl('/api/intent/transcribe'), {
+          method: 'POST',
+          body: form,
+          headers: header,
+          credentials: 'same-origin',
+        })
+      }).then((r) => {
+        if (!r.ok) throw new Error('transcribe status ' + r.status)
+        return r.json()
+      }).then((data) => {
+        // degraded=true 或空文本：静默，不写入输入框（与原生分支同口径）
+        if (!data || data.degraded) {
+          resolve(null)
+          return
+        }
+        const text = typeof data.text === 'string' ? data.text.trim() : ''
+        resolve(text ? { text: text } : null)
+      }).catch(() => resolve(null))
+      return
+    }
+
     uni.uploadFile({
       url: buildUrl('/api/intent/transcribe'),
       filePath: filePath,

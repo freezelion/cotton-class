@@ -279,7 +279,7 @@ import {
   needsSecondConfirm, parseTierFromError, restoreInputOnFailure, tierOfAction,
   needsMember, MEMBER_HINT, editFillText,
   selectableMembers, memberSelected, toggleMember, memberHintText,
-  roamSpot, roamDelay, travelMs, moveAction, restAction, facingOf,
+  roamSpot, roamDelay, travelMs, moveAction, restAction, facingOf, ocrNotice,
 } from '../../utils/ai-chat-logic.js'
 import { chooseCompressedImageBase64 } from '../../utils/image.js'
 import { isRecording, startRecording, stopRecording } from '../../utils/recorder.js'
@@ -665,7 +665,7 @@ export default {
       if (this.drafting) return
       const picked = await chooseCompressedImageBase64()
       if (!picked || !picked.base64) return   // 取消/失败静默，打字照常
-      this.pushMessage('me', 'photo', { path: picked.path, text: '一张课表照片' })
+      this.pushMessage('me', 'photo', { path: picked.path, text: '一张照片' })
       this.requestDraft({ image_base64: picked.base64 }, '')
     },
 
@@ -729,6 +729,12 @@ export default {
       try {
         const data = await apiDraftIntent(body)
         const draft = data && data.draft
+        // §14B：图片先 OCR 再判意图 —— **不是课表就只念原文，绝不建卡/写库**
+        const notice = ocrNotice(draft)
+        if (notice) this.pushMessage('ai', 'text', { text: notice })
+        const ocrIntent = draft && draft.intent
+        if (ocrIntent === 'read_text' || ocrIntent === 'unreadable') return
+
         if (isDegradedDraft(draft)) {
           this.pushMessage('ai', 'degraded', { text: '我没听清，再说一次？' })
           this.inputText = restoreInputOnFailure(this.inputText, originalText)

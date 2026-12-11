@@ -256,6 +256,26 @@ export function facingOf(prevX, nextX) {
   return (nextX || 0) < (prevX || 0) ? 'left' : 'right'
 }
 
+/**
+ * §14B：图片先 OCR 后要给用户的可见说明（**单一真相**，组件不做字符串拼接）。
+ * · create_class：只念原文，后面再跟草案卡
+ * · read_text：念原文 + 明确说"没建课"，把文字留在输入框供用户改
+ * · unreadable：照片上没读到文字
+ */
+export function ocrNotice(draft) {
+  if (!draft || typeof draft !== 'object') return ''
+  const intent = String(draft.intent || '')
+  const text = String(draft.ocrText || '').trim()
+  if (intent === 'unreadable') return '照片上没读到可辨认的文字，我没有建课。'
+  if (!text) return ''
+  const head = '我先读一下照片上的文字：\n' + text
+  if (intent === 'read_text') {
+    const why = String(draft.reason || '').trim() || '这看起来不是课表'
+    return head + '\n' + why + '，我没有建课。'
+  }
+  return head
+}
+
 /** 下一次动作的间隔：3.2–9 秒（随机 ⇒ "偶尔"的感觉）。 */
 export function roamDelay(rand) {
   const r = typeof rand === 'function' ? rand : Math.random

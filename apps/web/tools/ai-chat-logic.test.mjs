@@ -31,6 +31,7 @@ import {
   moveAction,
   restAction,
   facingOf,
+  ocrNotice,
   overviewCounts,
   parseTierFromError,
   restoreInputOnFailure,
@@ -236,4 +237,22 @@ test('restAction：到位后的动作不和上一个重复', () => {
 test('facingOf：向左走朝左、向右走朝右', () => {
   assert.equal(facingOf(60, 20), 'left')
   assert.equal(facingOf(20, 60), 'right')
+})
+
+/* ── §14B 图片先 OCR 再判意图 ── */
+test('ocrNotice：不是课表 → 念原文且明确没建课', () => {
+  const n = ocrNotice({ intent: 'read_text', ocrText: '张三 男 25岁', reason: '缺少每周周期线索' })
+  assert.ok(n.includes('张三 男 25岁'))
+  assert.ok(n.includes('我没有建课'))
+})
+
+test('ocrNotice：是课表 → 先念原文，不替用户下结论', () => {
+  const n = ocrNotice({ intent: 'create_class', ocrText: '钢琴课 每周六 10:00' })
+  assert.ok(n.includes('钢琴课'))
+  assert.ok(!n.includes('我没有建课'))
+})
+
+test('ocrNotice：读不到字 → 明确说没读到，不胡编', () => {
+  assert.equal(ocrNotice({ intent: 'unreadable', ocrText: '' }), '照片上没读到可辨认的文字，我没有建课。')
+  assert.equal(ocrNotice(null), '')
 })
