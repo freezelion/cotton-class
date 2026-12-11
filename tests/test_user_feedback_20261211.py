@@ -95,3 +95,37 @@ def test_no_regression_on_gating_semantics():
     """打卡对象不得退化成「全班都算应到」。"""
     # 期望：有人打过卡但不在应到名单里，也要显示（否则把记录藏起来）
     assert "attended" in ATTENDEES
+
+
+# ── 2026-12-11 第二轮：反馈 #3 +「大家的反馈改小字链接」──────
+LIST_PAGE = SRC / "pages/feedback-list/feedback-list.vue"
+PAGES_JSON = SRC / "pages.json"
+
+
+def test_feedback_list_is_a_link_not_inline_block():
+    """我的页只留一行小字链接，反馈列表不再常驻占空间。"""
+    assert "cc-feedback-card__link-row" in (SRC / "components/feedback-card/feedback-card.vue").read_text(encoding="utf-8")
+    card = (SRC / "components/feedback-card/feedback-card.vue").read_text(encoding="utf-8")
+    assert "cc-feedback-card__item" not in card      # 列表 markup 已搬走
+    assert "uni.navigateTo({ url: '/pages/feedback-list/feedback-list' })" in card
+
+
+def test_feedback_list_page_registered():
+    """新页已进 pages.json（挂了入口才叫做完）。"""
+    assert LIST_PAGE.exists()
+    assert "pages/feedback-list/feedback-list" in PAGES_JSON.read_text(encoding="utf-8")
+    assert "apiListFeedback" in LIST_PAGE.read_text(encoding="utf-8")
+
+
+def test_calendar_shows_three_items_per_cell():
+    """反馈 #3：每天内容显示不全 → 从 2 条提到 3 条，格子高度按内容放开。"""
+    c = CALENDAR
+    assert "slice(0, 3)" in c
+    assert "length > 3" in c
+    assert "min-height: 86px" in c
+
+
+def test_calendar_legend_sticks_to_bottom():
+    """反馈 #3：图例贴底，不随页面滚动上移。"""
+    assert "position: sticky" in CALENDAR
+    assert "bottom: calc(50px + env(safe-area-inset-bottom))" in CALENDAR

@@ -194,7 +194,7 @@ chmod 600 ~/.cotton-class/asr.env
 ```
 server/     后端（FastAPI：app / auth / pins / classes / sessions_gen / attendance / payments / settings / ical / feedback）
 apps/web/   uni-app 前端（H5/PWA + 微信小程序单码双端）
-tests/      pytest 用例（324 条）
+tests/      pytest 用例（328 条）
 tools/      质量门禁（脱敏 / 设计审计 / 对比度 / 可访问性 / 类名语义）
 scripts/    演示数据种子、演示家庭复原、反馈状态管理
 deploy/     Docker Compose + 反代示例
@@ -217,7 +217,7 @@ docs/       架构说明与截图
 ## 🧪 开发与质量门禁
 
 ```bash
-.venv/bin/python -m pytest -q                  # 324 条回归
+.venv/bin/python -m pytest -q                  # 328 条回归
 .venv/bin/python tools/sanitize_check.py       # 发布前脱敏门（真实人名/号段/内网信息）
 cd apps/web
 node tools/check-class-names.mjs               # 类名语义唯一
