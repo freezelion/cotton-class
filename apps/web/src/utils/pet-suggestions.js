@@ -52,6 +52,8 @@ export const petState = reactive({
   active: null,     // 当前展示的建议 {kind,text,also}
   bubble: '',       // 喂给组件 props.bubble；空 = 不显示
   badge: 0,         // 剩余条数（不含当前这条）
+  /** §7.2：今天页已有信息更全的旧建议卡 → 关掉气泡，避免同一条建议一屏出现两次。 */
+  bubbleEnabled: true,
   mood: 'smile',
   sessionKey: '',       // 会话 token 指纹：换账号立刻清空上一家庭的展示态
   state: readPetState(), // {dismissed,lastBubbleAt,mode}
@@ -96,6 +98,11 @@ export function hidePetBubble() {
 /** 每次切页都调一次；当前气泡还没收回时不重排、不重置 8s 计时。 */
 export function applyPetBubble(now) {
   const at = typeof now === 'number' ? now : nowMs()
+  // 本页已有建议卡（今天页）→ 不冒气泡；但仍照常 ensureSuggestions 供总览条计数
+  if (petState.bubbleEnabled === false) {
+    petState.bubble = ''
+    return
+  }
   if (petState.active) return
   const pick = pickSuggestion(petState.items, petState.state, at)
   petState.badge = Math.max(0, remainingCount() - 1)
@@ -149,6 +156,29 @@ export function loadPetBubble() {
   return ensureSuggestions().then(() => applyPetBubble(nowMs()))
 }
 
+/**
+ * §7.2 本页是否冒泡的开关。today 页 onShow 关掉；其余三个 tab 页打开。
+ * 关掉时立刻收回当前气泡，但不动 items（建议卡/总览条还要用）。
+ */
+export function setPetBubbleEnabled(enabled) {
+  petState.bubbleEnabled = !!enabled
+  if (!petState.bubbleEnabled) hidePetBubble()
+}
+
+/** 待确认条数：按 kind 去重计数（服务端条目没有 id，★唯一稳定键是 kind）。 */
+export function pendingSuggestionCount() {
+  const dismissed = new Set(petState.state.dismissed || [])
+  return petState.items.filter((item) => item && item.kind && !dismissed.has(item.kind)).length
+}
+
+/** 今天页旧建议卡被「知道了/去看」后，总览条的待确认数同步减一（按 kind）。 */
+export function markSuggestionHandled(kind) {
+  const key = String(kind || '')
+  if (!key) return
+  petState.state.dismissed = addDismissed(petState.state.dismissed, key)
+  writePetState()
+}
+
 /** 点「知道了」：用现成 api 函数标记已展示 + 本会话不再显示这条。 */
 export function dismissPetBubble() {
   const item = petState.active
@@ -172,7 +202,7 @@ export function reactPet(kind) {
 
 /**
  * 极简 mixin：四个 tab 页只需要在 hero 里换一个标签，并把本 mixin 挂上。
- * P0 没有 S2 对话页（属 P1），所以 onPetOpen 只做「打招呼」反馈，不跳不存在的页面。
+ * P1 起 onPetOpen 在「打招呼」反馈之外还会 navigateTo 统一 AI 对话页。
  */
 export const petMixin = {
   computed: {
@@ -182,7 +212,15 @@ export const petMixin = {
   },
   methods: {
     onPetPageShow() { return loadPetBubble() },
-    onPetOpen() { reactPet('greet') },
+    /** P1：棉棉短按 → 统一 AI 对话页；跳转失败静默（不用 <text>，不改组件）。 */
+    onPetOpen() {
+      reactPet('greet')
+      try {
+        uni.navigateTo({ url: '/pages/ai-chat/ai-chat' })
+      } catch (err) {
+        // 静默：对话页打不开也不影响本页
+      }
+    },
     onPetPetted() { reactPet('pet') },
     onPetDismiss() { dismissPetBubble() },
   },
