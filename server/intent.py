@@ -876,10 +876,20 @@ AGENT_SYSTEM_PROMPT = (
     "严禁编造；按名字对不上就留空并写进 warnings\n"
     "- 没提到的字段用 null / 空数组 / 空字符串，**不要编**\n"
     "- reply 用一句家常中文，短的像说话，别像客服模板\n"
+    "- **绝对不许编**：没查到的、不确定的、上下文里没有的，就直说"
+    "「我不知道」「我没查到」「这个我还不会」。**瞎编比说不知道糟糕得多**"
+    "—— 这是硬要求，不是建议\n"
     "\n"
-    "# 需要工具时（要查真实数据）\n"
+    "# 需要工具时（查真实数据 / 执行操作）\n"
     "输出：{\"action\":\"tool\", \"tool\":\"工具名\", \"args\":{...}}\n"
     "可用工具：\n"
+    "# 写操作（会改家里的数据）\n"
+    "- checkin：给课次打卡（绿档，直接执行）args: {session_id: 课次id, member_id?: 成员id}\n"
+    "- update_class：改班级（黄档，先预览再确认）args: {class_id, 字段名: 新值}\n"
+    "- archive_class：归档班级（红档，明确确认，历史保留）args: {class_id}\n"
+    "- **写操作必须能识别出是谁在做**：如果提示词里说「现在没有验过 PIN」，"
+    "就先输出 {\"action\":\"need_pin\", \"pending\":\"你想做的操作\"}，"
+    "让用户输完 PIN 再发一次 —— **不要假装已经做了**\n"
 )
 
 
@@ -1012,7 +1022,7 @@ def _parse_llm_envelope(content):
     args = raw.get("args")
     if not isinstance(args, dict):
         args = {}
-    if action not in ("create_class", "reply", "tool"):
+    if action not in ("create_class", "reply", "tool", "need_pin"):
         # 说了要用工具但没写 action ⇒ 当工具调用处理
         if tool:
             action = "tool"
@@ -1046,8 +1056,42 @@ def _parse_llm_envelope(content):
     return envelope
 
 
-def reply_draft(reply_text, ocr_text="", ocr_lines=None, reason=""):
-    """「回话型」草案：前端显示成一句话，**不出卡、不写库**。"""
+# 事实性回话护栏（用户红线：**不知道就不能编**）
+# 代码**不写死回答**（那会变成制式回复、把 AI 变笨）；只守流程：
+# 发现"事实性回话却没有任何工具/上下文凭据" ⇒ **打回给模型重写**，
+# 让它用家常话老实说不知道、并给一个可行的下一步 —— 话术始终是 LLM 自己的。
+_FACT_Q = re.compile(
+    r"(打卡|有没有|几节|几点|什么时候|哪天|多少|还剩|报了|上没上|哪门|哪个班)")
+
+
+def _reply_has_unbacked_fact(reply_text, tool_results, context_text):
+    """只判"有没有凭据"，不替模型写回答。"""
+    text = str(reply_text or "").strip()
+    if not text or not _FACT_Q.search(text):
+        return False
+    evidence = "\n".join([str(context_text or "")] +
+                         [str(x or "") for x in (tool_results or [])])
+    if not evidence.strip():
+        return True
+    # 回话里出现证据里没有的时刻或星期 ⇒ 视为无据
+    bad_time = [t for t in re.findall(r"\d{1,2}[:：]\d{2}", text)
+                if t.replace("：", ":") not in evidence.replace("：", ":")]
+    bad_week = [w for w in re.findall(r"周[一二三四五六日天]", text) if w not in evidence]
+    return bool(bad_time or bad_week)
+
+
+_REASK_PROMPT = (
+    "你上一条回答里说了具体事实，但工具并**没有查到这些数据**——那是你在编。\n"
+    "请重写：用你自己的家常话老实告诉用户「这个我没查到/我不知道」，"
+    "再给一个**能真正解决问题的下一步**（比如让用户说清是哪一天、"
+    "或让他去日历/课表看一眼、或让你换个工具再查）。\n"
+    "**不许再编任何时间、班名、打卡状态**。只输出 {\"action\":\"reply\", \"reply\":\"...\"}。"
+)
+
+
+def reply_draft(reply_text, ocr_text="", ocr_lines=None, reason="", **extra):
+    """「回话型」草案：前端显示成一句话，**不出卡、不写库**。
+    extra 可带 action / pending / pending_args / tier 等（PIN 闸门与确认分档用）。"""
     draft = empty_draft()
     draft["source"] = "llm"
     draft["action"] = "reply"
@@ -1060,11 +1104,12 @@ def reply_draft(reply_text, ocr_text="", ocr_lines=None, reason=""):
         draft["ocrLines"] = list(ocr_lines or [])
     if reason:
         draft["reason"] = reason
+    draft.update(extra)
     return draft
 
 
 # ── 编排：规则优先 → 模型 → degraded ──────────────────────
-def build_draft(body, members, family_id=None):
+def build_draft(body, members, family_id=None, principal=None):
     """★ §15 LLM 优先编排：
 
     照片 ⇒ ① 视觉 LLM 纯 OCR（只读文字，不判断）→ ② 文字进入同一个 LLM 判断
@@ -1109,6 +1154,7 @@ def build_draft(body, members, family_id=None):
 
     # ★ §17 工具回路：模型要查数据 ⇒ 执行只读工具 ⇒ 结果回喂 ⇒ 让它最终答复
     history = []
+    tool_results = []
     envelope = None
     for _round in range(3):
         envelope = call_llm_envelope(prompt_text, members,
@@ -1117,12 +1163,35 @@ def build_draft(body, members, family_id=None):
             break
         if envelope.get("action") != "tool":
             break
-        ok, result = agent_context.run_tool(
-            envelope.get("tool"), envelope.get("args"), family_id, members)
+        tool_name = str(envelope.get("tool") or "")
+        tool_args = envelope.get("args") or {}
+        write_spec = agent_context.write_tool(tool_name)
+        if write_spec:
+            # ★ 写操作：**没有 Principal 就先要 PIN**（用户拍板），绝不代执行
+            if not principal:
+                return reply_draft("这个操作要先确认是你本人 —— 请先输 PIN，再发一次。",
+                                   action="need_pin", pending=tool_name,
+                                   pending_args=tool_args)
+            tier = write_spec["tier"]
+            if tier in ("yellow", "red"):
+                ok, result = agent_context.run_write_tool(
+                    tool_name, tool_args, family_id, principal)
+                return reply_draft(
+                    "先给你看清楚：%s。确认无误就回复「确认执行」。" % result
+                    if ok else result,
+                    action="confirm", tier=tier, pending=tool_name,
+                    pending_args=tool_args)
+            ok, result = agent_context.run_write_tool(
+                tool_name, tool_args, family_id, principal)
+            return reply_draft(result, action="done", tier="green",
+                               pending=tool_name)
+        ok, result = agent_context.run_tool(tool_name, tool_args, family_id, members)
+        if ok:
+            tool_results.append(result)
         history = [{"role": "assistant",
                     "content": json.dumps({"action": "tool",
-                                           "tool": str(envelope.get("tool") or ""),
-                                           "args": envelope.get("args") or {}},
+                                           "tool": tool_name,
+                                           "args": tool_args},
                                           ensure_ascii=False)},
                    {"role": "user",
                     "content": "工具结果：\n%s" % (result if ok else "查不到：" + result)}]
@@ -1150,6 +1219,28 @@ def build_draft(body, members, family_id=None):
 
     if envelope.get("action") == "reply":
         reply = str(envelope.get("reply") or "").strip()
+        # ★ 事实性回话必须有据；没有依据的具体说法一律改"不知道"
+        ctx_text = ""
+        if family_id:
+            try:
+                ctx_text = agent_context.build_context(family_id, members)
+            except Exception:
+                ctx_text = ""
+        if _reply_has_unbacked_fact(reply, tool_results, ctx_text):
+            # 打回重写：让模型自己说"不知道"并给下一步（话术不写死）
+            for _retry in range(2):
+                re_envelope = call_llm_envelope(
+                    _REASK_PROMPT, members, family_id=family_id,
+                    history=[
+                        {"role": "assistant", "content": reply},
+                        {"role": "user", "content": _REASK_PROMPT},
+                    ])
+                if isinstance(re_envelope, dict) and re_envelope.get("action") == "reply":
+                    candidate = str(re_envelope.get("reply") or "").strip()
+                    if candidate and not _reply_has_unbacked_fact(
+                            candidate, tool_results, ctx_text):
+                        reply = candidate
+                        break
         head = ""
         if ocr_text:
             head = "我先读一下照片上的文字：\n" + ocr_text + "\n"

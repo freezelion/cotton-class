@@ -19,7 +19,7 @@ import re
 from fastapi import APIRouter, Body, Depends, Request
 from starlette.concurrency import run_in_threadpool
 
-from . import agent_guard, asr, auth, classes, db, deps, intent
+from . import agent_context, agent_guard, asr, auth, classes, db, deps, intent, principal
 from .helpers import ApiError
 from .intent import build_draft
 
@@ -100,18 +100,90 @@ def _draft_to_payload(draft):
 
 
 @router.post("/api/intent/draft")
-def intent_draft(body: dict = Body(default=None), ctx=Depends(deps.current_family)):
-    """根据描述产出建课草案；**不写业务表**，只补一条审计。"""
+def intent_draft(request: Request, body: dict = Body(default=None),
+                 ctx=Depends(deps.current_family)):
+    """根据描述产出草案/回话；**默认不写业务表**，只补一条审计。
+
+    ★ §18：请求头 X-Pin-Token（或 body.pin_token）有效 ⇒ 解析成 Principal，
+    写工具以该身份执行；没有 ⇒ 写操作只回 need_pin，让前端先要 PIN。
+    """
     body = body if isinstance(body, dict) else {}
     try:
         # 与 /api/me 同款查询：强制带 family_id，杜绝跨家庭成员混入。
         members = auth.list_members(ctx["family_id"])
-        draft = build_draft(body, members, family_id=ctx["family_id"])
+        who = principal.resolve(ctx["family_id"], members, request=request, body=body)
+        draft = build_draft(body, members, family_id=ctx["family_id"], principal=who)
     except Exception:
         _LOG.debug("草案生成失败，静默降级为空草案", exc_info=True)
         draft = intent.degraded_draft()
     _audit_draft(ctx, draft)
     return {"ok": True, "draft": draft}
+
+
+@router.post("/api/agent/confirm")
+def agent_confirm(request: Request, body: dict = Body(default=None),
+                  ctx=Depends(deps.current_family)):
+    """黄/红档写工具：先 preview，用户点「确认执行」后才真执行。
+
+    · 必须有 Principal（PIN 身份），否则 401 E_PIN_REQUIRED —— **写前先验身份**
+    · confirm=true 才执行；幂等键防重复写；审计落一条
+    """
+    body = body if isinstance(body, dict) else {}
+    if body.get("confirm") is not True:
+        raise ApiError(400, "E_NEEDS_CONFIRM", "需明确确认才能执行")
+    members = auth.list_members(ctx["family_id"])
+    who = principal.resolve(ctx["family_id"], members, request=request, body=body)
+    if not who:
+        raise ApiError(401, "E_PIN_REQUIRED", "写操作前请先输 PIN 确认身份")
+    tool = str(body.get("action") or "").strip()
+    spec = agent_context.write_tool(tool)
+    if not spec or spec["tier"] == "green":
+        raise ApiError(400, "E_ACTION_NOT_SUPPORTED", "这个动作不能走确认执行")
+    key = str(body.get("idempotency_key") or "").strip()
+    if not key:
+        raise ApiError(400, "E_IDEMPOTENCY_KEY_REQUIRED", "需要幂等键")
+
+    conn = None
+    cached = None
+    replay = False
+    try:
+        conn = db.connect()
+        cached, replay = agent_guard.idempotent(
+            conn, ctx["family_id"], key, tool, body)
+    except ApiError:
+        raise
+    except Exception:
+        conn = None
+    if replay and cached is not None:
+        _conn = None
+        try:
+            _conn = db.connect()
+            _write_audit(_conn, ctx["family_id"], who["member_id"],
+                         channel="agent_confirm", action=tool,
+                         preview=body, affected=1, confirmed=True)
+        except Exception:
+            pass
+        finally:
+            if _conn is not None:
+                _conn.close()
+        return {"ok": True, "result": cached, "replay": True}
+
+    ok, result = agent_context.run_write_tool(
+        tool, body.get("args") or {}, ctx["family_id"], who)
+    if not ok:
+        raise ApiError(400, "E_WRITE_FAILED", result)
+    if conn is not None:
+        try:
+            conn.execute(
+                "UPDATE idempotency_keys SET result_json=? WHERE key=? AND family_id=?",
+                (json.dumps({"result": result}, ensure_ascii=False), key,
+                 ctx["family_id"]))
+            conn.commit()
+        except Exception:
+            pass
+    _write_audit(ctx, who, channel="agent_confirm", action=tool,
+                 preview=body, affected=1, confirmed=True)
+    return {"ok": True, "result": result, "replay": False}
 
 
 @router.post("/api/intent/confirm")
