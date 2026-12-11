@@ -70,50 +70,9 @@
 <script>
 import { nowMs } from '../../utils/date.js'
 import { bubbleText, resolvePress } from '../../utils/pet-logic.js'
-
-const MOOD_SRC = {
-  smile: '/static/cotton/cotton_mascot_smile.webp',
-  wink: '/static/cotton/cotton_mascot_wink.webp',
-  sleep: '/static/cotton/cotton_mascot_sleep.webp',
-  celebrate: '/static/cotton/cotton_mascot_celebrate.webp',
-}
-
-/**
- * ★ 2026-12-11 分层改造：形象层按 mood 切换（千问 Image 2.1 生成，抠透明后统一落位）。
- * 后端 mood 词表：celebrate > happy > sleepy > hungry > smile（server/pet.py mood_of）
- * 前端瞬时状态：wink（眨眼）/ surprise（惊讶）/ angry（生气）/ curious（疑惑）
- */
-const CHAR_SRC = {
-  smile: '/static/cotton/pet_char_happy.webp',
-  happy: '/static/cotton/pet_char_happy.webp',
-  wink: '/static/cotton/pet_char_wink.webp',
-  sleep: '/static/cotton/pet_char_sleep_zzz.webp',
-  sleepy: '/static/cotton/pet_char_sleep_zzz.webp',
-  celebrate: '/static/cotton/pet_char_cheer_fist.webp',
-  cheer: '/static/cotton/pet_char_cheer_fist.webp',
-  hungry: '/static/cotton/pet_char_sad.webp',
-  sad: '/static/cotton/pet_char_sad.webp',
-  surprise: '/static/cotton/pet_char_surprise.webp',
-  angry: '/static/cotton/pet_char_angry.webp',
-  curious: '/static/cotton/pet_char_curious.webp',
-  default: '/static/cotton/pet_char_happy.webp',
-}
-const BG_SRC = '/static/cotton/pet_bg.webp'
-
-const MOOD_LABEL = {
-  smile: '开心',
-  happy: '开心',
-  wink: '眨眼',
-  sleep: '睡着了',
-  sleepy: '困了',
-  celebrate: '开心',
-  cheer: '加油',
-  hungry: '饿了',
-  sad: '委屈',
-  surprise: '惊讶',
-  angry: '生气',
-  curious: '疑惑',
-}
+/* ★ 2026-12-11 分层改造：mood→形象图 与背景层路径统一取自 utils/pet-care.js
+   （全站唯一真相；旧 cotton_mascot_*.webp 是角色+场景焊死的合并图，已弃用） */
+import { PET_BG, moodImage, moodLabel as petMoodLabel } from '../../utils/pet-care.js'
 
 export default {
   name: 'PetMascot',
@@ -139,20 +98,20 @@ export default {
   computed: {
     /** 形象层：按 mood 切换的表情图（分层后与背景层互相独立）。 */
     charSrc() {
-      // 待机眨眼：只在「开心」表情时短暂换成眨眼形象图（其它表情是语义状态，不该被覆盖）
-      if (this.blinking && (this.mood === 'smile' || this.mood === 'happy')) return CHAR_SRC.wink
-      return CHAR_SRC[this.mood] || CHAR_SRC.default
+      // 待机眨眼：只在「开心」时短暂换成眨眼形象图（其它表情是语义状态，不该被覆盖）
+      if (this.blinking && (this.mood === 'smile' || this.mood === 'happy')) return moodImage('wink')
+      return moodImage(this.mood)
     },
     /** 背景层：独立一张，慢速漂移。 */
     bgSrc() {
-      return BG_SRC
+      return PET_BG
     },
     moodSrc() {
       // 旧字段保留（外部可能还在引用）：指向形象层
       return this.charSrc
     },
     moodLabel() {
-      return MOOD_LABEL[this.mood] || MOOD_LABEL.smile
+      return petMoodLabel(this.mood)
     },
     /** 组件边界再截一次：即使父组件传超长文案也不会换行溢出。 */
     displayBubble() {
