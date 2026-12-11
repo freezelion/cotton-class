@@ -62,6 +62,65 @@ def test_tool_list_classes_and_balance_never_crash(make_family):
     assert not ok and "没有这个工具" in text
 
 
-def test_manifest_lists_read_only_tools_only():
+def test_manifest_lists_all_read_only_tools():
     names = [t["name"] for t in agent_context.tool_manifest()]
-    assert names == ["list_schedule", "list_classes", "list_balance"]
+    assert names == ["list_schedule", "list_classes", "list_balance",
+                     "get_weather", "get_news"]
+
+
+# ── 天气 / 新闻工具（mock 网络，绝不在测试里真发请求）─────────
+def test_weather_tool_uses_real_data(monkeypatch):
+    from server import agent_context as a
+
+    calls = []
+
+    def fake_json(url, timeout=8):
+        calls.append(url)
+        if "geocoding" in url:
+            return {"results": [{"name": "北京", "latitude": 39.9, "longitude": 116.4}]}
+        return {"current": {"temperature_2m": -9.2, "weather_code": 0},
+                "daily": {"temperature_2m_max": [-1.7],
+                          "temperature_2m_min": [-10.2]}}
+
+    monkeypatch.setattr(a, "_http_json", fake_json)
+    ok, text = a.run_tool("get_weather", {"city": "北京"}, None, [])
+    assert ok and "北京" in text and "-9.2" in text and "晴" in text
+    assert "geocoding" in calls[0] and "forecast" in calls[1]
+
+
+def test_weather_tool_without_city_asks_back(monkeypatch):
+    from server import agent_context as a
+    ok, text = a.run_tool("get_weather", {}, None, [])
+    assert ok and "哪个城市" in text
+
+
+def test_news_tool_parses_rss_titles(monkeypatch):
+    from server import agent_context as a
+    xml = ('''<?xml version="1.0"?><rss><channel><item><title>第一条新闻</title></item>
+        <item><title>第二条新闻</title></item></channel></rss>''').encode("utf-8")
+
+    class Resp:
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def read(self): return xml
+
+    monkeypatch.setattr(a.urllib.request, "urlopen", lambda *a, **k: Resp())
+    ok, text = a.run_tool("get_news", {}, None, [])
+    assert ok and "第一条新闻" in text and "第二条新闻" in text
+
+
+def test_weather_network_failure_is_honest(monkeypatch):
+    from server import agent_context as a
+
+    def boom(*a, **k):
+        raise OSError("no network")
+
+    monkeypatch.setattr(a.urllib.request, "urlopen", boom)
+    ok, text = a.run_tool("get_weather", {"city": "北京"}, None, [])
+    assert ok and "查不到" in text
+
+
+def test_manifest_now_has_weather_and_news():
+    from server import agent_context as a
+    names = [t["name"] for t in a.tool_manifest()]
+    assert "get_weather" in names and "get_news" in names
