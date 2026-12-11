@@ -3,7 +3,7 @@
  * 棉棉 P0 浏览器实测探针（不是门禁，是 §3 逐项取证）。
  *
  * 用假建议（40 字标题）拦截 /api/suggestions，实测：命中区、截断、reduced-motion、
- * 键盘可达、DOM 语义、长按、8s 收回、四页切换只请求一次、点「知道了」才标记。
+ * 键盘可达、DOM 语义、长按、8s 收回、四页切换只请求一次、渲染即消费（按 kind 标 shown）。
  *
  * 用法：先让 http://localhost:8300/ 指向最新 dist/build/h5，再 node tools/pet-probe.mjs
  */
@@ -186,16 +186,16 @@ const browser = await chromium.launch({ executablePath: CHROME, headless: true }
   await ctx.close()
 }
 
-/* ── 单独场景：8s 无人操作自动收回，且不算「已展示」 ─────────
-   刻意落在日历页：今天页原有建议卡会在渲染时自己标记 shown，
-   会污染"收回不标记"的计数（那是既有功能，不是气泡的行为）。 */
+/* ── 单独场景：8s 无人操作自动收回；渲染即消费 ⇒ 服务端仍标 shown ──
+   §0.5.2 定案：气泡与今天页旧卡谁先渲染谁消费，服务端频控语义不改。
+   刻意落在日历页，避免今天页旧卡参与计数。 */
 {
   const { ctx, p, net } = await makePage(browser, { reducedMotion: 'no-preference' })
   await gotoHash(p, 'calendar')
   await p.locator('.cc-pet__bubble-text').waitFor({ timeout: 6000 })
   await p.waitForTimeout(8500)
   const gone = await p.locator('.cc-pet__bubble-text').count()
-  check('8s 自动收回不标记 shown', gone === 0 && net.shown === 0,
+  check('8s 收回气泡，渲染即消费仍标 shown', gone === 0 && net.shown >= 1,
     `bubble节点=${gone} shownPOST=${net.shown}`)
   await ctx.close()
 }
