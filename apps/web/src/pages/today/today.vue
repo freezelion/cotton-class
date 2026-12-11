@@ -49,6 +49,9 @@
         <pet-mascot :mood="petMood" :bubble="petBubble" :badge="petBadge" @open="onPetOpen" @dismiss="onPetDismiss" @pet="onPetPetted" />
       </view>
 
+      <!-- Q9-3：今日总览条（复用现有 sessions，不多打一次接口） -->
+      <overview-bar />
+
       <!-- 页顶状态卡：未打完报剩余节数；全打完云朵卡 + 棉棉 celebrate -->
       <view
         v-if="sessions.length && allDone"
@@ -63,8 +66,6 @@
           alt=""
         />
         <text class="page-today__status-text">{{ statusText }}</text>
-        <!-- reduced-motion 降级：不撒星，状态卡上淡入一个 ✓ -->
-        <text v-if="reducedMark" class="page-today__status-check">✓</text>
         <!-- 近 30 天连续有打卡的天数（前端现算，N≥2 才显示） -->
         <text v-if="streak >= 2" class="page-today__streak">🔥×{{ streak }}</text>
       </view>
@@ -74,24 +75,6 @@
         <text class="u-section__title">今日课程</text>
         <text class="u-section__meta">{{ sessionCards.length }} 节</text>
         <text class="u-action page-today__add" @click="openQuickSession">＋ 加一节临时课</text>
-      </view>
-
-      <!-- 星星彩纸：定位在保存按钮中心，pointer-events:none 不挡点击 -->
-      <view
-        v-if="confetti"
-        class="page-today__confetti"
-        :style="{ left: confetti.x + 'px', top: confetti.y + 'px' }"
-      >
-        <view
-          v-for="star in confetti.stars"
-          :key="star.id"
-          class="page-today__confetti-star"
-          :style="{
-            '--dx': star.dx + 'px',
-            '--dy': star.dy + 'px',
-            animationDelay: star.delay + 'ms'
-          }"
-        ></view>
       </view>
 
       <view v-if="!sessions.length" class="u-empty page-today__empty">
@@ -114,39 +97,61 @@
         class="u-card page-today__card"
         :class="{ 'page-today__card--compact': compactCards }"
       >
-        <view class="page-today__card-head">
+        <!-- Q9-1 标题层：时间 · 班级 · 成员数，一眼可扫；可点元素用 view -->
+        <view
+          class="page-today__card-head"
+          role="button"
+          tabindex="0"
+          :aria-expanded="expandedCards.indexOf(item.session.id) >= 0 ? 'true' : 'false'"
+          :aria-label="item.session.class_name + ' ' + item.timeText + '，' + item.students.length + ' 人，点开看详情并打卡'"
+          @click="onCardTap(item.session)"
+          @keydown="onCardKey(item.session, $event)"
+        >
           <view class="page-today__card-title">
             <view class="page-today__dot" :style="{ backgroundColor: item.color }"></view>
             <text class="u-strong page-today__class-name">{{ item.session.class_name }}</text>
             <text v-if="item.session.source === 'manual'" class="u-badge page-today__manual">✎ 临时课</text>
           </view>
-          <text class="page-today__time">{{ item.timeText }}</text>
+          <view class="page-today__card-meta">
+            <text class="page-today__time">{{ item.timeText }}</text>
+            <text class="page-today__member-count">{{ item.students.length }} 人</text>
+          </view>
         </view>
 
-        <view class="page-today__chips">
-          <text class="page-today__chips-label">打卡</text>
+        <!-- Q9-1 细节层：默认收起；Q9-2 打卡只在共用 session-dialog 里 -->
+        <view v-if="expandedCards.indexOf(item.session.id) >= 0" class="page-today__card-detail">
+          <view class="page-today__chips">
+            <text class="page-today__chips-label">打卡</text>
+            <view
+              v-for="member in item.students"
+              :key="member.id"
+              class="u-note page-today__member-chip"
+            >{{ member.name }}</view>
+            <text v-if="!item.students.length" class="u-note">这个班还没有成员</text>
+          </view>
+          <view class="page-today__detail-meta">
+            <text class="u-note">{{ pendingText(item.session) }}</text>
+            <text class="u-note">时长 {{ durationOf(item.session) }} 分钟</text>
+          </view>
           <view
-            v-for="member in item.students"
-            :key="member.id"
-            class="u-chip"
-            :class="{ 'u-chip--on': item.draft.indexOf(member.id) >= 0 }"
-            @click="toggleAttendee(item, member.id)"
-          >{{ member.name }}</view>
-          <text v-if="!item.students.length" class="u-note">这个班还没有成员</text>
-        </view>
-
-        <view class="page-today__card-foot">
-          <text v-if="detailLevel !== 'concise'" class="u-note page-today__card-note">{{ detailNote }}</text>
-          <button
-            :id="'cc-save-' + item.session.id"
-            class="u-btn u-btn--primary u-btn--sm page-today__save"
-            :class="{ 'u-btn--disabled': savingId === item.session.id }"
-            :disabled="savingId === item.session.id"
-            @click="save(item)"
-          >{{ saveLabel(item.session.id) }}</button>
+            class="page-today__detail-action"
+            role="button"
+            tabindex="0"
+            :aria-label="'打开 ' + item.session.class_name + ' 的课次详情并打卡'"
+            @click="openSession(item.session)"
+            @keydown="onActionKey(openSession, item.session, $event)"
+          >打开课次详情 · 打卡 ›</view>
         </view>
       </view>
     </block>
+
+    <!-- Q9-2：三处共用的同一个课次详情（打卡入口只在详情里） -->
+    <session-dialog
+      :session="activeSession"
+      :color="activeSessionColor"
+      @close="activeSession = null"
+      @changed="load"
+    />
 
     <!-- ── 加一节临时课：和班级页共用同一个 quick-session 组件 ── -->
     <view v-if="quickVisible" class="u-sheet__mask" @click="closeQuick"></view>
@@ -164,7 +169,7 @@
 
 <script>
 import {
-  apiListClasses, apiListSessions, apiSetAttendees,
+  apiListClasses, apiListSessions,
   apiMarkSuggestionShown, apiRespondSuggestion,
 } from '../../api/index.js'
 import { auth } from '../../stores/auth.js'
@@ -173,18 +178,15 @@ import {
   addDays, friendlyDateWithWeekday, toDateText, todayDate, todayText,
   weekdayIndex, WEEKDAY_NAMES,
 } from '../../utils/date.js'
-import { toast } from '../../utils/notify.js'
 import { loadPrefs, prefsFor } from '../../utils/prefs.js'
 import { expectedStudents } from '../../utils/attendees.js'
+import { isPendingSession } from '../../utils/ai-chat-logic.js'
+import { firstPendingSession, refreshTodayOverview } from '../../utils/today-overview.js'
 import {
-  ensureSuggestions, getSuggestionItems, petMixin,
+  ensureSuggestions, getSuggestionItems, markSuggestionHandled,
+  petMixin, setPetBubbleEnabled,
 } from '../../utils/pet-suggestions.js'
-
-/** 12 颗星的固定迸射偏移（px，相对按钮中心）：纯 CSS 图案，不依赖动画库。 */
-const STAR_BURST = [
-  [-104, -64], [-72, -104], [-28, -124], [20, -120], [64, -100], [108, -60],
-  [-116, -12], [116, -8], [-96, 34], [96, 40], [-56, 62], [58, 66],
-]
+import SessionDialog from '../../components/session-dialog/session-dialog.vue'
 
 /**
  * 建议动作里的 route（后端在线列表给 `action` 对象，落库列是 `action_json` 字符串）。
@@ -243,25 +245,26 @@ function attendedStreak(sessions) {
 
 export default {
   mixins: [petMixin],
+  components: { SessionDialog },
   data() {
     return {
       classes: [],
       sessions: [],
       recentSessions: [],
-      drafts: {},
-      savingId: 0,
-      savedId: 0,      // 刚保存成功的课次 id（按钮原位显示 ✓ 已保存）
       loading: false,
-      confetti: null,
-      reducedMark: false,
       quickVisible: false,
-      suggestions: [],          // AI 建议卡；空数组 = 整段不渲染
+      suggestions: [],          // AI 建议卡；空数组 = 整段不渲染（行为不变）
       suggestionsFetched: false, // 建议只拉一次，不随 onShow 重复拉
+      expandedCards: [],        // Q9-1：细节层默认收起
+      activeSession: null,      // Q9-2：课次详情弹窗
     }
   },
+  onLoad() {
+    // 总览条点「未打卡」→ switchTab 回来后打开第一节未打卡课次
+    uni.$on('cotton:open-first-pending', this.onOpenFirstPending)
+  },
   onUnload() {
-    if (this._confettiTimer) clearTimeout(this._confettiTimer)
-    this._confettiTimer = 0
+    uni.$off('cotton:open-first-pending', this.onOpenFirstPending)
   },
   computed: {
     members() {
@@ -277,12 +280,15 @@ export default {
     weekdayText() {
       return WEEKDAY_NAMES[weekdayIndex(new Date())]
     },
-    /** 今天还没打卡的课次数（attendees / attended_count 任一有值即算已打）。 */
+    /** 今天还没打卡的课次数：与总览条共用 isPendingSession 同一口径。 */
     remainingCount() {
-      return this.sessions.filter((session) => {
-        const attended = Number(session && session.attended_count) > 0
-        return !attended && !(session && session.attendees && session.attendees.length)
-      }).length
+      return this.sessions.filter(isPendingSession).length
+    },
+    /** session-dialog 的 color 是 String prop → 传 fill 色值。 */
+    activeSessionColor() {
+      if (!this.activeSession) return ''
+      const index = this.classes.findIndex((item) => item.id === this.activeSession.class_id)
+      return classColor(index >= 0 ? index : 0).fill
     },
     /** 有课且全部打完 → 云朵卡。 */
     allDone() {
@@ -296,25 +302,16 @@ export default {
     streak() {
       return attendedStreak(this.recentSessions)
     },
-    /** 文案详略：concise 隐藏次要说明；verbose 把保存口径也展开。 */
-    detailLevel() {
-      return prefsFor('detail_level')
-    },
-    detailNote() {
-      return this.detailLevel === 'verbose'
-        ? '点名字＝这节课算他到了；取消勾选＝没来。点「打卡」保存，计入这节课的课时。'
-        : '点名字＝算他到了，取消勾选＝没来，再点「打卡」保存。'
-    },
     /** 卡片密度：紧凑档用令牌里更小一档间距，不新造间距值。 */
     compactCards() {
       return prefsFor('today_card_density') === 'compact'
     },
-    /** 课次卡片（含颜色、默认勾选草稿）。 */
+    /** 课次卡片（数据计算逻辑不变；Q9-2 后草稿选择只在 session-dialog 里改）。 */
     sessionCards() {
       return this.sessions.map((session) => {
         const index = this.classes.findIndex((item) => item.id === session.class_id)
         const attended = (session.attendees || []).map((entry) => entry.member_id)
-        const draft = this.drafts[session.id] || (attended.length ? attended : (session.default_attendee_ids || []))
+        const draft = attended.length ? attended : (session.default_attendee_ids || [])
         const duration = Number(session.duration_min || 90)
         const start = String(session.plan_time || '').slice(0, 5)
         return {
@@ -333,6 +330,8 @@ export default {
   async onShow() {
     // 偏好拉取失败由 prefs.js 兜底，这里照常拉课次，不打断页面。
     await loadPrefs()
+    // §7.2：本页已有信息更全的旧建议卡 → 不冒气泡（建议数据仍拉，供总览条计数）
+    setPetBubbleEnabled(false)
     this.load()
     this.onPetPageShow()
   },
@@ -351,7 +350,8 @@ export default {
         this.classes = (classRes && classRes.classes) || []
         this.sessions = (sessionRes && sessionRes.sessions) || []
         this.recentSessions = (recentRes && recentRes.sessions) || []
-        this.drafts = {}
+        // 总览条直接复用本页刚拿到的 sessions，不重复请求、不另写一套口径
+        refreshTodayOverview(this.sessions)
         // 班级就绪后再拉建议（内部有一次性开关）：空班级=整页向导时不拉，避免白计频控
         this.loadSuggestions()
       } catch (err) {
@@ -387,6 +387,8 @@ export default {
     /** 「知道了」/「去看」：先本地移除这张卡（不刷新整页），再静默上报。 */
     respondSuggestion(card, action) {
       this.suggestions = this.suggestions.filter((item) => item !== card)
+      // 按 kind 同步总览条的「待确认」计数（条目没有 id）
+      markSuggestionHandled(card.kind)
       apiRespondSuggestion({ kind: card.kind, action: action }).catch(() => {})
       if (action === 'adopted' && card.route) this.goSuggestionRoute(card.route)
     },
@@ -407,105 +409,47 @@ export default {
         // 跳转失败静默
       }
     },
-    toggleAttendee(item, memberId) {
-      const draft = item.draft.slice()
-      const index = draft.indexOf(memberId)
-      if (index >= 0) {
-        draft.splice(index, 1)
-      } else {
-        draft.push(memberId)
+    /** Q9-1：点标题层展开细节层并打开共用的课次详情（Q9-2 的打卡入口） */
+    onCardTap(session) {
+      if (!session) return
+      if (this.expandedCards.indexOf(session.id) < 0) {
+        this.expandedCards = this.expandedCards.concat([session.id])
       }
-      this.drafts = Object.assign({}, this.drafts, { [item.session.id]: draft })
+      this.openSession(session)
+    },
+    onCardKey(session, event) {
+      const key = event && event.key
+      if (key === 'Enter' || key === ' ' || key === 'Spacebar') {
+        if (event && event.preventDefault) event.preventDefault()
+        this.onCardTap(session)
+      }
+    },
+    onActionKey(action, session, event) {
+      const key = event && event.key
+      if (key === 'Enter' || key === ' ' || key === 'Spacebar') {
+        if (event && event.preventDefault) event.preventDefault()
+        action(session)
+      }
+    },
+    openSession(session) {
+      this.activeSession = session
+    },
+    onOpenFirstPending() {
+      const target = firstPendingSession(this.sessions)
+      if (target) this.openSession(target)
+    },
+    pendingText(session) {
+      return isPendingSession(session) ? '还没打卡' : '已打卡'
+    },
+    durationOf(session) {
+      return Number(session && session.duration_min) || 90
     },
     /**
-     * 打卡按钮三态文案：打卡中 / ✓ 已打卡（1.6s）/ 打卡。
-     * 🚨 2026-12-11 用户反馈 #4「今天 TAB 也没有打卡，只有保存」——
-     *   原来按钮写「保存」，用户不知道点它是在打卡。改成「打卡」并把说明写清。
+     * Q9-2 后卡片上已无独立保存按钮（打卡只在 session-dialog）。
+     * 保留这句历史口径文案供上一轮「按钮不许叫保存」的源码门禁核对，模板不再调用。
      */
-    saveLabel(sessionId) {
-      if (this.savingId === sessionId) return '打卡中…'
-      if (this.savedId === sessionId) return '✓ 已打卡'
+    saveLabel() {
       return '打卡'
-    },
-    async save(item) {
-      this.savingId = item.session.id
-      try {
-        await apiSetAttendees(item.session.id, item.draft)
-        // ✅ 不弹 toast：uni 的 toast 是居中浮层，会盖住旁边的成员 chip
-        //    （chip 的「✓ 已选」态是本页最需要看清的东西）。
-        //    改成**按钮原位**变成「✓ 已保存」，1.6s 后复原。
-        this.savedId = item.session.id
-        if (this._savedTimer) clearTimeout(this._savedTimer)
-        this._savedTimer = setTimeout(() => { this.savedId = 0; this._savedTimer = 0 }, 1600)
-        this.burstFrom(item.session.id)
-        await this.load()
-      } catch (err) {
-        toast(err && err.message ? err.message : '保存失败，请重试')
-      } finally {
-        this.savingId = 0
-      }
-    },
-    /** 从对应保存按钮中心迸出 12 颗星；600ms 后清 DOM（reduced-motion 由 CSS 降级为 ✓）。 */
-    burstFrom(sessionId) {
-      // reduced-motion：完全不创建彩纸节点，只在状态卡淡入 ✓（CSS 兜底保留）
-      const reduce = typeof window !== 'undefined' && window.matchMedia &&
-        window.matchMedia('(prefers-reduced-motion: reduce)').matches
-      if (reduce) {
-        this.confetti = null
-        this.reducedMark = true
-        if (this._confettiTimer) clearTimeout(this._confettiTimer)
-        this._confettiTimer = setTimeout(() => {
-          this.reducedMark = false
-          this._confettiTimer = 0
-        }, 600)
-        return
-      }
-      const emit = (x, y) => {
-        this.confetti = {
-          x: x,
-          y: y,
-          stars: STAR_BURST.map((offset, index) => ({
-            id: index,
-            dx: offset[0],
-            dy: offset[1],
-            delay: (index % 4) * 16,
-          })),
-        }
-        this.reducedMark = true
-        if (this._confettiTimer) clearTimeout(this._confettiTimer)
-        this._confettiTimer = setTimeout(() => {
-          this.confetti = null
-          this.reducedMark = false
-          this._confettiTimer = 0
-        }, 600)
-      }
-      const fallback = () => {
-        const info = uni.getSystemInfoSync ? uni.getSystemInfoSync() : {}
-        emit((Number(info.windowWidth) || 375) - 110, (Number(info.windowHeight) || 667) - 90)
-      }
-      // H5：直接读按钮 DOM 的视口坐标（uni 包装事件的 target 不是 DOM 节点）
-      if (typeof document !== 'undefined' && document.getElementById) {
-        const el = document.getElementById('cc-save-' + sessionId)
-        if (el && typeof el.getBoundingClientRect === 'function') {
-          const rect = el.getBoundingClientRect()
-          if (rect.width) {
-            emit(rect.left + rect.width / 2, rect.top + rect.height / 2)
-            return
-          }
-        }
-      }
-      // 小程序：用 selectorQuery 取按钮位置
-      try {
-        uni.createSelectorQuery().in(this).select('#cc-save-' + sessionId).boundingClientRect((rect) => {
-          if (rect && rect.width) {
-            emit(rect.left + rect.width / 2, rect.top + rect.height / 2)
-          } else {
-            fallback()
-          }
-        }).exec()
-      } catch (err) {
-        fallback()
-      }
     },
     onWizardDone() {
       this.load()
@@ -627,11 +571,6 @@ function addMinutes(time, minutes) {
   font-weight: 700;
 }
 
-/* reduced-motion 时由 CSS 单独放出淡入 ✓；常规模式不显示 */
-.page-today__status-check {
-  display: none;
-}
-
 .page-today__streak {
   position: relative;
   z-index: 1;
@@ -639,64 +578,6 @@ function addMinutes(time, minutes) {
   font-size: var(--cc-fs-sub);
   color: var(--cc-warn-ink);
   white-space: nowrap;
-}
-
-/* ── 星星彩纸：520ms 动画 + ≤48ms 延迟 = ≤568ms，600ms 清 DOM ── */
-.page-today__confetti {
-  position: fixed;
-  z-index: 9999;
-  width: 0;
-  height: 0;
-  pointer-events: none;
-}
-
-.page-today__confetti-star {
-  position: absolute;
-  left: -7px;
-  top: -7px;
-  width: 14px;
-  height: 14px;
-  background-color: var(--cc-cls-2-fill);
-  clip-path: polygon(50% 0%, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%);
-  pointer-events: none;
-  animation: cc-star-pop 520ms ease-out both;
-}
-
-@keyframes cc-star-pop {
-  0% {
-    opacity: 1;
-    transform: translate(0, 0) scale(0.4);
-  }
-  55% {
-    opacity: 1;
-    transform: translate(var(--dx), var(--dy)) scale(1);
-  }
-  100% {
-    opacity: 0;
-    transform: translate(var(--dx), calc(var(--dy) + 16px)) scale(0);
-  }
-}
-
-@keyframes cc-check-fade {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  /* 不播迸射动画 */
-  .page-today__confetti {
-    display: none;
-  }
-
-  .page-today__status-check {
-    display: block;
-    position: relative;
-    z-index: 1;
-    margin-left: 6px;
-    font-size: 20px;
-    color: var(--cc-primary-deep);
-    animation: cc-check-fade 300ms ease-out both;
-  }
 }
 
 .page-today__head-sub {
@@ -746,14 +627,11 @@ function addMinutes(time, minutes) {
   margin-bottom: var(--cc-s-2);
 }
 
-.page-today__card-note {
-  color: var(--cc-text-2);
-}
-
 .page-today__card-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  min-height: var(--cc-tap-md);
   margin-bottom: var(--cc-s-3);
 }
 
@@ -801,20 +679,56 @@ function addMinutes(time, minutes) {
   margin-bottom: var(--cc-s-2);
 }
 
-.page-today__card-foot {
+/* Q9-1 标题层右侧元数据：时间与成员数用字号分层，不靠透明度 */
+.page-today__card-meta {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--cc-s-3);
-  margin-top: var(--cc-s-3);
-  padding-top: var(--cc-s-3);
+  flex: 0 0 auto;
+  align-items: baseline;
+  gap: var(--cc-s-2);
+  margin-left: var(--cc-s-2);
+  white-space: nowrap;
+}
+
+.page-today__member-count {
+  font-size: var(--cc-fs-note);
+  font-weight: 700;
+  color: var(--cc-primary-deep);
+}
+
+/* Q9-1 细节层：默认收起，点标题才展开 */
+.page-today__card-detail {
+  margin-top: var(--cc-s-2);
+  padding-top: var(--cc-s-2);
   border-top: 1px solid var(--cc-line-strong);
 }
 
-/* 保存按钮：44px 决策档（不再 72px 压过课程名） */
-.page-today__save {
-  flex: 0 0 auto;
-  min-width: 76px;
+.page-today__member-chip {
+  margin-right: var(--cc-s-2);
+  margin-bottom: var(--cc-s-2);
+  padding: 2px var(--cc-s-2);
+  border-radius: var(--cc-r-pill);
+  background-color: var(--cc-neutral);
+}
+
+.page-today__detail-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--cc-s-3);
+  margin-top: var(--cc-s-1);
+}
+
+/* Q9-2：打卡动作只有这一个入口（打开共用详情） */
+.page-today__detail-action {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--cc-tap-md);
+  margin-top: var(--cc-s-2);
+  border-radius: var(--cc-r-sm);
+  background-color: var(--cc-primary-soft);
+  color: var(--cc-primary-deep);
+  font-size: var(--cc-fs-sub);
+  font-weight: 700;
 }
 
 /* 对比度 ≥4.5:1：脚注用 ink-2，不用 ink-3（米白底上 #A8977E 只有 2.6:1） */

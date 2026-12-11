@@ -5,7 +5,6 @@
       class="cc-overview__item"
       role="button"
       tabindex="0"
-      aria-label="查看今天的课次"
       @click="goToday"
       @keydown="onKey(goToday, $event)"
     >
@@ -19,7 +18,6 @@
       class="cc-overview__item cc-overview__item--alert"
       role="button"
       tabindex="0"
-      :aria-label="counts.pending + ' 节没打卡，点开第一节课补打卡'"
       @click="goPending"
       @keydown="onKey(goPending, $event)"
     >
@@ -33,7 +31,6 @@
       class="cc-overview__item"
       role="button"
       tabindex="0"
-      aria-label="看看待确认的 AI 建议"
       @click="goConfirm"
       @keydown="onKey(goConfirm, $event)"
     >

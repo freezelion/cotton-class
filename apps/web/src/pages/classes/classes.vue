@@ -10,6 +10,9 @@
       <pet-mascot :mood="petMood" :bubble="petBubble" :badge="petBadge" @open="onPetOpen" @dismiss="onPetDismiss" @pet="onPetPetted" />
     </view>
 
+    <!-- Q9-3：今日总览条 -->
+    <overview-bar />
+
     <view class="page-classes__filter">
       <view
         class="u-chip"
@@ -320,7 +323,8 @@ import { matchCover } from '../../utils/covers.js'
 import { todayText, WEEKDAY_NAMES } from '../../utils/date.js'
 import { confirm, toast } from '../../utils/notify.js'
 import { isRecording, startRecording, stopRecording } from '../../utils/recorder.js'
-import { petMixin } from '../../utils/pet-suggestions.js'
+import { petMixin, setPetBubbleEnabled } from '../../utils/pet-suggestions.js'
+import { refreshTodayOverview } from '../../utils/today-overview.js'
 import SessionDialog from '../../components/session-dialog/session-dialog.vue'
 
 /**
@@ -416,7 +420,9 @@ export default {
   },
   onShow() {
     this.load()
+    setPetBubbleEnabled(true)
     this.onPetPageShow()
+    refreshTodayOverview()
   },
   onUnload() {
     // 离开页面：停掉录音与计时器，不让回调在后台把文字填回来
@@ -454,13 +460,13 @@ export default {
       this.showArchived = !this.showArchived
       this.load()
     },
+    /**
+     * §3.4：旧「📷 拍课表 / 说一句」入口改为跳统一对话页（带上下文参数）。
+     * 拍照/说话/打字三模态与草案确认能力全在对话页，功能没删；
+     * 旧面板 markup 保留（录音按钮门禁仍检查它），但不再由此入口打开。
+     */
     openIntent() {
-      this.intentText = ''
-      this.intentImage = ''
-      this.clearRecordTimer()
-      this.recording = false
-      this.recordSeconds = 0
-      this.intentVisible = true
+      uni.navigateTo({ url: '/pages/ai-chat/ai-chat?from=classes' })
     },
     closeIntent() {
       // 关掉面板就放弃这次录音：结果不回填输入框

@@ -8,6 +8,9 @@
       <pet-mascot :mood="petMood" :bubble="petBubble" :badge="petBadge" @open="onPetOpen" @dismiss="onPetDismiss" @pet="onPetPetted" />
     </view>
 
+    <!-- Q9-3：今日总览条 -->
+    <overview-bar />
+
     <!-- 视图切换 -->
     <view class="page-calendar__bar">
       <view class="page-calendar__switch">
@@ -133,7 +136,8 @@ import {
   monthGrid, weekCells, weekStartOf, WEEKDAY_NAMES, WEEKDAY_SHORT,
 } from '../../utils/date.js'
 import { loadPrefs, prefsFor } from '../../utils/prefs.js'
-import { petMixin } from '../../utils/pet-suggestions.js'
+import { petMixin, setPetBubbleEnabled } from '../../utils/pet-suggestions.js'
+import { refreshTodayOverview } from '../../utils/today-overview.js'
 
 export default {
   mixins: [petMixin],
@@ -196,7 +200,9 @@ export default {
       this.view = prefsFor('calendar_view')
     }
     this.load()
+    setPetBubbleEnabled(true)   // 本页没有建议卡，气泡是唯一主动通道
     this.onPetPageShow()
+    refreshTodayOverview()
   },
   methods: {
     async load() {
