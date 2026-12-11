@@ -30,13 +30,21 @@ def _pay(fam, class_id, amount, paid_at=None):
 
 
 def _first_session(fam, class_id):
+    """取这个班的第一条课次。
+
+    ⚠️ 2026-12-12 修：原来只查「今天→明天」⇒ 课在周一/三/五时，
+    碰上今天不是其中一天就没有课次 ⇒ IndexError（**与实现无关的偶发红**，
+    改动前也会红）。改成查未来 21 天窗口，取第一条 —— 不依赖当天是星期几。
+    """
     today = helpers.today()
     resp = fam["client"].get(
         "/api/sessions?from=%s&to=%s&class_id=%d"
-        % (today.isoformat(), (today + timedelta(days=1)).isoformat(), class_id),
+        % (today.isoformat(), (today + timedelta(days=21)).isoformat(), class_id),
         headers=fam["headers"])
     assert resp.status_code == 200, resp.text
-    return resp.json()["sessions"][0]
+    sessions = resp.json()["sessions"]
+    assert sessions, "未来 21 天内应有课次"
+    return sessions[0]
 
 
 # ── 无课时班 → 「不限」────────────────────────────────────

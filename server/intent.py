@@ -649,6 +649,37 @@ def ocr_image(image_b64):
     return {"text": text, "lines": lines}
 
 
+def _fix_days_from_source(draft, source_text):
+    """★ 星期坐标系纠偏：模型常按 JS 习惯给 0=周日 ⇒ 「每周六」被写成 days=[6]（=周日）。
+    应用约定是 0=周一…6=周日（六=5）。**原文里的星期词才是权威** ⇒ 原文有明确星期时直接纠正。
+    只在能确凿对上时改，并在 warnings 里记一笔（不静默改写）。"""
+    if not isinstance(draft, dict):
+        return draft
+    days, spans = _find_days(str(source_text or ""))
+    if not days:
+        return draft
+    slots = draft.get("slots") or []
+    changed = False
+    for slot in slots:
+        if not isinstance(slot, dict):
+            continue
+        model_days = slot.get("days")
+        if not isinstance(model_days, list) or not model_days:
+            continue
+        if sorted(int(d) for d in model_days if isinstance(d, int)) == days:
+            continue
+        slot["days"] = list(days)
+        changed = True
+    if changed:
+        warnings = draft.get("warnings")
+        if not isinstance(warnings, list):
+            warnings = []
+        warnings.append("星期按原文校正为 %s" % ("、".join(
+            ["周一", "周二", "周三", "周四", "周五", "周六", "周日"][d] for d in days)))
+        draft["warnings"] = warnings
+    return draft
+
+
 def call_llm(text, members, image_b64=None):
     """建课草案（**只用文字**，图像先经 ocr_image 转成文字）。
     模型未配 → None（不发网络）；调用失败 → None（不抛异常）。"""
@@ -674,7 +705,8 @@ def call_llm(text, members, image_b64=None):
         "你是班级建课助手。只输出一个 JSON 对象，不要解释文字、不要 markdown 代码块。"
         "字段：name(字符串), institution(字符串), mode(sessions 或 unlimited), "
         "total_sessions(整数或 null), price_cny(数字或 null), "
-        "enrolledIds(字符串数组), slots(数组，元素含 days(0-6 整数数组), "
+        "enrolledIds(字符串数组), slots(数组，元素含 days(整数数组，★坐标系 0=周一、1=周二、"
+        "2=周三、3=周四、4=周五、5=周六、6=周日；不要用 0=周日的 JS 习惯), "
         "time(HH:MM 字符串), duration(整数分钟), defaultAttendeeIds(字符串数组)), "
         "confidence(0 到 1 的数字), source(固定 llm), warnings(字符串数组)。"
         + roster
@@ -687,6 +719,7 @@ def call_llm(text, members, image_b64=None):
     draft = _parse_llm_content(content)
     if draft is None:
         return None
+    draft = _fix_days_from_source(draft, text)
     return sanitize_draft(draft, members)
 
 
