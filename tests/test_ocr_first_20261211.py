@@ -101,3 +101,26 @@ def test_text_only_path_is_unchanged(monkeypatch):
     assert d["name"] == "篮球"
     assert "ocrText" not in d
     assert "intent" not in d
+
+
+# ── 星期坐标系纠偏（模型按 JS 习惯给 0=周日）────────────────
+def test_days_corrected_from_source_text():
+    d = intent.empty_draft()
+    d["slots"] = [{"days": [6], "time": "10:00", "duration": 90}]
+    intent._fix_days_from_source(d, "钢琴课 每周六 10:00")
+    assert d["slots"][0]["days"] == [5]          # 5 = 周六（0=周一）
+    assert any("校正" in w for w in d.get("warnings") or [])
+
+
+def test_days_not_touched_when_source_has_no_weekday():
+    d = intent.empty_draft()
+    d["slots"] = [{"days": [6], "time": "10:00", "duration": 90}]
+    intent._fix_days_from_source(d, "钢琴课 10:00")
+    assert d["slots"][0]["days"] == [6]          # 原文没提星期 ⇒ 不动
+
+
+def test_days_corrected_for_multiple_weekdays():
+    d = intent.empty_draft()
+    d["slots"] = [{"days": [1, 3], "time": "19:30", "duration": 90}]
+    intent._fix_days_from_source(d, "奥数班 每周二四 19:30")
+    assert d["slots"][0]["days"] == [1, 3]        # 二=1 四=3（本来就是对的，不动）
