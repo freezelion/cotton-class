@@ -23,6 +23,7 @@ from .feedback import router as feedback_router
 from .intent_routes import router as intent_router
 from .members_routes import router as members_router
 from .payments import router as payments_router
+from .pet_routes import router as pet_router
 from .pins import router as pins_router
 from .sessions_gen import router as sessions_router
 from .settings import router as settings_router
@@ -96,6 +97,8 @@ app.include_router(intent_router)
 app.include_router(suggest_router)
 # 界面偏好（P4-A / U2）：两条路由均按 family_id 隔离、需登录，不进公开白名单。
 app.include_router(ui_prefs_router)
+# 宠物养成（116 / P2）：三条路由均按 family_id 隔离、需登录，不进公开白名单。
+app.include_router(pet_router)
 
 @app.get("/api/health")
 def health():

@@ -197,3 +197,112 @@ def test_stage_changed_when_crossing_threshold(db_env):
         assert ball["stage"] == "ball"
     finally:
         conn.close()
+
+
+# ── 10. 路由：无身份一律 401，不许带数据 ────────────────
+def test_pet_routes_require_login(client):
+    for resp in (
+        client.get("/api/pet/state"),
+        client.post("/api/pet/action", json={"kind": "pet"}),
+        client.get("/api/pet/events", params={"days": 7}),
+    ):
+        assert resp.status_code in (401, 403)
+        assert "shells" not in resp.text
+        assert "stage" not in resp.text
+
+
+# ── 11. 越权：两套家庭凭据读数互不相同 ─────────────────
+def test_cross_family_state_is_isolated(client, make_family):
+    """两个家庭各有自己的 member；读数必须不同（不是断言对方为 0）。"""
+    family_a = make_family(names=("甲家娃",))
+    family_b = make_family(names=("乙家娃",))
+    conn = db.connect()
+    try:
+        # 服务端只认本家庭 owner 成员（注册时自动补的「我」），请求体传谁都不算
+        owner_a = conn.execute(
+            "SELECT id FROM members WHERE family_id = ? AND is_owner = 1 LIMIT 1",
+            (family_a["family_id"],)).fetchone()["id"]
+        owner_b = conn.execute(
+            "SELECT id FROM members WHERE family_id = ? AND is_owner = 1 LIMIT 1",
+            (family_b["family_id"],)).fetchone()["id"]
+        with db.transaction(conn):
+            # 甲家：7 个自然日 + 8 铃；乙家：1 天 + 0 铃
+            now = time.time()
+            for i in range(7):
+                _insert_event(conn, owner_a, "checkin",
+                              db.to_time_str(_day_offset(now, i)))
+            _seed_shadows(conn, owner_a, 8)
+            _insert_event(conn, owner_b, "checkin", db.now_str())
+    finally:
+        conn.close()
+
+    state_a = client.get("/api/pet/state",
+                         headers=family_a["headers"]).json()["data"]
+    state_b = client.get("/api/pet/state",
+                         headers=family_b["headers"]).json()["data"]
+    assert state_a["stage"] != state_b["stage"]
+    assert state_a["shells"] != state_b["shells"]
+    assert state_a["shells"] == 8 and state_a["stage"] == "puff"
+    assert state_b["shells"] == 0 and state_b["stage"] == "sprout"
+    # 请求体里塞别人的 member_id 也拿不到对方状态
+    forged = client.post("/api/pet/action",
+                         json={"kind": "pet", "member_id": family_a["member_ids"][0]},
+                         headers=family_b["headers"]).json()["data"]
+    assert forged["shells"] == state_b["shells"] or forged["shells"] == 1
+
+
+# ── 12. 主动交互上报：open_chat / confirm / checkin ─────
+def test_interaction_reporting_via_action(client, register, login):
+    register()
+    headers = auth_headers(login())
+    first = client.post("/api/pet/action", json={"kind": "open_chat"},
+                        headers=headers).json()["data"]
+    second = client.post("/api/pet/action", json={"kind": "open_chat"},
+                         headers=headers).json()["data"]
+    assert first["gained"] == 1 and second["gained"] == 0
+    confirm = client.post("/api/pet/action",
+                          json={"kind": "confirm", "dedup_key": "draft-key-1"},
+                          headers=headers).json()["data"]
+    assert confirm["gained"] == 1
+    again = client.post("/api/pet/action",
+                        json={"kind": "confirm", "dedup_key": "draft-key-1"},
+                        headers=headers).json()["data"]
+    assert again["gained"] == 0
+    gains = []
+    for _ in range(4):
+        gains.append(client.post("/api/pet/action", json={"kind": "checkin"},
+                                 headers=headers).json()["data"]["gained"])
+    assert gains == [1, 1, 1, 0]
+
+
+# ── 13. 事件端点：字段白名单 + 天数钳制 ────────────────
+def test_events_endpoint_shape(client, register, login):
+    register()
+    headers = auth_headers(login())
+    client.post("/api/pet/action", json={"kind": "open_chat"}, headers=headers)
+    items = client.get("/api/pet/events", params={"days": 2},
+                       headers=headers).json()["data"]["items"]
+    assert len(items) == 1
+    assert set(items[0]) == {"kind", "amount", "created_at"}
+    # 超上限不报错、按 90 天处理（字节面上仍是一次成功空/非空返回）
+    resp = client.get("/api/pet/events", params={"days": 999}, headers=headers)
+    assert resp.status_code == 200 and resp.json()["ok"] is True
+
+
+# ── 14. 故障不可见：内部函数抛异常也不出 5xx ───────────
+def test_route_swallows_internal_exception(monkeypatch, client, register, login):
+    register()
+    headers = auth_headers(login())
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("注入的故障")
+
+    monkeypatch.setattr(pet, "state_data", boom)
+    resp = client.get("/api/pet/state", headers=headers)
+    assert resp.status_code == 200
+    assert resp.json()["data"] == pet.default_state()
+
+    monkeypatch.setattr(pet, "perform_action", boom)
+    resp = client.post("/api/pet/action", json={"kind": "feed"}, headers=headers)
+    assert resp.status_code == 200
+    assert resp.json()["data"] == pet.default_state()
