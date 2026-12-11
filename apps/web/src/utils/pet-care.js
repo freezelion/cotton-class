@@ -34,6 +34,8 @@ export const MOOD_LABEL = {
  * 不再各自维护一份（旧 cotton_mascot_*.webp 是「角色+场景焊死」的合并图，已不用）。
  */
 export const PET_BG = '/static/cotton/pet_bg.webp'
+/** AI 界面 title 条专用宽幅背景（1024×256 / 4:1）—— 方图裁长条会放大到虚。 */
+export const PET_BG_BANNER = '/static/cotton/pet_bg_banner.webp'
 const CHAR_BASE = '/static/cotton/pet_char_'
 export const MOOD_IMAGE = {
   smile: CHAR_BASE + 'happy.webp',

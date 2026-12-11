@@ -201,28 +201,30 @@ export function memberHintText(selectedCount) {
 }
 
 /**
- * ★ 2026-12-11 AI 界面「棉棉自由游走」（用户原话：
- *   「整个 Title 界面都是他的空间，它可以偶尔飘来飘去/走来走去移动。不用一直在固定区域，
- *     也不要一直一个动画」）
- * 关键点：
- *   · 位置随机（不是固定一条轨迹来回）
- *   · 动作随机（呼吸 / 轻跳 / 挥动 / 发呆 轮换 ⇒ 不是一直一个动画）
- *   · 间隔随机（不是固定节奏 ⇒ 有"偶尔"的感觉，不会一直动）
+ * ★ 2026-12-11 AI 界面「棉棉在 title 条上左右活动」（用户原话，两轮）：
+ *   ①「整个 Title 界面都是他的空间，它可以偶尔飘来飘去/走来走去移动。不用一直在固定区域，
+ *      也不要一直一个动画。」
+ *   ②「AI界面的顶部title的背景就应该是背景图，它在那一条左右运动-跑跳走，或者飘来飘去
+ *      （不用上下）」「现在是带着背景移动，很不合理」
+ * ⇒ 修正后的口径：
+ *   · **title 条本身铺满背景图（静止）** —— 背景不跟着角色跑
+ *   · **角色单独在条上左右移动**（x 变，y 固定）—— 不做上下漫游
+ *   · 动作轮换（跑 / 跳 / 走 / 飘）⇒ 不是一直一个动画
+ *   · 间隔随机 ⇒ 有"偶尔"的感觉
  * 纯函数：便于单测，也便于以后换成服务端下发。
  */
 
-/** 标题区可游走的范围（相对容器宽高的百分比，给出 x/y 百分比）。 */
+/** 角色在 title 条上的落点：**只给 x（横向）**，纵向固定（不上下移动）。 */
 export function roamSpot(rand) {
   const r = typeof rand === 'function' ? rand : Math.random
-  // x：左右各留 8% 边距；y：靠上为主（0–52%），偶尔往下沉一点
-  const x = 8 + r() * 84
-  const y = r() < 0.75 ? r() * 34 : 34 + r() * 18
-  return { x: Math.round(x), y: Math.round(y) }
+  // 左右各留 4% 边距（角色 60px 宽，贴边会被裁）
+  const x = 4 + r() * 82
+  return { x: Math.round(x) }
 }
 
-/** 轮换动作（不重复上一个）。 */
+/** 轮换动作（不重复上一个）：跑 / 跳 / 走 / 飘。 */
 export function roamAction(prev) {
-  const pool = ['breath', 'hop', 'wave', 'idle']
+  const pool = ['run', 'jump', 'walk', 'float']
   const rest = pool.filter((a) => a !== prev)
   const i = Math.floor(Math.random() * rest.length)
   return rest[i]

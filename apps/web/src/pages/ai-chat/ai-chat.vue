@@ -8,11 +8,15 @@
           背景层漂移 + 形象层呼吸，并且**跟着对话状态换表情**（见 chatMood）。
       -->
       <!--
-        ★ 2026-12-11 用户原话：「整个 Title 界面都是他的空间，它可以偶尔飘来飘去/走来走去移动。
-          不用一直在固定区域，也不要一直一个动画。」
-        ⇒ 这一只**在标题区里自由游走**：随机落点 + 随机动作（呼吸/轻跳/挥动/发呆轮换）
-          + 随机间隔（3.2–9 秒）⇒ 看起来是在自己活动，而不是一个固定贴图在循环动画。
+        ★ 2026-12-11 用户原话（两轮）：
+          「整个 Title 界面都是他的空间，它可以偶尔飘来飘去/走来走去移动。不用一直在固定区域，
+            也不要一直一个动画。」
+          「AI界面的顶部title的背景就应该是背景图，它在那一条左右运动-跑跳走，或者飘来飘去
+            （不用上下）」「现在是带着背景移动，很不合理」
+        ⇒ **title 条本身铺满背景图（静止不动）**；**角色单独在条上左右活动**：
+          跑 / 跳 / 走 / 飘 四种动作轮换 + 随机间隔（3.2–9 秒）。
       -->
+      <image class="page-ai-chat__hero-bg" :src="heroBg" mode="aspectFill" aria-hidden="true" />
       <view
         class="page-ai-chat__hero-pet"
         :class="'page-ai-chat__hero-pet--' + roamActionName"
@@ -20,8 +24,8 @@
         role="img"
         :aria-label="'棉棉 ' + petChatLabel"
       >
-        <image class="page-ai-chat__hero-layer page-ai-chat__hero-layer--bg" :src="heroBg" mode="aspectFill" aria-hidden="true" />
-        <image class="page-ai-chat__hero-layer page-ai-chat__hero-layer--char" :src="heroChar" mode="aspectFit" aria-hidden="true" />
+        <view class="page-ai-chat__hero-shadow" aria-hidden="true"></view>
+        <image class="page-ai-chat__hero-char" :src="heroChar" mode="aspectFit" aria-hidden="true" />
       </view>
       <view class="u-hero__text">
         <text class="u-hero__title">AI 助手</text>
@@ -268,7 +272,7 @@ import {
   apiConfirmIntent, apiDraftIntent, apiGetPetState, apiMe, apiPetAction, apiTranscribeAudio,
 } from '../../api/index.js'
 import {
-  feedHint, moodImage, moodLabel as moodName, stageLabel as stageName, PET_BG,
+  feedHint, moodImage, moodLabel as moodName, stageLabel as stageName, PET_BG, PET_BG_BANNER,
 } from '../../utils/pet-care.js'
 import {
   CREATE_ACTION, draftSummary, ensureIdempotencyKey, isDegradedDraft,
@@ -299,9 +303,8 @@ export default {
       careOpen: false,
       petData: { stage: 'sprout', shells: 0, mood: 'smile', can_feed: false },
       familyMembers: [],       // 家庭成员（草案卡上做成员 chip 直选）
-      roamX: 74,               // 游走落点（百分比）
-      roamY: 12,
-      roamActionName: 'breath',
+      roamX: 12,               // 角色在 title 条上的横向位置（百分比，纵向固定）
+      roamActionName: 'walk',
       tmpMood: '',          // 抚摸/喂养的一次性表情，超时回到服务端情绪
       careHint: '',         // 铃变化等可见反馈（不靠 toast）
       petHopping: false,
@@ -333,9 +336,9 @@ export default {
       }
       return (this.petData && this.petData.mood) || 'smile'
     },
-    /** 游走样式：位置用 left/top 百分比（不触发重排），动作靠 class。 */
+    /** 角色位置：**只改 left**（横向）；纵向由 CSS 固定在条底（用户：不用上下）。 */
     roamStyle() {
-      return 'left:' + this.roamX + '%; top:' + this.roamY + '%;'
+      return 'left:' + this.roamX + '%;'
     },
     memberChips() {
       return selectableMembers(this.familyMembers)
@@ -344,7 +347,8 @@ export default {
       return moodName(this.chatMood)
     },
     heroBg() {
-      return PET_BG
+      // ★ title 条专用宽幅背景（1024×256，4:1）：旧的是 512 方图，裁成长条会放大到虚
+      return PET_BG_BANNER
     },
     heroChar() {
       return moodImage(this.chatMood)
@@ -508,7 +512,6 @@ export default {
       this.stopRoam()
       const spot = roamSpot()
       this.roamX = spot.x
-      this.roamY = spot.y
       this.roamActionName = roamAction(this.roamActionName)
       this._roamTimer = setTimeout(() => this.stepRoam(), roamDelay())
     },
@@ -816,91 +819,93 @@ export default {
   padding-right: 44px;   /* 给 × 退出按钮留位 */
 }
 
-/* ── 对话页的大号棉棉（★ 用户：「点击以后反而形象没有了，应该更明显，甚至融合在界面设计里」
-      ★ 2026-12-11：「整个 Title 界面都是他的空间，它可以偶尔飘来飘去/走来走去移动。
-        不用一直在固定区域，也不要一直一个动画。」
-      ⇒ 定位：绝对定位 + left/top 百分比（JS 随机改落点），
-        动作：呼吸 / 轻跳 / 挥动 / 发呆 四种轮换（不是一直一个动画），
-        间隔：随机 3.2–9 秒（不是固定节奏，有"偶尔"的感觉）。 ── */
-.u-hero__text {
+/* ── 对话页 title 条（★ 用户两轮原话）：
+     「AI界面的顶部title的背景就应该是背景图，它在那一条左右运动-跑跳走，或者飘来飘去
+       （不用上下）」「现在是带着背景移动，很不合理」
+     ⇒ 背景图**铺满整条 title**（静止，不跟着角色跑）；角色**单独在条上左右活动**。 ── */
+.page-ai-chat__hero {
   position: relative;
-  z-index: 2;             /* 文字在游走的棉棉之上（始终可读） */
+  min-height: 132px;         /* title 条高度：给角色一条横向跑道 */
+  padding-right: 44px;       /* 给 × 退出按钮留位 */
+  overflow: hidden;           /* 背景与角色都不许溢出条 */
+  border-radius: var(--cc-r-lg);
 }
 
-.page-ai-chat__hero-pet {
-  position: absolute;
-  z-index: 1;
-  width: 76px;
-  height: 76px;
-  border: 3px solid var(--cc-surface);
-  border-radius: 50%;
-  box-shadow: var(--cc-shadow-card);
-  overflow: hidden;
-  pointer-events: none;         /* 游走中不可点（避免误触）；真交互在下方养成面板 */
-  transition: left 1.1s var(--cc-ease), top 1.1s var(--cc-ease);
-}
-
-.page-ai-chat__hero-layer {
+/* 背景图：铺满整条 title（静止） */
+.page-ai-chat__hero-bg {
   position: absolute;
   top: 0;
   left: 0;
+  z-index: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* 角色：只带形象（透明底），**横向**在条上移动，纵向固定（站在草地线上）
+   宽幅背景 1024×256 的地平线在 ~58% 高度 ⇒ 草地占下 42% ⇒ 角色脚底落在条底往上 6% */
+.page-ai-chat__hero-pet {
+  position: absolute;
+  bottom: 2%;
+  z-index: 1;
+  width: 76px;
+  height: 98px;
+  pointer-events: none;       /* 游走中不可点（避免误触）；真交互在下方养成面板 */
+  transition: left 1.4s var(--cc-ease);
+}
+
+/* 接触阴影：紧贴脚底的小深影 + 外围柔晕（一个元素两层效果，不靠伪元素，
+   免得在小程序端不渲染）。棉棉本身是没腿的棉花团 ⇒ 影子要够实才有"站在草地上"的重量。 */
+.page-ai-chat__hero-shadow {
+  position: absolute;
+  left: 50%;
+  bottom: 1px;
+  width: 40px;
+  height: 9px;
+  margin-left: -20px;
+  border-radius: 50%;
+  background-color: rgba(34, 48, 28, 0.5);
+  box-shadow: 0 0 9px 4px rgba(34, 48, 28, 0.22);
+  filter: blur(1.6px);
+}
+
+.page-ai-chat__hero-char {
   display: block;
   width: 100%;
   height: 100%;
 }
 
-.page-ai-chat__hero-layer--bg {
-  animation: cc-chat-drift 18s var(--cc-ease) infinite alternate;
+/* ── 四种动作轮换（跑 / 跳 / 走 / 飘）—— 位置只左右动，动作自己演 ── */
+.page-ai-chat__hero-pet--run .page-ai-chat__hero-char {
+  animation: cc-chat-run 260ms linear infinite;
+}
+.page-ai-chat__hero-pet--jump .page-ai-chat__hero-char {
+  animation: cc-chat-jump 760ms var(--cc-ease) infinite;
+}
+.page-ai-chat__hero-pet--walk .page-ai-chat__hero-char {
+  animation: cc-chat-walk 620ms var(--cc-ease) infinite;
+}
+.page-ai-chat__hero-pet--float .page-ai-chat__hero-char {
+  animation: cc-chat-float 2600ms var(--cc-ease) infinite;
 }
 
-.page-ai-chat__hero-layer--char {
-  animation: cc-chat-breath 2.6s var(--cc-ease) infinite;
+@keyframes cc-chat-run {
+  0%, 100% { transform: translateY(0) rotate(-2deg); }
+  50%      { transform: translateY(-4px) rotate(2deg); }
 }
-
-/* ── 四种动作轮换（每个动作时长不同 ⇒ 不会看起来像一个循环动画）── */
-.page-ai-chat__hero-pet--breath .page-ai-chat__hero-layer--char {
-  animation: cc-chat-breath 2.6s var(--cc-ease) infinite;
+@keyframes cc-chat-jump {
+  0%   { transform: translateY(0) scaleY(0.94); }
+  25%  { transform: translateY(-16px) scaleY(1.04); }
+  55%  { transform: translateY(0) scaleY(0.98); }
+  70%  { transform: translateY(-4px) scaleY(1.01); }
+  100% { transform: translateY(0) scaleY(1); }
 }
-.page-ai-chat__hero-pet--hop .page-ai-chat__hero-layer--char {
-  animation: cc-chat-hop 700ms var(--cc-ease) 1;
+@keyframes cc-chat-walk {
+  0%, 100% { transform: translateY(0) rotate(-1deg); }
+  50%      { transform: translateY(-2px) rotate(1deg); }
 }
-.page-ai-chat__hero-pet--wave .page-ai-chat__hero-layer--char {
-  animation: cc-chat-wave 1100ms var(--cc-ease) 1;
-}
-.page-ai-chat__hero-pet--idle .page-ai-chat__hero-layer--char {
-  animation: cc-chat-idle 4200ms var(--cc-ease) 1;
-}
-
-@keyframes cc-chat-drift {
-  0%   { transform: translate3d(-5%, 0, 0) scale(1.14); }
-  100% { transform: translate3d(5%, 0, 0) scale(1.14); }
-}
-
-@keyframes cc-chat-breath {
-  0%, 100% { transform: scale(1) translateY(0) rotate(0deg); }
-  25%      { transform: scale(1.03) translateY(-2px) rotate(-1.2deg); }
-  50%      { transform: scale(1.06) translateY(-4px) rotate(0deg); }
-  75%      { transform: scale(1.03) translateY(-2px) rotate(1.2deg); }
-}
-
-@keyframes cc-chat-hop {
-  0%   { transform: translateY(0) scale(1); }
-  35%  { transform: translateY(-12px) scale(1.08); }
-  60%  { transform: translateY(-3px) scale(1.02); }
-  100% { transform: translateY(0) scale(1); }
-}
-
-@keyframes cc-chat-wave {
-  0%, 100% { transform: rotate(0deg); }
-  20%      { transform: rotate(-7deg); }
-  45%      { transform: rotate(6deg); }
-  70%      { transform: rotate(-4deg); }
-}
-
-@keyframes cc-chat-idle {
-  0%, 100% { transform: translateY(0) scale(1); }
-  40%      { transform: translateY(-2px) scale(1.015); }
-  70%      { transform: translateY(0) scale(0.995); }
+@keyframes cc-chat-float {
+  0%, 100% { transform: translateY(0) rotate(-1.5deg); }
+  50%      { transform: translateY(-7px) rotate(1.5deg); }
 }
 
 /* 退出：view + 44px 命中区（不用 <text> 做可点元素） */
