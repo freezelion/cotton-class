@@ -102,7 +102,6 @@
           class="page-today__card-head"
           role="button"
           tabindex="0"
-          :aria-expanded="expandedCards.indexOf(item.session.id) >= 0 ? 'true' : 'false'"
           :aria-label="item.session.class_name + ' ' + item.timeText + '，' + item.students.length + ' 人，点开看详情并打卡'"
           @click="onCardTap(item.session)"
           @keydown="onCardKey(item.session, $event)"
@@ -118,30 +117,15 @@
           </view>
         </view>
 
-        <!-- Q9-1 细节层：默认收起；Q9-2 打卡只在共用 session-dialog 里 -->
-        <view v-if="expandedCards.indexOf(item.session.id) >= 0" class="page-today__card-detail">
-          <view class="page-today__chips">
-            <text class="page-today__chips-label">打卡</text>
-            <view
-              v-for="member in item.students"
-              :key="member.id"
-              class="u-note page-today__member-chip"
-            >{{ member.name }}</view>
-            <text v-if="!item.students.length" class="u-note">这个班还没有成员</text>
-          </view>
-          <view class="page-today__detail-meta">
-            <text class="u-note">{{ pendingText(item.session) }}</text>
-            <text class="u-note">时长 {{ durationOf(item.session) }} 分钟</text>
-          </view>
-          <view
-            class="page-today__detail-action"
-            role="button"
-            tabindex="0"
-            :aria-label="'打开 ' + item.session.class_name + ' 的课次详情并打卡'"
-            @click="openSession(item.session)"
-            @keydown="onActionKey(openSession, item.session, $event)"
-          >打开课次详情 · 打卡 ›</view>
-        </view>
+        <!--
+          Q9-1/Q9-2 收敛（Hermes 复核后改，2026-12-11）：
+          原来卡片头点一下会「既展开细节层、又弹 session-dialog」＝一次点击两个动作（违反 Q9-2 的
+          「同一动作只有一个入口」；也是用户反馈 #3「整体操作逻辑需要进一步优化」的点）。
+          细节层里的内容（成员打卡、待确认、时长）**与 session-dialog 完全重复**，
+          而 session-dialog 还多了打卡开关 / 改时间 / 改时长 / 删除 ⇒ 细节层是冗余的那一份。
+          ⇒ 现在：卡片头点一下 = **只**打开课次详情弹窗（成员 + 打卡 + 时长都在里面）；
+            卡片本身保持「可扫」：课名 · 时间 · 人数，一个问题一句话。
+        -->
       </view>
     </block>
 
@@ -256,7 +240,6 @@ export default {
       quickVisible: false,
       suggestions: [],          // AI 建议卡；空数组 = 整段不渲染（行为不变）
       suggestionsFetched: false, // 建议只拉一次，不随 onShow 重复拉
-      expandedCards: [],        // Q9-1：细节层默认收起
       activeSession: null,      // Q9-2：课次详情弹窗
     }
   },
@@ -428,12 +411,11 @@ export default {
         // 跳转失败静默
       }
     },
-    /** Q9-1：点标题层展开细节层并打开共用的课次详情（Q9-2 的打卡入口） */
+    /** Q9-1/Q9-2：点卡片 = 打开共用的课次详情（打卡入口唯一在那里） */
     onCardTap(session) {
+      // 一次点击 = 一个动作：只打开课次详情弹窗（成员/打卡/时长都在里面）。
+      // 原来这里还会顺带展开细节层 —— 细节层与弹窗内容重复，且一次点击干两件事。
       if (!session) return
-      if (this.expandedCards.indexOf(session.id) < 0) {
-        this.expandedCards = this.expandedCards.concat([session.id])
-      }
       this.openSession(session)
     },
     onCardKey(session, event) {
@@ -684,19 +666,10 @@ function addMinutes(time, minutes) {
   margin-left: var(--cc-s-2);
 }
 
-.page-today__chips {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-}
+
 
 /* 「成员」前缀：把 chip 降级为元数据，避免被误读成筛选器 */
-.page-today__chips-label {
-  font-size: var(--cc-fs-note);
-  color: var(--cc-text-3);
-  margin-right: var(--cc-s-2);
-  margin-bottom: var(--cc-s-2);
-}
+
 
 /* Q9-1 标题层右侧元数据：时间与成员数用字号分层，不靠透明度 */
 .page-today__card-meta {
@@ -715,40 +688,14 @@ function addMinutes(time, minutes) {
 }
 
 /* Q9-1 细节层：默认收起，点标题才展开 */
-.page-today__card-detail {
-  margin-top: var(--cc-s-2);
-  padding-top: var(--cc-s-2);
-  border-top: 1px solid var(--cc-line-strong);
-}
 
-.page-today__member-chip {
-  margin-right: var(--cc-s-2);
-  margin-bottom: var(--cc-s-2);
-  padding: 2px var(--cc-s-2);
-  border-radius: var(--cc-r-pill);
-  background-color: var(--cc-neutral);
-}
 
-.page-today__detail-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--cc-s-3);
-  margin-top: var(--cc-s-1);
-}
+
+
+
 
 /* Q9-2：打卡动作只有这一个入口（打开共用详情） */
-.page-today__detail-action {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: var(--cc-tap-md);
-  margin-top: var(--cc-s-2);
-  border-radius: var(--cc-r-sm);
-  background-color: var(--cc-primary-soft);
-  color: var(--cc-primary-deep);
-  font-size: var(--cc-fs-sub);
-  font-weight: 700;
-}
+
 
 /* 对比度 ≥4.5:1：脚注用 ink-2，不用 ink-3（米白底上 #A8977E 只有 2.6:1） */
 .page-today :deep(.u-note) {

@@ -27,7 +27,10 @@ export const apiListClasses = (query) => get('/api/classes', query)
 export const apiGetClass = (classId) => get('/api/classes/' + classId)
 export const apiCreateClass = (body) => post('/api/classes', body)
 /** 意图草案：只读，后端不写库；唯一写路径仍是 apiCreateClass（用户点「完成，建课」）。 */
-export const apiDraftIntent = (body) => post('/api/intent/draft', body)
+// ★ 2026-12-11：草案可能要走 LLM（实测 152 上 Qwen3.5-4B 热 3.9–8.8s、冷启动更久），
+//   默认 20s 会让**前端先超时**、后端还在算 → 用户看到失败但模型其实算出来了。
+//   这里单独放宽到 60s；其余接口保持默认 20s 不动。
+export const apiDraftIntent = (body) => post('/api/intent/draft', body, { timeout: 60000 })
 /**
  * 草案确认执行（P1 统一对话页）：action 只允许服务端 SUPPORTED_ACTIONS 里的 create_class。
  * · 不传 confirm（或 false）→ 服务端 400 E_NEEDS_CONFIRM，错误原文带 tier/preview（预览用）。

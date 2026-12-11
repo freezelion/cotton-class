@@ -32,6 +32,9 @@ MODE="${1:-deploy}"
 #   没有这个文件 = 不启用 ASR（前端自动走静默降级，功能不受影响）。
 ASR_ENV_FILE="${COTTON_ASR_ENV_FILE:-$HOME/.cotton-class/asr.env}"
 ASR_ENV_REMOTE=/etc/cotton-class/asr.env
+# ★ 2026-12-11：意图理解 LLM 配置（OpenAI 兼容）。规则层优先，只有规则解析不出/带图片才调它。
+LLM_ENV_FILE="${COTTON_LLM_ENV_FILE:-$HOME/.cotton-class/llm.env}"
+LLM_ENV_REMOTE=/etc/cotton-class/llm.env
 
 step(){ echo; echo "===== $* ====="; }
 sshv(){ ssh "$VPS" "$@"; }
@@ -86,6 +89,15 @@ if [ -f "$ASR_ENV_FILE" ]; then
 else
   echo "未找到 $ASR_ENV_FILE → 不启用 ASR（静默降级）"
 fi
+# LLM（意图理解）配置：同样仓库外、同样 600、同样不进 git
+if [ -f "$LLM_ENV_FILE" ]; then
+  sshv "sudo mkdir -p \$(dirname $LLM_ENV_REMOTE) && sudo install -m 600 /dev/null $LLM_ENV_REMOTE"
+  scp -q "$LLM_ENV_FILE" "$VPS:/tmp/cotton-llm.env"
+  sshv "sudo install -m 600 /tmp/cotton-llm.env $LLM_ENV_REMOTE && rm -f /tmp/cotton-llm.env"
+  echo "llm_env_ok（$(grep -cE '^COTTON_LLM_' "$LLM_ENV_FILE") 项，值不打印）"
+else
+  echo "未找到 $LLM_ENV_FILE → 不启用 LLM（意图只走规则层）"
+fi
 if [ "$MODE" = "init" ]; then
   UNIT="cat > /etc/systemd/system/cotton-class.service <<'EOF'
 [Unit]
@@ -101,6 +113,7 @@ Environment=COTTON_STATIC=$STATIC
 Environment=COTTON_REG_RATE_PER_HOUR=5
 Environment=COTTON_TRUST_PROXY=1
 EnvironmentFile=-$ASR_ENV_REMOTE
+EnvironmentFile=-$LLM_ENV_REMOTE
 ExecStart=$VENV/bin/python run.py
 Restart=always
 RestartSec=5
