@@ -61,9 +61,21 @@ export function ensureIdempotencyKey(card, now, random) {
 /** 草案是否退化（服务端 degraded_draft：source=degraded / degraded=true / 空对象）。 */
 export function isDegradedDraft(draft) {
   if (!draft || typeof draft !== 'object') return true
+  // ★ §15 LLM 优先：action=reply 是**合法的模型回答**（不是故障）⇒ 不算 degraded
+  if (String(draft.action || '') === 'reply') return false
   if (draft.degraded === true) return true
   if (String(draft.source || '') === 'degraded') return true
   return !String(draft.name || '').trim() && !(Array.isArray(draft.slots) && draft.slots.length)
+}
+
+/**
+ * ★ §15：模型回话（action=reply）⇒ 前端直接显示它的话，**不出草案卡**。
+ * 返回要显示的文本；不是回话则返回空串。
+ */
+export function replyText(draft) {
+  if (!draft || typeof draft !== 'object') return ''
+  if (String(draft.action || '') !== 'reply') return ''
+  return String(draft.reply || '').trim()
 }
 
 /**

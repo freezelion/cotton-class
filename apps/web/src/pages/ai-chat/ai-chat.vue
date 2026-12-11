@@ -279,7 +279,7 @@ import {
   needsSecondConfirm, parseTierFromError, restoreInputOnFailure, tierOfAction,
   needsMember, MEMBER_HINT, editFillText,
   selectableMembers, memberSelected, toggleMember, memberHintText,
-  roamSpot, roamDelay, travelMs, moveAction, restAction, facingOf, ocrNotice, degradedReply,
+  roamSpot, roamDelay, travelMs, moveAction, restAction, facingOf, ocrNotice, degradedReply, replyText,
 } from '../../utils/ai-chat-logic.js'
 import { chooseCompressedImageBase64 } from '../../utils/image.js'
 import { isRecording, startRecording, stopRecording } from '../../utils/recorder.js'
@@ -729,6 +729,12 @@ export default {
       try {
         const data = await apiDraftIntent(body)
         const draft = data && data.draft
+        // ★ §15 LLM 优先：模型回话（action=reply）⇒ 直接显示它的话，不出草案卡
+        const reply = replyText(draft)
+        if (reply) {
+          this.pushMessage('ai', 'text', { text: reply })
+          return
+        }
         // §14B：图片先 OCR 再判意图 —— **不是课表就只念原文，绝不建卡/写库**
         const notice = ocrNotice(draft)
         if (notice) this.pushMessage('ai', 'text', { text: notice })
