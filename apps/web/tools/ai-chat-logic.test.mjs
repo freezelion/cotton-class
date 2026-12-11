@@ -20,6 +20,10 @@ import {
   needsSecondConfirm,
   MEMBER_HINT,
   editFillText,
+  selectableMembers,
+  memberSelected,
+  toggleMember,
+  memberHintText,
   overviewCounts,
   parseTierFromError,
   restoreInputOnFailure,
@@ -138,4 +142,40 @@ test('editFillText：输出自然语序，能被规则层再解析（不含「·
 test('editFillText：空草案返回空串（不编造）', () => {
   assert.equal(editFillText(null), '')
   assert.equal(editFillText({ draft: {} }), '')
+})
+
+/* ── ★ 2026-12-11 成员 chip 直选 ─────────────────────────── */
+test('selectableMembers：排除家长，只留有 id 的', () => {
+  const out = selectableMembers([
+    { id: 'm1', name: '小棉', role: 'student' },
+    { id: 'p1', name: '家长', role: 'parent' },
+    { id: '', name: '空', role: 'student' },
+    null,
+  ])
+  assert.equal(out.length, 1)
+  assert.equal(out[0].id, 'm1')
+})
+test('selectableMembers：空输入不炸', () => {
+  assert.deepEqual(selectableMembers(null), [])
+  assert.deepEqual(selectableMembers(undefined), [])
+})
+test('memberSelected：已在 enrolledIds 里 → 选中', () => {
+  assert.equal(memberSelected({ draft: { enrolledIds: ['m1'] } }, 'm1'), true)
+  assert.equal(memberSelected({ draft: { enrolledIds: ['m1'] } }, 'm2'), false)
+  assert.equal(memberSelected(null, 'm1'), false)
+})
+test('toggleMember：点一下加上、再点一下去掉（幂等顺序稳定）', () => {
+  assert.deepEqual(toggleMember([], 'm1'), ['m1'])
+  assert.deepEqual(toggleMember(['m1'], 'm1'), [])
+  assert.deepEqual(toggleMember(['m1'], 'm2'), ['m1', 'm2'])
+})
+test('toggleMember：过滤空 id，不改原数组', () => {
+  const src = ['', 'm1']
+  const out = toggleMember(src, 'm2')
+  assert.deepEqual(out, ['m1', 'm2'])
+  assert.deepEqual(src, ['', 'm1'])
+})
+test('memberHintText：0 人给提示，>0 给计数', () => {
+  assert.equal(memberHintText(0), '选谁上这门课')
+  assert.equal(memberHintText(2), '已选 2 人')
 })
