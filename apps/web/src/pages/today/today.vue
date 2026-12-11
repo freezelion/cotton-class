@@ -46,7 +46,7 @@
           </view>
           <text v-if="!sessionCards.length" class="u-hero__sub page-today__head-sub">{{ weekdayText }} · 今天没课</text>
         </view>
-        <image class="u-hero__mascot" src="/static/cotton/cotton_mascot_smile.webp" mode="aspectFit"  alt=""/>
+        <pet-mascot :mood="petMood" :bubble="petBubble" :badge="petBadge" @open="onPetOpen" @dismiss="onPetDismiss" @pet="onPetPetted" />
       </view>
 
       <!-- 页顶状态卡：未打完报剩余节数；全打完云朵卡 + 棉棉 celebrate -->
@@ -165,7 +165,7 @@
 <script>
 import {
   apiListClasses, apiListSessions, apiSetAttendees,
-  apiListSuggestions, apiMarkSuggestionShown, apiRespondSuggestion,
+  apiMarkSuggestionShown, apiRespondSuggestion,
 } from '../../api/index.js'
 import { auth } from '../../stores/auth.js'
 import { classColor } from '../../utils/palette.js'
@@ -176,6 +176,9 @@ import {
 import { toast } from '../../utils/notify.js'
 import { loadPrefs, prefsFor } from '../../utils/prefs.js'
 import { expectedStudents } from '../../utils/attendees.js'
+import {
+  ensureSuggestions, getSuggestionItems, petMixin,
+} from '../../utils/pet-suggestions.js'
 
 /** 12 颗星的固定迸射偏移（px，相对按钮中心）：纯 CSS 图案，不依赖动画库。 */
 const STAR_BURST = [
@@ -239,6 +242,7 @@ function attendedStreak(sessions) {
 }
 
 export default {
+  mixins: [petMixin],
   data() {
     return {
       classes: [],
@@ -330,6 +334,7 @@ export default {
     // 偏好拉取失败由 prefs.js 兜底，这里照常拉课次，不打断页面。
     await loadPrefs()
     this.load()
+    this.onPetPageShow()
   },
   methods: {
     async load() {
@@ -360,8 +365,9 @@ export default {
       if (this.suggestionsFetched || !this.classes.length) return
       this.suggestionsFetched = true
       try {
-        const res = await apiListSuggestions({ limit: 3 })
-        const cards = ((res && res.items) || [])
+        // 复用单例数据源：全会话只 GET 一次，四个页面（含本页旧建议卡）共用
+        await ensureSuggestions()
+        const cards = (getSuggestionItems() || [])
           .map(normalizeSuggestion)
           .filter((card) => !!card.kind)
           .slice(0, 3)

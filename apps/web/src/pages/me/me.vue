@@ -5,7 +5,7 @@
         <text class="u-hero__title">{{ familyName }}</text>
         <text class="u-hero__sub">账号 {{ maskedPhone }} · {{ activeMembers.length }} 位成员</text>
       </view>
-      <image class="u-hero__mascot" src="/static/cotton/cotton_mascot_smile.webp" mode="aspectFit"  alt=""/>
+      <pet-mascot :mood="petMood" :bubble="petBubble" :badge="petBadge" @open="onPetOpen" @dismiss="onPetDismiss" @pet="onPetPetted" />
     </view>
 
     <!-- ── 成员管理 ─────────────────────────────── -->
@@ -275,6 +275,7 @@ import FeedbackCard from '../../components/feedback-card/feedback-card.vue'
 import {
   loadPrefs, PREF_LABELS, PREF_OPTIONS, prefsFor, savePrefs,
 } from '../../utils/prefs.js'
+import { petMixin } from '../../utils/pet-suggestions.js'
 
 const APP_VERSION = '1.0.0'
 
@@ -299,6 +300,7 @@ const AUDIT_ACTION_ZH = {
 }
 
 export default {
+  mixins: [petMixin],
   components: { FeedbackCard },
   data() {
     return {
@@ -341,6 +343,7 @@ export default {
   async onShow() {
     await loadPrefs()
     this.load()
+    this.onPetPageShow()
     // 反馈列表是全局公开的 no-store 列表：重进页面重新拉一次，状态改动能及时看到
     const card = this.$refs.feedbackCard
     if (card && typeof card.reload === 'function') card.reload()
