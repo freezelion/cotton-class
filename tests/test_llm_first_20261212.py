@@ -167,3 +167,63 @@ def test_envelope_skips_broken_slot_but_keeps_good_ones():
 
 def test_envelope_of_garbage_is_none():
     assert intent._parse_llm_envelope("完全不是 JSON") is None
+
+
+# ── 模型不可达 ⇒ 必须明确提示用户（用户：「模型不可达就提示吧」）────
+def test_unreachable_model_shows_clear_notice(monkeypatch):
+    """连不上模型 ⇒ 回一句「连不上模型服务」，不是「没听清」也不是假课卡。"""
+    _env(monkeypatch)
+
+    def _boom(*a, **kw):
+        raise OSError("Connection refused")
+
+    monkeypatch.setattr(intent.urllib.request, "urlopen", _boom)
+    d = intent.build_draft({"text": "钢琴课每周六上午十点"}, MEMBERS)
+    assert d["action"] == "reply"
+    assert "连不上" in d["reply"]
+    assert not d["name"] and not d["slots"]
+
+
+def test_unreachable_on_photo_also_shows_notice(monkeypatch):
+    _env(monkeypatch)
+
+    def _boom(*a, **kw):
+        raise OSError("Connection refused")
+
+    monkeypatch.setattr(intent.urllib.request, "urlopen", _boom)
+    d = intent.build_draft({"image_base64": "AAAA"}, MEMBERS)
+    assert d["action"] == "reply"
+    assert "连不上" in d["reply"]
+    assert not d["name"] and not d["slots"]
+
+
+def test_unconfigured_model_falls_back_to_rules_without_faking_unreachable(monkeypatch):
+    """没配模型（离线开发）⇒ 规则兜底；**不要谎报「连不上」**（那会误导用户）。"""
+    monkeypatch.delenv("COTTON_LLM_URL", raising=False)
+    monkeypatch.delenv("COTTON_LLM_MODEL", raising=False)
+
+    # 明确的课程句 ⇒ 规则兜底照样能出草案（离线可用）
+    d = intent.build_draft({"text": "钢琴课每周六上午十点，90分钟"}, MEMBERS)
+    assert d["source"] == "rule"
+    assert d["name"] == "钢琴课"
+    assert d.get("action") != "reply"
+
+    # 说不清的句子 ⇒ 静默降级（不是「连不上」）
+    d = intent.build_draft({"text": "今天天气不错"}, MEMBERS)
+    assert d["source"] == "degraded"
+    assert d.get("action") != "reply"
+
+
+def test_envelope_accepts_both_flat_and_nested_shapes():
+    """信封（嵌套 draft）与平铺草案两种形状都要能解析。"""
+    nested = intent._parse_llm_envelope(
+        '{"action":"create_class","reply":"","draft":{"name":"钢琴",'
+        '"slots":[{"days":[5],"time":"10:00","duration":90}]}}')
+    assert nested["action"] == "create_class"
+    assert nested["draft"]["name"] == "钢琴"
+    assert nested["draft"]["slots"][0]["days"] == [5]
+
+    flat = intent._parse_llm_envelope(
+        '{"name":"钢琴","slots":[{"days":[5],"time":"10:00","duration":90}]}')
+    assert flat["action"] == "create_class"
+    assert flat["draft"]["name"] == "钢琴"

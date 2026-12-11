@@ -15,6 +15,8 @@
 import json
 import os
 import re
+import socket
+import urllib.error
 import urllib.request
 
 from .ui_prefs import ALLOWED as _UI_ALLOWED  # U3 白名单单一真相（纯常量，零 IO）
@@ -603,10 +605,17 @@ def classify_ocr_intent(text):
 
 
 def _llm_raw_content(messages):
-    """底层模型调用：返回 content（dict/list/str）或 None；失败一律静默。"""
+    """底层模型调用：返回 (content, error)。
+
+    error 是**可区分的失败原因**（供上层决定要不要告诉用户）：
+      · "unconfigured" —— 没配模型（本地离线开发）
+      · "unreachable"  —— 连不上/超时（家里的模型机器关机或网络断了）⇒ **要提示用户**
+      · "bad_response" —— 模型回了非 200 / 坏 JSON
+      · None            —— 成功
+    """
     url, model, key = _llm_config()
     if not url or not model:
-        return None
+        return None, "unconfigured"
     endpoint = url if url.rstrip("/").endswith("/chat/completions") else url.rstrip("/") + "/chat/completions"
     payload = {
         "model": model,
@@ -628,7 +637,7 @@ def _llm_raw_content(messages):
                 code = getattr(response, "getcode", None)
                 status = code() if callable(code) else code
             if status is not None and int(status) != 200:
-                return None
+                return None, "bad_response"
             body = response.read()
         finally:
             close = getattr(response, "close", None)
@@ -638,26 +647,31 @@ def _llm_raw_content(messages):
             body = body.decode("utf-8", "replace")
         outer = json.loads(body)
         try:
-            return outer["choices"][0]["message"]["content"]
+            return outer["choices"][0]["message"]["content"], None
         except (KeyError, IndexError, TypeError):
             if isinstance(outer, dict):
-                return outer
-            return None
+                return outer, None
+            return None, "bad_response"
+    except (urllib.error.URLError, OSError):
+        # 连不上 / 超时 / DNS 失败 ⇒ 模型服务不可达（**要提示用户**）
+        return None, "unreachable"
     except Exception:
-        return None
+        return None, "bad_response"
 
 
 def ocr_image(image_b64):
     """照片 → 纯文字 OCR。失败 / 没模型 → {'text': '', 'lines': []}（静默）。"""
     if not image_b64:
         return {"text": "", "lines": []}
-    content = _llm_raw_content([
+    content, error = _llm_raw_content([
         {"role": "system", "content": OCR_TEXT_PROMPT},
         {"role": "user", "content": [
             {"type": "image_url",
              "image_url": {"url": "data:image/jpeg;base64,%s" % image_b64}},
         ]},
     ])
+    if error:
+        return {"text": "", "lines": [], "error": error}
     if isinstance(content, list):
         content = "".join(
             part.get("text", "") for part in content if isinstance(part, dict))
@@ -670,7 +684,7 @@ def ocr_image(image_b64):
         except Exception:
             raw = None
     if not isinstance(raw, dict):
-        return {"text": "", "lines": []}
+        return {"text": "", "lines": [], "error": "bad_response"}
     text = str(raw.get("text") or "").strip()
     lines = [str(x) for x in (raw.get("lines") or []) if str(x).strip()]
     if not text and lines:
@@ -714,7 +728,8 @@ def call_llm_envelope(text, members):
     返回 envelope（含 action）或 None（模型未配/调用失败/完全解析不出）。"""
     url, model, key = _llm_config()
     if not url or not model:
-        return None
+        return {"action": "error", "error": "unconfigured", "reply": "",
+                "draft": _empty_envelope_draft()}
 
     by_name = {}
     for member in members or []:
@@ -731,11 +746,18 @@ def call_llm_envelope(text, members):
     else:
         roster = "\n\n# 当前家庭没有已知成员，enrolledIds 必须是空数组。"
 
-    content = _llm_raw_content([
+    content, error = _llm_raw_content([
         {"role": "system", "content": AGENT_SYSTEM_PROMPT + roster},
         {"role": "user", "content": str(text or "").strip() or "（用户没有说话）"},
     ])
-    return _parse_llm_envelope(content)
+    if error:
+        return {"action": "error", "error": error, "reply": "",
+                "draft": _empty_envelope_draft()}
+    envelope = _parse_llm_envelope(content)
+    if envelope is None:
+        return {"action": "error", "error": "bad_response", "reply": "",
+                "draft": _empty_envelope_draft()}
+    return envelope
 
 
 def call_llm(text, members, image_b64=None):
@@ -770,7 +792,7 @@ def call_llm(text, members, image_b64=None):
         + roster
     )
     user_text = str(text or "").strip() or "（没有文字描述）"
-    content = _llm_raw_content([
+    content, _err = _llm_raw_content([
         {"role": "system", "content": system},
         {"role": "user", "content": user_text},
     ])
@@ -787,6 +809,12 @@ def call_llm(text, members, image_b64=None):
 #   · action=create_class ⇒ 出草案卡（仍不落库）；action=reply ⇒ 直接显示它的话
 #   · 规则层**降级为兜底**：只在 LLM 不可用时用
 # ════════════════════════════════════════════════════════════════
+
+# ★ 模型服务不可达时给用户的话（别让他以为是自己没说清）
+UNREACHABLE_MSG = (
+    "我暂时连不上模型服务（家里的那台模型机器可能关机或断网了），"
+    "所以这条还没处理。你稍后再发一次试试。"
+)
 
 AGENT_SYSTEM_PROMPT = (
     "你是「棉花·辅导班管理」App 里的 AI 助手（叫棉棉）。"
@@ -918,6 +946,13 @@ def _coerce_slots_lenient(raw_slots):
     return out
 
 
+def _empty_envelope_draft():
+    """信封里的空 draft（失败时用；字段与正常路径一致）。"""
+    return {"name": "", "institution": "", "mode": "sessions",
+            "total_sessions": None, "price_cny": None, "enrolledIds": [],
+            "slots": [], "confidence": None, "warnings": []}
+
+
 def _parse_llm_envelope(content):
     """把 LLM 的 content 解析成信封；坏 JSON → 抢救 → 仍不行返回 None。"""
     if isinstance(content, list):
@@ -933,11 +968,17 @@ def _parse_llm_envelope(content):
 
     action = str(raw.get("action") or "").strip().lower()
     reply = str(raw.get("reply") or raw.get("message") or raw.get("text") or "").strip()
-    name = str(raw.get("name") or "").strip()
-    slots = _coerce_slots_lenient(raw.get("slots"))
-    enrolled = raw.get("enrolledIds")
+
+    # 两种形状都吃：① 信封 {"action","reply","draft":{...}} ② 平铺草案 {"name","slots",...}
+    src = raw.get("draft")
+    if not isinstance(src, dict):
+        src = raw
+
+    name = str(src.get("name") or "").strip()
+    slots = _coerce_slots_lenient(src.get("slots"))
+    enrolled = src.get("enrolledIds")
     if not isinstance(enrolled, list):
-        enrolled = raw.get("enrolled_ids") if isinstance(raw.get("enrolled_ids"), list) else []
+        enrolled = src.get("enrolled_ids") if isinstance(src.get("enrolled_ids"), list) else []
 
     if action not in ("create_class", "reply"):
         # 没给 action 就按证据推断：有名字 + 有课次才算建课，其余一律当回话
@@ -954,14 +995,14 @@ def _parse_llm_envelope(content):
         "reply": reply,
         "draft": {
             "name": name,
-            "institution": str(raw.get("institution") or "").strip(),
-            "mode": str(raw.get("mode") or "sessions").strip().lower(),
-            "total_sessions": raw.get("total_sessions"),
-            "price_cny": raw.get("price_cny"),
+            "institution": str(src.get("institution") or "").strip(),
+            "mode": str(src.get("mode") or "sessions").strip().lower(),
+            "total_sessions": src.get("total_sessions"),
+            "price_cny": src.get("price_cny"),
             "enrolledIds": [str(x) for x in enrolled if x is not None],
             "slots": slots,
-            "confidence": raw.get("confidence"),
-            "warnings": [str(w) for w in (raw.get("warnings") or []) if w],
+            "confidence": src.get("confidence"),
+            "warnings": [str(w) for w in (src.get("warnings") or []) if w],
         },
     }
     return envelope
@@ -1011,6 +1052,11 @@ def build_draft(body, members):
         if not has_llm:
             return degraded_draft()
         ocr = ocr_image(image_b64)
+        ocr_error = str(ocr.get("error") or "")
+        if ocr_error == "unreachable":
+            # ★ 模型服务连不上 ⇒ 明确告诉用户（别让他以为是自己没说清）
+            return reply_draft(UNREACHABLE_MSG,
+                               reason="模型服务不可达")
         ocr_text = str(ocr.get("text") or "").strip()
         ocr_lines = [str(x) for x in (ocr.get("lines") or []) if str(x).strip()]
         if not ocr_text:
@@ -1024,9 +1070,13 @@ def build_draft(body, members):
         prompt_text = text
 
     envelope = call_llm_envelope(prompt_text, members)
+    llm_error = str((envelope or {}).get("error") or "")
 
-    if envelope is None:
-        # ★ LLM 不可用才回退规则层（正常路径不再由规则抢先决定）
+    if envelope is None or envelope.get("action") == "error":
+        if llm_error == "unreachable":
+            # ★ 模型服务不可达（家里的机器关机/网络断）⇒ **明确提示用户**
+            return reply_draft(UNREACHABLE_MSG, reason="模型服务不可达")
+        # 其余（没配模型 / 模型回了坏内容）⇒ 回退规则层（有把握才出卡）
         rule = parse_rule(prompt_text, members)
         if rule and rule.get("confidence", 0) >= 0.8:
             return rule
