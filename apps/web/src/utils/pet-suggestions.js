@@ -53,6 +53,7 @@ export const petState = reactive({
   bubble: '',       // 喂给组件 props.bubble；空 = 不显示
   badge: 0,         // 剩余条数（不含当前这条）
   mood: 'smile',
+  sessionKey: '',       // 会话 token 指纹：换账号立刻清空上一家庭的展示态
   state: readPetState(), // {dismissed,lastBubbleAt,mode}
 })
 
@@ -63,12 +64,18 @@ let moodTimer = 0
 /** 服务端真实返回是 `{ok,items,limit}`；item 的稳定键是 kind（不是 id）。 */
 function normalizeItems(raw) {
   return (Array.isArray(raw) ? raw : []).filter((item) => item && typeof item === 'object')
-    .map((item) => ({
+    // 保留 action / action_json：今天页原有建议卡复用同一份数据，不再自己发第二次请求
+    .map((item) => Object.assign({}, item, {
       kind: String(item.kind || ''),
       title: String(item.title || ''),
       also: Number(item.also) || 0,
     }))
     .filter((item) => !!item.kind)
+}
+
+/** 今天页原有建议卡复用这份列表（同一会话只读一次服务端）。 */
+export function getSuggestionItems() {
+  return petState.items
 }
 
 function remainingCount() {
@@ -106,10 +113,23 @@ export function applyPetBubble(now) {
 
 /** GET /api/suggestions：模块级 flag 保证一次会话只请求一次。 */
 export function ensureSuggestions() {
+  const key = readSessionToken() || ''
+  // 换账号/换家庭：服务端数据按 family_id 隔离，前端也不能把上一家庭的气泡带过去
+  if (petState.sessionKey && petState.sessionKey !== key) {
+    hidePetBubble()
+    petState.items = []
+    petState.badge = 0
+    petState.fetched = false
+    petState.mood = 'smile'
+    petState.state.lastBubbleAt = 0
+    writePetState()
+    fetchPromise = null
+  }
+  petState.sessionKey = key
   if (fetchPromise) return fetchPromise
   if (petState.fetched) return Promise.resolve()
   petState.fetched = true
-  if (!readSessionToken()) return Promise.resolve()
+  if (!key) return Promise.resolve()
 
   fetchPromise = apiListSuggestions({ limit: 3 })
     .then((res) => {

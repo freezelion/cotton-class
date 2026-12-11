@@ -5,7 +5,7 @@
         <text class="u-hero__title">日历</text>
         <text class="u-hero__sub">{{ rangeText }}</text>
       </view>
-      <image class="u-hero__mascot" src="/static/cotton/cotton_mascot_smile.webp" mode="aspectFit"  alt=""/>
+      <pet-mascot :mood="petMood" :bubble="petBubble" :badge="petBadge" @open="onPetOpen" @dismiss="onPetDismiss" @pet="onPetPetted" />
     </view>
 
     <!-- 视图切换 -->
@@ -133,8 +133,10 @@ import {
   monthGrid, weekCells, weekStartOf, WEEKDAY_NAMES, WEEKDAY_SHORT,
 } from '../../utils/date.js'
 import { loadPrefs, prefsFor } from '../../utils/prefs.js'
+import { petMixin } from '../../utils/pet-suggestions.js'
 
 export default {
+  mixins: [petMixin],
   data() {
     return {
       // 视图只从已有月/周视图里选；prefsFor 已把 agenda 等未知值回落 month。
@@ -194,6 +196,7 @@ export default {
       this.view = prefsFor('calendar_view')
     }
     this.load()
+    this.onPetPageShow()
   },
   methods: {
     async load() {

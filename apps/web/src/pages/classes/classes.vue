@@ -7,7 +7,7 @@
         <text class="u-hero__title">班级</text>
         <text class="u-hero__sub">{{ classes.length }} 个班</text>
       </view>
-      <image class="u-hero__mascot" src="/static/cotton/cotton_mascot_smile.webp" mode="aspectFit"  alt=""/>
+      <pet-mascot :mood="petMood" :bubble="petBubble" :badge="petBadge" @open="onPetOpen" @dismiss="onPetDismiss" @pet="onPetPetted" />
     </view>
 
     <view class="page-classes__filter">
@@ -320,6 +320,7 @@ import { matchCover } from '../../utils/covers.js'
 import { todayText, WEEKDAY_NAMES } from '../../utils/date.js'
 import { confirm, toast } from '../../utils/notify.js'
 import { isRecording, startRecording, stopRecording } from '../../utils/recorder.js'
+import { petMixin } from '../../utils/pet-suggestions.js'
 import SessionDialog from '../../components/session-dialog/session-dialog.vue'
 
 /**
@@ -351,6 +352,7 @@ function readImageBase64(filePath) {
 }
 
 export default {
+  mixins: [petMixin],
   data() {
     return {
       classes: [],
@@ -414,6 +416,7 @@ export default {
   },
   onShow() {
     this.load()
+    this.onPetPageShow()
   },
   onUnload() {
     // 离开页面：停掉录音与计时器，不让回调在后台把文字填回来
