@@ -1,0 +1,126 @@
+/**
+ * 统一 AI 对话页纯逻辑（无 uni / 无网络 / 无 DOM，node --test 可直接跑）。
+ *
+ * 集中放三件容易漂移的判定：
+ *   1. 红档二次确认：与 server/agent_guard.py 的 tier_of 同口径（前端只做**提示**，
+ *      真正的 tier 以 /api/intent/confirm 预览回显为准）；
+ *   2. 幂等键稳定：同一张草案卡重试必须复用同一个 key；
+ *   3. 失败不丢输入：失败时输入框内容原样保留。
+ *
+ * ⚠️ action 名不自己编：服务端 SUPPORTED_ACTIONS 只支持 create_class，
+ *    本模块只暴露这一个执行动作；其余名字一律按红档 fail-closed 处理。
+ */
+
+import { WEEKDAY_SHORT } from './date.js'
+
+/** 服务端唯一已实现的执行动作（server/intent_routes.py:39 SUPPORTED_ACTIONS）。 */
+export const CREATE_ACTION = 'create_class'
+
+/** 绿档/黄档动作名（只用于识别“非 red”，绝不作为本页可发送的 action）。 */
+const TIER_YELLOW_NAMES = new Set([
+  'draft_class', 'draft', 'create_class', 'create_session', 'add_session',
+  'update_class', 'edit_class', '补录课次', '创课', '改课',
+])
+const TIER_GREEN_NAMES = new Set([
+  'mark_attendance', 'record_attendance', 'attendance', '标记出勤',
+])
+
+/** 与 agent_guard.tier_of 同口径；未知动作 fail-closed 为红。 */
+export function tierOfAction(action, affected = 1) {
+  const name = String(action || '').trim().toLowerCase()
+  const count = Number.isFinite(Number(affected)) ? Number(affected) : 1
+  let tier
+  if (TIER_GREEN_NAMES.has(name)) tier = 'green'
+  else if (TIER_YELLOW_NAMES.has(name)) tier = 'yellow'
+  else tier = 'red'
+  if (count >= 5) return 'red'
+  if (count >= 3 && tier === 'green') return 'yellow'
+  return tier
+}
+
+/** 红档且还没警告过 → 需要用户再点一次才真执行。 */
+export function needsSecondConfirm(tier, warned) {
+  return tier === 'red' && !warned
+}
+
+/**
+ * 同一张卡复用同一个 key；卡上没有才生成（Date.now() + 随机串）。
+ * now / random 可注入，便于纯函数测试；生产调用不传，走真实时间 + Math.random。
+ */
+export function ensureIdempotencyKey(card, now, random) {
+  if (!card || typeof card !== 'object') return ''
+  if (typeof card.idempotencyKey === 'string' && card.idempotencyKey) return card.idempotencyKey
+  const at = Number.isFinite(Number(now)) ? Number(now) : Date.now()
+  const salt = typeof random === 'string' && random
+    ? random
+    : Math.random().toString(36).slice(2, 10)
+  card.idempotencyKey = String(at) + '-' + salt
+  return card.idempotencyKey
+}
+
+/** 草案是否退化（服务端 degraded_draft：source=degraded / degraded=true / 空对象）。 */
+export function isDegradedDraft(draft) {
+  if (!draft || typeof draft !== 'object') return true
+  if (draft.degraded === true) return true
+  if (String(draft.source || '') === 'degraded') return true
+  return !String(draft.name || '').trim() && !(Array.isArray(draft.slots) && draft.slots.length)
+}
+
+/**
+ * 失败回填：用户没再输入 → 回填原文；已经补过字 → 保留新内容。
+ * 这样转写/草稿失败时输入框永远不空。
+ */
+export function restoreInputOnFailure(current, original) {
+  const cur = typeof current === 'string' ? current : ''
+  return cur.trim() ? cur : (typeof original === 'string' ? original : '')
+}
+
+/** 与今天页 remainingCount 完全同一口径：任一有值即算已打卡。 */
+export function isPendingSession(session) {
+  if (!session || typeof session !== 'object') return false
+  const attended = Number(session.attended_count) > 0
+  return !attended && !(Array.isArray(session.attendees) && session.attendees.length > 0)
+}
+
+/** 总览条：取不到今日课次就显示破折号，不猜；建议条数按 kind 去重由调用方给。 */
+export function overviewCounts(sessions, suggestions) {
+  const list = Array.isArray(sessions) ? sessions : null
+  const confirmationCount = Array.isArray(suggestions)
+    ? suggestions.length
+    : (Number.isFinite(Number(suggestions)) ? Math.max(0, Number(suggestions)) : 0)
+  if (!list) return { total: '—', pending: '—', confirmations: confirmationCount }
+  return {
+    total: list.length,
+    pending: list.filter(isPendingSession).length,
+    confirmations: confirmationCount,
+  }
+}
+
+/** 预览请求必然被服务端以 E_NEEDS_CONFIRM 拒绝；从错误原文里读权威 tier。 */
+export function parseTierFromError(err) {
+  if (!err || err.code !== 'E_NEEDS_CONFIRM') return ''
+  const matched = /tier\s*=\s*(green|yellow|red)\b/i.exec(String(err.message || ''))
+  return matched ? matched[1].toLowerCase() : ''
+}
+
+/** AI 复述句：带名字/时间/时长/节数等可核对数字；degraded 不编造。 */
+export function draftSummary(draft) {
+  if (isDegradedDraft(draft)) return '我没看懂，能再说清楚一点吗'
+  const name = String(draft.name || '这门课').trim()
+  const slots = Array.isArray(draft.slots) ? draft.slots : []
+  const first = slots[0] || {}
+  const days = Array.isArray(first.days) && first.days.length
+    ? first.days.map((d) => '周' + (WEEKDAY_SHORT[Number(d)] || '?')).join('、')
+    : ''
+  const time = String(first.time || '').slice(0, 5)
+  const duration = Number(first.duration || 0)
+  const total = Number(draft.total_sessions || 0)
+  const people = Array.isArray(draft.enrolledIds) ? draft.enrolledIds.length : 0
+  const parts = [name]
+  if (days) parts.push(days)
+  if (time) parts.push(time)
+  if (duration > 0) parts.push(duration + ' 分钟')
+  if (total > 0) parts.push(total + ' 节')
+  if (people > 0) parts.push(people + ' 人')
+  return parts.join(' · ')
+}
