@@ -49,6 +49,12 @@
 			}
 		},
 		{
+			"path": "pages/ai-chat/ai-chat",
+			"style": {
+				"navigationBarTitleText": "AI 助手"
+			}
+		},
+		{
 			"path": "pages/me/me",
 			"style": {
 				"navigationBarTitleText": "我的"
