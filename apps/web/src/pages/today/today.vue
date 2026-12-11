@@ -150,7 +150,7 @@
       :session="activeSession"
       :color="activeSessionColor"
       @close="activeSession = null"
-      @changed="load"
+      @changed="onSessionChanged"
     />
 
     <!-- ── 加一节临时课：和班级页共用同一个 quick-session 组件 ── -->
@@ -169,8 +169,8 @@
 
 <script>
 import {
-  apiListClasses, apiListSessions,
-  apiMarkSuggestionShown, apiRespondSuggestion,
+  apiListClasses, apiListSessions, apiMarkSuggestionShown, apiPetAction,
+  apiRespondSuggestion,
 } from '../../api/index.js'
 import { auth } from '../../stores/auth.js'
 import { classColor } from '../../utils/palette.js'
@@ -389,6 +389,19 @@ export default {
         // AI 故障不可见：拉取失败/超时 → 建议区不出现
         this.suggestions = []
       }
+    },
+    /**
+     * session-dialog 的 changed 事件：先照旧刷新课次（打卡逻辑一行不改），
+     * 再按「打卡人数是否变多」判断是否真的打卡成功；只有新增打卡才上报一次 checkin。
+     * 取消打卡 / 删临时课也会触发 changed，但人数不增，不给铃。
+     */
+    async onSessionChanged() {
+      const before = this.sessions.reduce(
+        (n, session) => n + ((session.attendees || []).length), 0)
+      await this.load()
+      const after = this.sessions.reduce(
+        (n, session) => n + ((session.attendees || []).length), 0)
+      if (after > before) apiPetAction({ kind: 'checkin' }).catch(() => {})
     },
     /** 「知道了」/「去看」：先本地移除这张卡（不刷新整页），再静默上报。 */
     respondSuggestion(card, action) {
