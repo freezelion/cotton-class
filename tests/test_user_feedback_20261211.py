@@ -59,8 +59,18 @@ def test_today_button_says_checkin_not_save():
 
 
 def test_today_chips_label_is_checkin():
-    """chips 标签从「成员」改成「打卡」。"""
-    assert 'class="page-today__chips-label">打卡<' in TODAY
+    """打卡入口的标签必须是「打卡」，且**只有一处**。
+
+    ★ 2026-12-11 Hermes 复核后改：打卡入口已收敛到**共用的课次详情弹窗**（session-dialog），
+    今天页卡片里那份重复的 chips 细节层被删除 ⇒
+    「标签写对打卡」这条原诉求现在由弹窗承担；同时断言今天页**不再有第二份打卡入口**。
+    """
+    # 打卡区在共用弹窗里，标签写「打卡」
+    assert "cc-session__section" in DIALOG
+    assert "打卡" in DIALOG
+    # 今天页不再有重复的 chips 打卡区（一次点击一个动作，见 Q9 收敛）
+    assert "page-today__chips-label" not in TODAY
+    assert "page-today__card-detail" not in TODAY
 
 
 def test_calendar_more_is_clickable():

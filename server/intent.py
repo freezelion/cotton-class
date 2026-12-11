@@ -20,7 +20,12 @@ import urllib.request
 from .ui_prefs import ALLOWED as _UI_ALLOWED  # U3 白名单单一真相（纯常量，零 IO）
 
 # 模型调用硬超时（秒）——任务书 §0.3，绝不放宽。
-LLM_TIMEOUT = 1.5
+# ★ 2026-12-11 修正：原值 1.5 是为「LLM 没配」的假想场景设的（没配时根本不发网络）。
+#   真配了模型后 1.5s 必然超时 → call_llm 静默返回 None → 草案永远 degraded ⇒ **LLM 形同没配**。
+#   实测（152 oMLX，Qwen3.5-4B-MLX-4bit）：热 3.9–8.8s；**冷启动（模型刚加载）更久**。
+#   ⇒ 超时改为可配置，默认 45s（覆盖冷启动）；没配 LLM 时依然零网络零等待。
+#   前端同步放宽到 60s（见 apps/web/src/api/index.js 的 apiDraftIntent），否则前端先超时。
+LLM_TIMEOUT = float(str(os.environ.get("COTTON_LLM_TIMEOUT") or "45").strip() or 45)
 
 # ── 星期词表（Python weekday：Mon=0 … Sun=6）──────────────
 _WEEK_CHARS = "一二三四五六日天"

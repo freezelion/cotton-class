@@ -83,10 +83,13 @@ if (cardCount) {
   await p.waitForTimeout(500)
   const dialog = await p.locator('.cc-session').count()
   const expanded = await p.locator('.page-today__card-detail').count()
-  C('Q9-1 点标题层展开细节层', expanded >= 1, '展开层 ' + expanded + ' 个')
+  // ★ 2026-12-11 Hermes 复核后改：一次点击 = 一个动作。
+  //   点标题层**只**打开共用的 session-dialog；细节层已删除（与弹窗内容完全重复）。
+  C('Q9-1 点标题层不再顺带展开重复的细节层', expanded === 0, '展开层 ' + expanded + ' 个')
   C('Q9-2 点卡片打开共用 session-dialog', dialog === 1, '弹窗 ' + dialog + ' 个')
-  const chipLabel = await p.locator('.page-today__chips-label').first().innerText().catch(() => '')
-  C('Q9-2 打卡 chips 在详情里', chipLabel.includes('打卡'), chipLabel)
+  // 弹窗里必须真的有打卡区（打卡入口唯一在课次详情里）
+  const chipLabel = await p.locator('.cc-session__hint').first().innerText().catch(() => '')
+  C('Q9-2 打卡在共用弹窗里', chipLabel.includes('已打卡'), chipLabel)
   await p.locator('.cc-session uni-button, .cc-session button').filter({ hasText: '关闭' }).first().click()
   await p.waitForTimeout(300)
   // Q9-3 点「未打卡」→ 回今天页并弹第一个未打卡课次
