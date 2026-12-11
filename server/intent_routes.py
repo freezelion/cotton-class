@@ -106,7 +106,7 @@ def intent_draft(body: dict = Body(default=None), ctx=Depends(deps.current_famil
     try:
         # 与 /api/me 同款查询：强制带 family_id，杜绝跨家庭成员混入。
         members = auth.list_members(ctx["family_id"])
-        draft = build_draft(body, members)
+        draft = build_draft(body, members, family_id=ctx["family_id"])
     except Exception:
         _LOG.debug("草案生成失败，静默降级为空草案", exc_info=True)
         draft = intent.degraded_draft()

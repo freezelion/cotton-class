@@ -82,7 +82,7 @@ def _confirm_payload(member_ids, *, action="create_class", confirm=True,
 
 def _fake_llm(monkeypatch, member_id, name="篮球课"):
     """★ §15：LLM 优先 ⇒ 接缝改成 call_llm_envelope（信封格式）。"""
-    def fake(text, members):
+    def fake(text, members, family_id=None, history=None):
         return {
             "action": "create_class",
             "reply": "",

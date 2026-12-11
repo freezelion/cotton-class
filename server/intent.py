@@ -20,6 +20,7 @@ import urllib.error
 import urllib.request
 
 from .ui_prefs import ALLOWED as _UI_ALLOWED  # U3 白名单单一真相（纯常量，零 IO）
+from . import agent_context  # §17 家庭上下文 + 只读工具
 
 # 模型调用硬超时（秒）——任务书 §0.3，绝不放宽。
 # ★ 2026-12-11 修正：原值 1.5 是为「LLM 没配」的假想场景设的（没配时根本不发网络）。
@@ -723,9 +724,13 @@ def _fix_days_from_source(draft, source_text):
     return draft
 
 
-def call_llm_envelope(text, members):
-    """★ §15：LLM 优先 —— 一次调用拿回**规定格式的信封**。
-    返回 envelope（含 action）或 None（模型未配/调用失败/完全解析不出）。"""
+def call_llm_envelope(text, members, family_id=None, history=None):
+    """★ §15/§17：LLM 优先 —— 一次调用拿回**规定格式的信封**。
+
+    · family_id 给了 ⇒ 把**家庭真实上下文**（今天几点/谁/今天几节课/还剩多少/待缴）
+      拼进提示词 ⇒ AI 不用编就能答。
+    · history 给了 ⇒ 工具结果回喂（助手问过什么、工具查到了什么）。
+    返回 envelope（含 action）；失败时 action=error + error 字段。"""
     url, model, key = _llm_config()
     if not url or not model:
         return {"action": "error", "error": "unconfigured", "reply": "",
@@ -746,10 +751,25 @@ def call_llm_envelope(text, members):
     else:
         roster = "\n\n# 当前家庭没有已知成员，enrolledIds 必须是空数组。"
 
-    content, error = _llm_raw_content([
-        {"role": "system", "content": AGENT_SYSTEM_PROMPT + roster},
-        {"role": "user", "content": str(text or "").strip() or "（用户没有说话）"},
-    ])
+    system = AGENT_SYSTEM_PROMPT + roster
+    # 工具清单 + 家庭上下文（真实数据）
+    manifest = agent_context.tool_manifest()
+    if manifest:
+        system += "\n".join("- %s：%s" % (t["name"], t["description"]) for t in manifest)
+    if family_id:
+        try:
+            ctx_text = agent_context.build_context(family_id, members)
+        except Exception:
+            ctx_text = ""
+        if ctx_text:
+            system += "\n\n# 这个家庭的真实情况（据此回答，不要编）\n" + ctx_text
+
+    messages = [{"role": "system", "content": system}]
+    for h in (history or []):
+        messages.append(h)
+    messages.append({"role": "user", "content": str(text or "").strip() or "（用户没有说话）"})
+
+    content, error = _llm_raw_content(messages)
     if error:
         return {"action": "error", "error": error, "reply": "",
                 "draft": _empty_envelope_draft()}
@@ -817,7 +837,7 @@ UNREACHABLE_MSG = (
 )
 
 AGENT_SYSTEM_PROMPT = (
-    "你是「棉花·辅导班管理」App 里的 AI 助手（叫棉棉）。"
+    "你是「棉花·辅导班管理」App 里的 AI 助手（叫棉棉），是这个家庭的**记账管家 + 陪聊**。\n"
     "用户会用文字、语音或照片跟你说话，你要判断他想做什么，"
     "**只输出一个 JSON 对象**，不要解释文字、不要 markdown 代码块、不要反问用户。\n"
     "\n"
@@ -841,8 +861,12 @@ AGENT_SYSTEM_PROMPT = (
     "- **其它一切**（闲聊、问今天有什么课、只说了班名没说时间、照片里不是课表、"
     "问打卡/缴费/进度等）⇒ action=reply，并在 reply 里**直接回话**\n"
     "- **拿不准就选 action=reply**：宁可回话，也不要瞎编一张课卡\n"
-    "- 你目前**只能登记课程**，不能查已有课程、不能打卡、不能改课表；"
-    "被问到这些时就在 reply 里直说能做到什么，不能假装做到了\n"
+    "- **陪聊也可以**：讲笑话、聊家常、说今天几号今天星期几、问今天要做什么，"
+    "都直接回话（action=reply），别板着脸说做不到\n"
+    "- 需要查家里的真实数据（课表 / 班级 / 缴费）⇒ 用下面的工具，"
+    "**不要凭空编数据**；工具查不到就照实说查不到\n"
+    "- 天气/新闻这类外部信息：如果上下文里没有，就照实说暂时查不到，"
+    "不要编天气和新闻\n"
     "\n"
     "# 字段口径\n"
     "- days：**0=周一、1=周二、2=周三、3=周四、4=周五、5=周六、6=周日**"
@@ -852,6 +876,10 @@ AGENT_SYSTEM_PROMPT = (
     "严禁编造；按名字对不上就留空并写进 warnings\n"
     "- 没提到的字段用 null / 空数组 / 空字符串，**不要编**\n"
     "- reply 用一句家常中文，短的像说话，别像客服模板\n"
+    "\n"
+    "# 需要工具时（要查真实数据）\n"
+    "输出：{\"action\":\"tool\", \"tool\":\"工具名\", \"args\":{...}}\n"
+    "可用工具：\n"
 )
 
 
@@ -980,9 +1008,17 @@ def _parse_llm_envelope(content):
     if not isinstance(enrolled, list):
         enrolled = src.get("enrolled_ids") if isinstance(src.get("enrolled_ids"), list) else []
 
-    if action not in ("create_class", "reply"):
-        # 没给 action 就按证据推断：有名字 + 有课次才算建课，其余一律当回话
-        action = "create_class" if (name and slots) else "reply"
+    tool = str(raw.get("tool") or "").strip()
+    args = raw.get("args")
+    if not isinstance(args, dict):
+        args = {}
+    if action not in ("create_class", "reply", "tool"):
+        # 说了要用工具但没写 action ⇒ 当工具调用处理
+        if tool:
+            action = "tool"
+        else:
+            # 没给 action 就按证据推断：有名字 + 有课次才算建课，其余一律当回话
+            action = "create_class" if (name and slots) else "reply"
     if action == "reply" and not reply:
         reply = "我没太明白你这句话，可以说：钢琴课每周六上午十点，90分钟。"
     if action == "create_class" and not name:
@@ -993,6 +1029,8 @@ def _parse_llm_envelope(content):
     envelope = {
         "action": action,
         "reply": reply,
+        "tool": tool,
+        "args": args,
         "draft": {
             "name": name,
             "institution": str(src.get("institution") or "").strip(),
@@ -1026,7 +1064,7 @@ def reply_draft(reply_text, ocr_text="", ocr_lines=None, reason=""):
 
 
 # ── 编排：规则优先 → 模型 → degraded ──────────────────────
-def build_draft(body, members):
+def build_draft(body, members, family_id=None):
     """★ §15 LLM 优先编排：
 
     照片 ⇒ ① 视觉 LLM 纯 OCR（只读文字，不判断）→ ② 文字进入同一个 LLM 判断
@@ -1069,7 +1107,27 @@ def build_draft(body, members):
     else:
         prompt_text = text
 
-    envelope = call_llm_envelope(prompt_text, members)
+    # ★ §17 工具回路：模型要查数据 ⇒ 执行只读工具 ⇒ 结果回喂 ⇒ 让它最终答复
+    history = []
+    envelope = None
+    for _round in range(3):
+        envelope = call_llm_envelope(prompt_text, members,
+                                     family_id=family_id, history=history)
+        if not isinstance(envelope, dict):
+            break
+        if envelope.get("action") != "tool":
+            break
+        ok, result = agent_context.run_tool(
+            envelope.get("tool"), envelope.get("args"), family_id, members)
+        history = [{"role": "assistant",
+                    "content": json.dumps({"action": "tool",
+                                           "tool": str(envelope.get("tool") or ""),
+                                           "args": envelope.get("args") or {}},
+                                          ensure_ascii=False)},
+                   {"role": "user",
+                    "content": "工具结果：\n%s" % (result if ok else "查不到：" + result)}]
+        if not ok:
+            break
     llm_error = str((envelope or {}).get("error") or "")
 
     if envelope is None or envelope.get("action") == "error":

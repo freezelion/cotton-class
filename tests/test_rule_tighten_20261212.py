@@ -60,7 +60,7 @@ def test_build_draft_chat_goes_to_model_not_rule(monkeypatch):
     """★ §15：规则不命中 ⇒ 走模型（LLM 是唯一语义裁判），不是假课卡。"""
     called = {}
 
-    def _fake_envelope(text, members):
+    def _fake_envelope(text, members, family_id=None, history=None):
         called["text"] = text
         return {"action": "reply", "reply": "今天天气不错。",
                 "draft": {"name": "", "slots": [], "enrolledIds": [],

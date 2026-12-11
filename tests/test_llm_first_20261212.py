@@ -40,7 +40,7 @@ def test_llm_is_consulted_before_rule_layer(monkeypatch):
     _env(monkeypatch)
     calls = []
 
-    def fake_envelope(text, members):
+    def fake_envelope(text, members, family_id=None, history=None):
         calls.append(text)
         return _envelope(action="reply", reply="我先看看")
 
@@ -57,7 +57,7 @@ def test_llm_is_consulted_before_rule_layer(monkeypatch):
 def test_rule_layer_only_used_when_llm_unavailable(monkeypatch):
     """LLM 不可用 ⇒ 才回退规则层（有把握才出卡）。"""
     _env(monkeypatch)
-    monkeypatch.setattr(intent, "call_llm_envelope", lambda t, m: None)
+    monkeypatch.setattr(intent, "call_llm_envelope", lambda t, m, family_id=None, history=None: None)
     d = intent.build_draft({"text": "钢琴课每周六上午十点，90分钟"}, MEMBERS)
     assert d["source"] == "rule"
     assert d["name"] == "钢琴课"
@@ -67,7 +67,7 @@ def test_rule_layer_only_used_when_llm_unavailable(monkeypatch):
 def test_rule_layer_fallback_needs_high_confidence(monkeypatch):
     """LLM 不可用 + 规则没把握 ⇒ degraded（不编卡）。"""
     _env(monkeypatch)
-    monkeypatch.setattr(intent, "call_llm_envelope", lambda t, m: None)
+    monkeypatch.setattr(intent, "call_llm_envelope", lambda t, m, family_id=None, history=None: None)
     d = intent.build_draft({"text": "今天天气不错"}, MEMBERS)
     assert d["source"] == "degraded"
     assert not d["name"]
@@ -78,7 +78,7 @@ def test_reply_action_produces_text_not_card(monkeypatch):
     _env(monkeypatch)
     monkeypatch.setattr(
         intent, "call_llm_envelope",
-        lambda t, m: _envelope(action="reply", reply="我目前只能帮你登记课程。"))
+        lambda t, m, family_id=None, history=None: _envelope(action="reply", reply="我目前只能帮你登记课程。"))
     d = intent.build_draft({"text": "今天有什么课"}, MEMBERS)
     assert d["action"] == "reply"
     assert d["reply"] == "我目前只能帮你登记课程。"
@@ -89,7 +89,7 @@ def test_create_class_action_produces_card(monkeypatch):
     _env(monkeypatch)
     monkeypatch.setattr(
         intent, "call_llm_envelope",
-        lambda t, m: _envelope(
+        lambda t, m, family_id=None, history=None: _envelope(
             name="钢琴课",
             slots=[{"days": [5], "time": "10:00", "duration": 90,
                     "defaultAttendeeIds": []}],
@@ -106,7 +106,7 @@ def test_llm_reply_wins_over_rule_for_chatty_text(monkeypatch):
     _env(monkeypatch)
     monkeypatch.setattr(
         intent, "call_llm_envelope",
-        lambda t, m: _envelope(action="reply", reply="今天天气是不错。"))
+        lambda t, m, family_id=None, history=None: _envelope(action="reply", reply="今天天气是不错。"))
     d = intent.build_draft({"text": "今天天气不错"}, MEMBERS)
     assert d["action"] == "reply"
     assert not d["slots"]
@@ -127,7 +127,7 @@ def test_llm_says_create_but_no_name_becomes_reply(monkeypatch):
     _env(monkeypatch)
     monkeypatch.setattr(
         intent, "call_llm_envelope",
-        lambda t, m: _envelope(action="create_class", name="", reply=""))
+        lambda t, m, family_id=None, history=None: _envelope(action="create_class", name="", reply=""))
     d = intent.build_draft({"text": "帮我记一下"}, MEMBERS)
     assert d["action"] == "reply"
     assert not d["name"]
