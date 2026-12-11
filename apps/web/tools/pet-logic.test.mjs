@@ -43,8 +43,8 @@ test('存储容错：lastBubbleAt / mode 非法值回落，不把 NaN 写回', (
   const bad = normalizePetState({ lastBubbleAt: 'oops', mode: 'everything', dismissed: {} })
   assert.equal(bad.lastBubbleAt, 0)
   assert.equal(bad.mode, 'important')
-  const ok = normalizePetState({ lastBubbleAt: 1700000000000, mode: 'off' })
-  assert.equal(ok.lastBubbleAt, 1700000000000)
+  const ok = normalizePetState({ lastBubbleAt: 1000000000000, mode: 'off' })
+  assert.equal(ok.lastBubbleAt, 1000000000000)
   assert.equal(ok.mode, 'off')
 })
 
@@ -59,7 +59,7 @@ test('addDismissed：同 id 不重复、超上限丢最旧', () => {
 })
 
 test('气泡节流：距上次气泡满 10 分钟才可再冒', () => {
-  const last = 1700000000000
+  const last = 1000000000000
   assert.equal(bubbleReady(0, last), true)
   assert.equal(bubbleReady(last, last + BUBBLE_INTERVAL_MS - 1), false)
   assert.equal(bubbleReady(last, last + BUBBLE_INTERVAL_MS), true)
@@ -67,7 +67,7 @@ test('气泡节流：距上次气泡满 10 分钟才可再冒', () => {
 })
 
 test('长按判定：400ms 是 pet 与 open 的精确分界', () => {
-  const start = 1700000000000
+  const start = 1000000000000
   assert.equal(resolvePress(start, start + 399), 'open')
   assert.equal(resolvePress(start, start + 400), 'pet')
   assert.equal(resolvePress(start, start + 1200), 'pet')
@@ -90,7 +90,7 @@ test('选建议：off 关掉 / important 过滤 / 已关跳过 / 节流拦截 / 
     { kind: 'missed_streak', title: '篮球课连着 6 次没人打卡' },
     { kind: 'sessions_low', title: '这周还有 3 节课没记呢' },
   ]
-  const now = 1700000000000
+  const now = 1000000000000
   assert.equal(pickSuggestion(items, { ...defaultPetState(), mode: 'off' }, now), null)
   assert.equal(pickSuggestion(items, defaultPetState(), now).kind, 'missed_streak')
   assert.equal(
@@ -108,7 +108,7 @@ test('选建议：important 模式下只放两类默认启用的建议', () => {
   const out = pickSuggestion(
     [{ kind: 'sessions_expiring', title: '有课要到期了' }],
     defaultPetState(),
-    1700000000000,
+    1000000000000,
   )
   assert.equal(out, null)
   assert.ok(IMPORTANT.includes('missed_streak'))

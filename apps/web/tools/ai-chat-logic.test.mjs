@@ -45,13 +45,13 @@ test('二次确认：只有红档且还没警告过才需要再点一次', () =>
 
 test('幂等键稳定：同一张草案卡重试必须复用同一个 key', () => {
   const card = {}
-  const a = ensureIdempotencyKey(card, 1700000000000, 'abc123')
-  const b = ensureIdempotencyKey(card, 1700000999999, 'zzzzzz')
+  const a = ensureIdempotencyKey(card, 1000000000000, 'abc123')
+  const b = ensureIdempotencyKey(card, 1000000999999, 'zzzzzz')
   assert.equal(b, a)
-  assert.match(a, /^1700000000000-abc123$/)
+  assert.match(a, /^1000000000000-abc123$/)
   // 换一张卡才换 key
   const other = {}
-  const c = ensureIdempotencyKey(other, 1700000000001, 'qwe')
+  const c = ensureIdempotencyKey(other, 1000000000001, 'qwe')
   assert.notEqual(c, a)
 })
 
