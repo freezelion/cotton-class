@@ -474,7 +474,10 @@ def _parse_llm_content(content):
         if content.startswith("```"):
             content = re.sub(r"^```(?:json)?\s*", "", content)
             content = re.sub(r"\s*```$", "", content)
-        raw = json.loads(content)
+        try:
+            raw = json.loads(content)
+        except Exception:
+            return None                  # 坏 JSON → 视为无建议（重构后兜底内移到这里）
     if not isinstance(raw, dict):
         return None
     if not str(raw.get("name") or "").strip():
@@ -513,8 +516,142 @@ def _parse_llm_content(content):
     return draft
 
 
+# ════════════════════════════════════════════════════════════════
+# §14B 图片第一步：纯文字 OCR（照搬健康文档/饮食 App 的 OCR 提示词口径）
+#   · 只读看到的文字，不推断、不补充、不纠正错别字
+#   · 看不清用 □，按排版顺序，数字单位原样
+#   · 不判断这是什么、不填任何业务字段
+# ════════════════════════════════════════════════════════════════
+OCR_TEXT_PROMPT = (
+    "你是【课表文字识别器】。请把这张照片上【所有可见的文字】原样读出来。\n"
+    "\n"
+    "# 要求（严格遵守）\n"
+    "- 【只读你看到的文字】，不要推断、不要补充、不要纠正错别字、不要翻译\n"
+    "- 看不清的字用 □ 代替（不要猜）\n"
+    "- 按照片上的排版顺序输出（从上到下、从左到右）\n"
+    "- 保留数字和单位的原样（如「每周六 10:00」「90分钟」）\n"
+    "- 【不要】把数字换算成其他单位\n"
+    "- 【不要】判断这是不是课表、【不要】填任何业务字段、【不要】给建议\n"
+    "- 没有可辨认文字时 text 返回空字符串\n"
+    "\n"
+    "返回严格 JSON（不要 markdown 围栏）：\n"
+    '{"text": "全部文字，用 \\n 分行", "lines": ["第一行原文", "第二行原文"], '
+    '"has_legible_text": true或false}\n'
+)
+
+# 判据（不是例子）：三类信号同时出现才判为课表，缺一即 fail-closed 为 read_text。
+_CYCLE_RE = re.compile(r'每周|每星期|周[一二三四五六日天1-7]|星期[一二三四五六日天1-7]')
+_TIME_RE = re.compile(
+    r'\d{1,2}\s*[:：]\s*\d{2}'
+    r'|[零一二三四五六七八九十百]{1,3}\s*[点时]'
+    r'|(?:上午|下午|晚上|早上)\s*[零一二三四五六七八九十百\d]{1,3}'
+)
+_DURATION_RE = re.compile(
+    r'\d+\s*(?:分钟|小时|课时|节)'
+    r'|[零一二三四五六七八九十百]{1,3}\s*(?:分钟|小时|节课)'
+)
+_CLASS_RE = re.compile(r'课|班|培训|辅导|课程|兴趣|钢琴|英语|美术|奥数|篮球|舞蹈|书法|围棋|游泳')
+
+
+def classify_ocr_intent(text):
+    """L0 纯规则判意图，零 token。每类必须带判据，不给模型例子防穷举。"""
+    t = str(text or '')
+    has_class = bool(_CLASS_RE.search(t))
+    has_cycle = bool(_CYCLE_RE.search(t))
+    has_when = bool(_TIME_RE.search(t) or _DURATION_RE.search(t))
+    if has_class and has_cycle and has_when:
+        return {"intent": "create_class",
+                "reason": "文字里同时有课程/班级、每周周期、时间或时长三类线索"}
+    missing = []
+    if not has_class:
+        missing.append("课程/班级线索")
+    if not has_cycle:
+        missing.append("每周周期线索")
+    if not has_when:
+        missing.append("时间/时长线索")
+    return {"intent": "read_text",
+            "reason": "缺少" + "、".join(missing) + "，不足以判断为课表"}
+
+
+def _llm_raw_content(messages):
+    """底层模型调用：返回 content（dict/list/str）或 None；失败一律静默。"""
+    url, model, key = _llm_config()
+    if not url or not model:
+        return None
+    endpoint = url if url.rstrip("/").endswith("/chat/completions") else url.rstrip("/") + "/chat/completions"
+    payload = {
+        "model": model,
+        "messages": messages,
+        "response_format": {"type": "json_object"},
+        "temperature": 0,
+    }
+    headers = {"Content-Type": "application/json"}
+    if key:
+        headers["Authorization"] = "Bearer %s" % key
+    try:
+        request = urllib.request.Request(
+            endpoint, data=json.dumps(payload).encode("utf-8"),
+            headers=headers, method="POST")
+        response = urllib.request.urlopen(request, timeout=LLM_TIMEOUT)
+        try:
+            status = getattr(response, "status", None)
+            if status is None:
+                code = getattr(response, "getcode", None)
+                status = code() if callable(code) else code
+            if status is not None and int(status) != 200:
+                return None
+            body = response.read()
+        finally:
+            close = getattr(response, "close", None)
+            if callable(close):
+                close()
+        if isinstance(body, bytes):
+            body = body.decode("utf-8", "replace")
+        outer = json.loads(body)
+        try:
+            return outer["choices"][0]["message"]["content"]
+        except (KeyError, IndexError, TypeError):
+            if isinstance(outer, dict):
+                return outer
+            return None
+    except Exception:
+        return None
+
+
+def ocr_image(image_b64):
+    """照片 → 纯文字 OCR。失败 / 没模型 → {'text': '', 'lines': []}（静默）。"""
+    if not image_b64:
+        return {"text": "", "lines": []}
+    content = _llm_raw_content([
+        {"role": "system", "content": OCR_TEXT_PROMPT},
+        {"role": "user", "content": [
+            {"type": "image_url",
+             "image_url": {"url": "data:image/jpeg;base64,%s" % image_b64}},
+        ]},
+    ])
+    if isinstance(content, list):
+        content = "".join(
+            part.get("text", "") for part in content if isinstance(part, dict))
+    raw = None
+    if isinstance(content, dict):
+        raw = content
+    elif isinstance(content, str):
+        try:
+            raw = json.loads(content.strip())
+        except Exception:
+            raw = None
+    if not isinstance(raw, dict):
+        return {"text": "", "lines": []}
+    text = str(raw.get("text") or "").strip()
+    lines = [str(x) for x in (raw.get("lines") or []) if str(x).strip()]
+    if not text and lines:
+        text = "\n".join(lines)
+    return {"text": text, "lines": lines}
+
+
 def call_llm(text, members, image_b64=None):
-    """模型未配 → 直接 None（不发网络）；调用失败 → None（不抛异常）。"""
+    """建课草案（**只用文字**，图像先经 ocr_image 转成文字）。
+    模型未配 → None（不发网络）；调用失败 → None（不抛异常）。"""
     url, model, key = _llm_config()
     if not url or not model:
         return None
@@ -542,61 +679,12 @@ def call_llm(text, members, image_b64=None):
         "confidence(0 到 1 的数字), source(固定 llm), warnings(字符串数组)。"
         + roster
     )
-    user_text = str(text or "").strip() or "（用户只发了一张图片）"
-    if image_b64:
-        user_text += "\n（用户还附了一张课表图片，请据此推断。）"
-
-    user_content = [{"type": "text", "text": user_text}]
-    if image_b64:
-        user_content.append({
-            "type": "image_url",
-            "image_url": {"url": "data:image/jpeg;base64,%s" % image_b64},
-        })
-
-    endpoint = url if url.rstrip("/").endswith("/chat/completions") else url.rstrip("/") + "/chat/completions"
-    payload = {
-        "model": model,
-        "messages": [
-            {"role": "system", "content": system},
-            {"role": "user", "content": user_content},
-        ],
-        "response_format": {"type": "json_object"},
-        "temperature": 0,
-    }
-    headers = {"Content-Type": "application/json"}
-    if key:
-        headers["Authorization"] = "Bearer %s" % key
-
-    try:
-        request = urllib.request.Request(
-            endpoint, data=json.dumps(payload).encode("utf-8"),
-            headers=headers, method="POST")
-        response = urllib.request.urlopen(request, timeout=LLM_TIMEOUT)
-        try:
-            status = getattr(response, "status", None)
-            if status is None:
-                code = getattr(response, "getcode", None)
-                status = code() if callable(code) else code
-            if status is not None and int(status) != 200:
-                return None
-            body = response.read()
-        finally:
-            close = getattr(response, "close", None)
-            if callable(close):
-                close()
-        if isinstance(body, bytes):
-            body = body.decode("utf-8", "replace")
-        outer = json.loads(body)
-        try:
-            content = outer["choices"][0]["message"]["content"]
-        except (KeyError, IndexError, TypeError):
-            if not isinstance(outer, dict) or "name" not in outer:
-                return None
-            content = outer                 # 少数兼容端点直接回草案对象
-        draft = _parse_llm_content(content)
-    except Exception:
-        return None                      # 超时 / 非 200 / 坏 JSON / 字段缺失 → 静默降级
-
+    user_text = str(text or "").strip() or "（没有文字描述）"
+    content = _llm_raw_content([
+        {"role": "system", "content": system},
+        {"role": "user", "content": user_text},
+    ])
+    draft = _parse_llm_content(content)
     if draft is None:
         return None
     return sanitize_draft(draft, members)
@@ -617,16 +705,65 @@ def build_draft(body, members):
     image_b64 = body.get("image_base64") or body.get("image_b64") or body.get("photo")
     image_b64 = str(image_b64) if image_b64 else None
 
+    # §14B：图片走「先 OCR 原文 → 再判意图 → 才可能建课」；文字路径保持原样。
+    ocr_text = ""
+    ocr_lines = []
+    intent = ""
+    reason = ""
+    _llm_url, _llm_model, _ = _llm_config()
+    _has_llm = bool(_llm_url and _llm_model)
+    if image_b64 and _has_llm:
+        ocr = ocr_image(image_b64)
+        ocr_text = str(ocr.get("text") or "").strip()
+        ocr_lines = [str(x) for x in (ocr.get("lines") or []) if str(x).strip()]
+        if ocr_text:
+            verdict = classify_ocr_intent(ocr_text)
+            intent = verdict["intent"]
+            reason = verdict["reason"]
+        else:
+            intent = "unreadable"
+            reason = "照片上没有读到可辨认的文字"
+
+        # ★ 不是课表 ⇒ 只念原文，绝不建课、不写库（fail-closed）。
+        #   source 保持 degraded：即使旧版前端也会静默降级，不会凭空造卡。
+        if intent != "create_class":
+            draft = degraded_draft()
+            draft["source"] = "degraded"
+            draft["intent"] = intent
+            draft["ocrText"] = ocr_text
+            draft["ocrLines"] = ocr_lines
+            draft["reason"] = reason
+            return draft
+
     chosen = None
     rule = parse_rule(text, members)
     if rule and rule["confidence"] >= 0.7:
         chosen = rule
-    elif text or image_b64:
-        chosen = call_llm(text, members, image_b64)
+    elif image_b64:
+        # ★ 只把 OCR 出的【文字】交给建课模型，不再把图片直接喂给它
+        #   （旧路径强制模型无论照片内容都输出课程草案）
+        combined = "照片上的文字（OCR 原文）：\n" + ocr_text
+        if text:
+            combined += "\n用户补充：" + text
+        chosen = call_llm(combined, members)
+    elif text:
+        chosen = call_llm(text, members)
 
     if not chosen:
-        return degraded_draft()
-    return sanitize_draft(chosen, members)
+        draft = degraded_draft()
+        if image_b64 and _has_llm:
+            draft["intent"] = intent
+            draft["ocrText"] = ocr_text
+            draft["ocrLines"] = ocr_lines
+            draft["reason"] = reason
+        return draft
+    draft = sanitize_draft(chosen, members)
+    if image_b64:
+        draft["intent"] = "create_class"
+        draft["ocrText"] = ocr_text
+        draft["ocrLines"] = ocr_lines
+        draft["reason"] = reason
+    return draft
 
 
 # ── U3：界面偏好 patch（L0 纯规则，零 token / 零网络）──────────
