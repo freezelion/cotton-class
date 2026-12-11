@@ -355,6 +355,37 @@ CREATE TABLE IF NOT EXISTS user_ui_prefs (
     updated_at    TEXT NOT NULL,
     PRIMARY KEY (member_id, scope)
 );
+
+-- ── AI 宠物养成（116 / P2：成员级状态 + 互动流水）───────────
+-- 与 user_ui_prefs 同一主键口径：每成员一只，scope 只有 user / device 两档。
+-- reserved_exchange_json 是 Q3「未来通用货币兑换」的空位：本轮只建字段，
+-- 不实现任何换积分动作；棉铃只由 AI 互动产生，只出不进。
+CREATE TABLE IF NOT EXISTS ai_pet_state (
+    member_id      TEXT NOT NULL,
+    scope          TEXT NOT NULL CHECK (scope IN ('user','device')),
+    stage          TEXT NOT NULL DEFAULT 'sprout'
+                   CHECK (stage IN ('sprout','puff','ball')),
+    shells         INTEGER NOT NULL DEFAULT 0,      -- 棉铃余额
+    feed_count     INTEGER NOT NULL DEFAULT 0,      -- 今日已喂次数（按自然日现算后回填）
+    last_fed_at    TEXT,
+    last_pet_at    TEXT,
+    interact_days  INTEGER NOT NULL DEFAULT 0,      -- 成长依据：互动自然日去重数
+    reserved_exchange_json TEXT,                    -- Q3 兑换预留（本轮不实现动作）
+    updated_at     TEXT NOT NULL,
+    PRIMARY KEY (member_id, scope)
+);
+
+-- 互动流水：算「互动天数」与防刷的唯一真相；只有服务端能写，member_id 不来自请求。
+CREATE TABLE IF NOT EXISTS ai_pet_events (
+    id          TEXT PRIMARY KEY,        -- uuid4 hex
+    member_id   TEXT NOT NULL,
+    kind        TEXT NOT NULL CHECK (kind IN ('open_chat','confirm','checkin','pet','feed')),
+    amount      INTEGER NOT NULL DEFAULT 0,   -- 棉铃收支（负数=消耗）
+    dedup_key   TEXT,                        -- 幂等/去重键（同 key 只计一次）
+    created_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_pet_events_member_day
+    ON ai_pet_events (member_id, created_at);
 """
 
 EXPECTED_TABLES = (
@@ -363,6 +394,7 @@ EXPECTED_TABLES = (
     "class_slot_skips", "app_settings", "ical_subscriptions",
     "agent_audit_log", "idempotency_keys",
     "agent_suggestions", "agent_suggestion_weights", "user_ui_prefs",
+    "ai_pet_state", "ai_pet_events",
 )
 
 # ── 幂等加列（老库升级用）──────────────────────────────
