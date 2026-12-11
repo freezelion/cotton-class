@@ -47,7 +47,7 @@ def test_draft_only_contains_own_family_members(client, register, login, make_fa
 
     # 模拟模型返回：夹带别家 member id；build_draft 的最后一道校验必须剔掉。
     # ★ §15：LLM 优先 ⇒ 现在的接缝是 call_llm_envelope（不是 call_llm）。
-    def fake_call_llm_envelope(text, members):
+    def fake_call_llm_envelope(text, members, family_id=None, history=None):
         return {
             "action": "create_class",
             "reply": "",

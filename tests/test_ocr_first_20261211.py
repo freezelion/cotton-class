@@ -60,7 +60,7 @@ def test_photo_not_timetable_llm_says_reply(monkeypatch, llm_env):
         "text": "张三 男 25岁", "lines": ["张三", "男 25岁"]})
     seen = {}
 
-    def fake_envelope(text, members):
+    def fake_envelope(text, members, family_id=None, history=None):
         seen["text"] = text
         return {"action": "reply", "reply": "这是一张人物照片，我没建课。",
                 "draft": {"name": "", "slots": [], "enrolledIds": [],
@@ -95,7 +95,7 @@ def test_photo_timetable_uses_text_only_not_pixels(monkeypatch, llm_env):
         "text": "钢琴课 每周六 10:00 90分钟", "lines": ["钢琴课 每周六 10:00 90分钟"]})
     seen = {}
 
-    def fake_envelope(text, members):
+    def fake_envelope(text, members, family_id=None, history=None):
         seen["text"] = text
         return {"action": "create_class", "reply": "", "draft": {
             "name": "钢琴课", "institution": "", "mode": "sessions",
