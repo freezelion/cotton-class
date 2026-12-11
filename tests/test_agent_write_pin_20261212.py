@@ -117,3 +117,23 @@ def test_readonly_tool_does_not_need_pin(monkeypatch):
     d = intent.build_draft({"text": "有几个班"}, MEMBERS, family_id="f1", principal=None)
     assert d["action"] == "reply"
     assert "家里 2 个班" in d["reply"]
+
+
+def test_build_draft_passes_chat_history_to_model(monkeypatch):
+    """§19：会话记忆真的进了模型（不是前端摆设）。"""
+    from server import intent
+    _env(monkeypatch)
+    seen = {}
+
+    def fake_envelope(t, m, family_id=None, history=None):
+        seen["history"] = history
+        return {"action": "reply", "reply": "改成周日记下了",
+                "draft": {"name": "", "slots": [], "enrolledIds": []}}
+
+    monkeypatch.setattr(intent, "call_llm_envelope", fake_envelope)
+    d = intent.build_draft({"text": "改成周日",
+                            "history": [{"role": "user", "text": "钢琴课每周六上午十点"},
+                                        {"role": "assistant", "text": "好，周六10:00"}]},
+                           MEMBERS, family_id="f1")
+    assert d["action"] == "reply"
+    assert any("钢琴课" in (h.get("text") or "") for h in seen["history"])

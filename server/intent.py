@@ -724,6 +724,33 @@ def _fix_days_from_source(draft, source_text):
     return draft
 
 
+def _normalize_history(raw, max_turns=8, max_chars=2000):
+    """§19 有限记忆：只收文字、最终严格 user/assistant 交替、总量封顶。"""
+    out = []
+    for item in raw or []:
+        if not isinstance(item, dict):
+            continue
+        role = str(item.get("role") or "")
+        if role not in ("user", "assistant"):
+            continue
+        text = str(item.get("text") or "")[:500].strip()
+        if not text:
+            continue
+        if out and out[-1]["role"] == role:
+            out[-1]["text"] += "\n" + text
+        else:
+            out.append({"role": role, "text": text})
+    out = out[-max_turns * 2:]
+    total = 0
+    kept = []
+    for item in reversed(out):
+        if total + len(item["text"]) > max_chars:
+            break
+        total += len(item["text"])
+        kept.append(item)
+    return list(reversed(kept))
+
+
 def call_llm_envelope(text, members, family_id=None, history=None):
     """★ §15/§17：LLM 优先 —— 一次调用拿回**规定格式的信封**。
 
@@ -1155,10 +1182,12 @@ def build_draft(body, members, family_id=None, principal=None):
     # ★ §17 工具回路：模型要查数据 ⇒ 执行只读工具 ⇒ 结果回喂 ⇒ 让它最终答复
     history = []
     tool_results = []
+    chat_history = _normalize_history(body.get("history"))
     envelope = None
     for _round in range(3):
         envelope = call_llm_envelope(prompt_text, members,
-                                     family_id=family_id, history=history)
+                                     family_id=family_id,
+                                     history=chat_history + history)
         if not isinstance(envelope, dict):
             break
         if envelope.get("action") != "tool":

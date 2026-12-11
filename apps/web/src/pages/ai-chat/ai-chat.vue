@@ -729,6 +729,24 @@ export default {
         },
       })
     },
+    /** §19 有限记忆：最近 8 轮文字对话（用户/助手严格交替，不长期存）。 */
+    recentHistory() {
+      const out = []
+      const msgs = this.messages || []
+      for (let i = Math.max(0, msgs.length - 8); i < msgs.length; i += 1) {
+        const m = msgs[i]
+        const text = String((m && m.text) || '').trim().slice(0, 500)
+        if (!text) continue
+        const role = m.role === 'me' ? 'user' : 'assistant'
+        if (out.length && out[out.length - 1].role === role) {
+          out[out.length - 1].text += '\n' + text   // 合并同角色 ⇒ 保证严格交替
+        } else {
+          out.push({ role: role, text: text })
+        }
+      }
+      return out
+    },
+
     /* ── §18：写操作前的 PIN 闸门 ────────────────── */
     async submitPin() {
       if (!this.pinPending || this.pinBusy) return
@@ -800,7 +818,9 @@ export default {
     async requestDraft(body, originalText) {
       this.drafting = true
       try {
-        const data = await apiDraftIntent(body, auth.pinToken || '')
+        const data = await apiDraftIntent(
+          Object.assign({}, body, { history: this.recentHistory() }),
+          auth.pinToken || '')
         const draft = data && data.draft
         // ★ §15 LLM 优先：模型回话（action=reply）⇒ 直接显示它的话，不出草案卡
         const reply = replyText(draft)
