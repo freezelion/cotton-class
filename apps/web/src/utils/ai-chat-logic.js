@@ -199,3 +199,37 @@ export function memberHintText(selectedCount) {
   if (n <= 0) return '选谁上这门课'
   return '已选 ' + n + ' 人'
 }
+
+/**
+ * ★ 2026-12-11 AI 界面「棉棉自由游走」（用户原话：
+ *   「整个 Title 界面都是他的空间，它可以偶尔飘来飘去/走来走去移动。不用一直在固定区域，
+ *     也不要一直一个动画」）
+ * 关键点：
+ *   · 位置随机（不是固定一条轨迹来回）
+ *   · 动作随机（呼吸 / 轻跳 / 挥动 / 发呆 轮换 ⇒ 不是一直一个动画）
+ *   · 间隔随机（不是固定节奏 ⇒ 有"偶尔"的感觉，不会一直动）
+ * 纯函数：便于单测，也便于以后换成服务端下发。
+ */
+
+/** 标题区可游走的范围（相对容器宽高的百分比，给出 x/y 百分比）。 */
+export function roamSpot(rand) {
+  const r = typeof rand === 'function' ? rand : Math.random
+  // x：左右各留 8% 边距；y：靠上为主（0–52%），偶尔往下沉一点
+  const x = 8 + r() * 84
+  const y = r() < 0.75 ? r() * 34 : 34 + r() * 18
+  return { x: Math.round(x), y: Math.round(y) }
+}
+
+/** 轮换动作（不重复上一个）。 */
+export function roamAction(prev) {
+  const pool = ['breath', 'hop', 'wave', 'idle']
+  const rest = pool.filter((a) => a !== prev)
+  const i = Math.floor(Math.random() * rest.length)
+  return rest[i]
+}
+
+/** 下一次动作的间隔：3.2–9 秒（随机 ⇒ "偶尔"的感觉）。 */
+export function roamDelay(rand) {
+  const r = typeof rand === 'function' ? rand : Math.random
+  return Math.round(3200 + r() * 5800)
+}

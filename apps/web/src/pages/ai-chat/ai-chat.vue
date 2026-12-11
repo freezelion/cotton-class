@@ -7,8 +7,16 @@
           甚至融合在界面设计里面」）：对话页头部放**大号分层棉棉**（96px），
           背景层漂移 + 形象层呼吸，并且**跟着对话状态换表情**（见 chatMood）。
       -->
+      <!--
+        ★ 2026-12-11 用户原话：「整个 Title 界面都是他的空间，它可以偶尔飘来飘去/走来走去移动。
+          不用一直在固定区域，也不要一直一个动画。」
+        ⇒ 这一只**在标题区里自由游走**：随机落点 + 随机动作（呼吸/轻跳/挥动/发呆轮换）
+          + 随机间隔（3.2–9 秒）⇒ 看起来是在自己活动，而不是一个固定贴图在循环动画。
+      -->
       <view
         class="page-ai-chat__hero-pet"
+        :class="'page-ai-chat__hero-pet--' + roamActionName"
+        :style="roamStyle"
         role="img"
         :aria-label="'棉棉 ' + petChatLabel"
       >
@@ -267,6 +275,7 @@ import {
   needsSecondConfirm, parseTierFromError, restoreInputOnFailure, tierOfAction,
   needsMember, MEMBER_HINT, editFillText,
   selectableMembers, memberSelected, toggleMember, memberHintText,
+  roamSpot, roamAction, roamDelay,
 } from '../../utils/ai-chat-logic.js'
 import { chooseCompressedImageBase64 } from '../../utils/image.js'
 import { isRecording, startRecording, stopRecording } from '../../utils/recorder.js'
@@ -290,6 +299,9 @@ export default {
       careOpen: false,
       petData: { stage: 'sprout', shells: 0, mood: 'smile', can_feed: false },
       familyMembers: [],       // 家庭成员（草案卡上做成员 chip 直选）
+      roamX: 74,               // 游走落点（百分比）
+      roamY: 12,
+      roamActionName: 'breath',
       tmpMood: '',          // 抚摸/喂养的一次性表情，超时回到服务端情绪
       careHint: '',         // 铃变化等可见反馈（不靠 toast）
       petHopping: false,
@@ -320,6 +332,10 @@ export default {
         if (m.role === 'user' || m.kind === 'photo') break   // 用户又说话了 → 回到基础情绪
       }
       return (this.petData && this.petData.mood) || 'smile'
+    },
+    /** 游走样式：位置用 left/top 百分比（不触发重排），动作靠 class。 */
+    roamStyle() {
+      return 'left:' + this.roamX + '%; top:' + this.roamY + '%;'
     },
     memberChips() {
       return selectableMembers(this.familyMembers)
@@ -376,12 +392,14 @@ export default {
     this.reportInteraction('open_chat')
     this.loadPetState()
     this.loadFamilyMembers()
+    this.startRoam()
   },
   onUnload() {
     if (isRecording()) stopRecording()
     this.clearRecordTimer()
     this.recording = false
     this.clearPetTimers()
+    this.stopRoam()
   },
   methods: {
     /* ── 消息流 ─────────────────────────────── */
@@ -476,6 +494,23 @@ export default {
           this.familyMembers = selectableMembers(members)
         })
         .catch(() => { this.familyMembers = [] })
+    },
+    /** ★ 自由游走：随机落点 + 随机动作 + 随机间隔（不是固定轨迹、不是固定节奏）。 */
+    startRoam() {
+      this.stopRoam()
+      this.stepRoam()
+    },
+    stopRoam() {
+      if (this._roamTimer) clearTimeout(this._roamTimer)
+      this._roamTimer = 0
+    },
+    stepRoam() {
+      this.stopRoam()
+      const spot = roamSpot()
+      this.roamX = spot.x
+      this.roamY = spot.y
+      this.roamActionName = roamAction(this.roamActionName)
+      this._roamTimer = setTimeout(() => this.stepRoam(), roamDelay())
     },
     /** 模板里**不能直接调模块函数**（Vue 模板只认组件属性）⇒ 这两个是组件方法壳。 */
     chipHint(card) {
@@ -777,20 +812,32 @@ export default {
 <style scoped>
 .page-ai-chat__hero {
   position: relative;
+  min-height: 116px;      /* 给游走的棉棉留出活动空间 */
+  padding-right: 44px;   /* 给 × 退出按钮留位 */
 }
 
-/* ── 对话页的大号棉棉（★ 用户：「点击以后反而形象没有了，应该更明显，甚至融合在界面设计里」）
-      两层独立动画：背景漂移 18s / 形象呼吸 2.6s —— 与头图组件同一套节奏，跨页一致 ── */
-.page-ai-chat__hero-pet {
+/* ── 对话页的大号棉棉（★ 用户：「点击以后反而形象没有了，应该更明显，甚至融合在界面设计里」
+      ★ 2026-12-11：「整个 Title 界面都是他的空间，它可以偶尔飘来飘去/走来走去移动。
+        不用一直在固定区域，也不要一直一个动画。」
+      ⇒ 定位：绝对定位 + left/top 百分比（JS 随机改落点），
+        动作：呼吸 / 轻跳 / 挥动 / 发呆 四种轮换（不是一直一个动画），
+        间隔：随机 3.2–9 秒（不是固定节奏，有"偶尔"的感觉）。 ── */
+.u-hero__text {
   position: relative;
-  flex: 0 0 96px;
-  width: 96px;
-  height: 96px;
-  margin-right: 12px;
+  z-index: 2;             /* 文字在游走的棉棉之上（始终可读） */
+}
+
+.page-ai-chat__hero-pet {
+  position: absolute;
+  z-index: 1;
+  width: 76px;
+  height: 76px;
   border: 3px solid var(--cc-surface);
   border-radius: 50%;
   box-shadow: var(--cc-shadow-card);
   overflow: hidden;
+  pointer-events: none;         /* 游走中不可点（避免误触）；真交互在下方养成面板 */
+  transition: left 1.1s var(--cc-ease), top 1.1s var(--cc-ease);
 }
 
 .page-ai-chat__hero-layer {
@@ -810,6 +857,20 @@ export default {
   animation: cc-chat-breath 2.6s var(--cc-ease) infinite;
 }
 
+/* ── 四种动作轮换（每个动作时长不同 ⇒ 不会看起来像一个循环动画）── */
+.page-ai-chat__hero-pet--breath .page-ai-chat__hero-layer--char {
+  animation: cc-chat-breath 2.6s var(--cc-ease) infinite;
+}
+.page-ai-chat__hero-pet--hop .page-ai-chat__hero-layer--char {
+  animation: cc-chat-hop 700ms var(--cc-ease) 1;
+}
+.page-ai-chat__hero-pet--wave .page-ai-chat__hero-layer--char {
+  animation: cc-chat-wave 1100ms var(--cc-ease) 1;
+}
+.page-ai-chat__hero-pet--idle .page-ai-chat__hero-layer--char {
+  animation: cc-chat-idle 4200ms var(--cc-ease) 1;
+}
+
 @keyframes cc-chat-drift {
   0%   { transform: translate3d(-5%, 0, 0) scale(1.14); }
   100% { transform: translate3d(5%, 0, 0) scale(1.14); }
@@ -820,6 +881,26 @@ export default {
   25%      { transform: scale(1.03) translateY(-2px) rotate(-1.2deg); }
   50%      { transform: scale(1.06) translateY(-4px) rotate(0deg); }
   75%      { transform: scale(1.03) translateY(-2px) rotate(1.2deg); }
+}
+
+@keyframes cc-chat-hop {
+  0%   { transform: translateY(0) scale(1); }
+  35%  { transform: translateY(-12px) scale(1.08); }
+  60%  { transform: translateY(-3px) scale(1.02); }
+  100% { transform: translateY(0) scale(1); }
+}
+
+@keyframes cc-chat-wave {
+  0%, 100% { transform: rotate(0deg); }
+  20%      { transform: rotate(-7deg); }
+  45%      { transform: rotate(6deg); }
+  70%      { transform: rotate(-4deg); }
+}
+
+@keyframes cc-chat-idle {
+  0%, 100% { transform: translateY(0) scale(1); }
+  40%      { transform: translateY(-2px) scale(1.015); }
+  70%      { transform: translateY(0) scale(0.995); }
 }
 
 /* 退出：view + 44px 命中区（不用 <text> 做可点元素） */

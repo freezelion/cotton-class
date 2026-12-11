@@ -55,12 +55,10 @@
         :aria-label="interactive ? ('棉棉 ' + moodLabel) : null"
       >
         <!--
-          ★ 2026-12-11 分层改造（用户原话「把形象和背景分开，背景的动画和形象的动画能做一个区分」）：
-            · 背景层：独立一张，慢速横向漂移（视差）→ 感觉像在风景里
-            · 形象层：独立一张，按 mood 切换（表情图）→ 感觉像有表情
-          两层各自动、各自可换（换背景不影响形象，换表情不影响背景）。
+          ★ 2026-12-11 用户原话：「在主界面，圆形应该像一个窗口，形象应该更大一些，背景不重要，
+            不然看不清」⇒ 主界面圆形位 = **只放形象**，放大到占满圆（背景层在 AI 界面才用）。
+          形象层按 mood 切换（表情图）；圆内放大显示，底边略微出一点 ⇒ 像个「探头看」的窗口。
         -->
-        <image class="cc-pet__layer cc-pet__layer--bg" :src="bgSrc" mode="aspectFill" aria-hidden="true" />
         <image class="cc-pet__layer cc-pet__layer--char" :src="charSrc" mode="aspectFit" aria-hidden="true" />
       </view>
     </view>
@@ -309,6 +307,12 @@ export default {
 /* 形象层：呼吸/轻跳作用在**这一层**，背景层不跟着动 ⇒ 两层动画真正独立 */
 .cc-pet__body--breath .cc-pet__layer--char {
   animation: cc-pet-breath 2.6s var(--cc-ease) infinite;
+}
+
+/* ★ 圆形当「窗口」：形象放大并略微上移（底边出一点圆 ⇒ 像探头看） */
+.cc-pet__layer--char {
+  transform: scale(1.18) translateY(-6%);
+  transform-origin: center bottom;
 }
 
 /* A1 呼吸：2.6s 循环，只动 transform（不动 width/height/top，避免重排掉帧）

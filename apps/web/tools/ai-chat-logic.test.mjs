@@ -24,6 +24,9 @@ import {
   memberSelected,
   toggleMember,
   memberHintText,
+  roamSpot,
+  roamAction,
+  roamDelay,
   overviewCounts,
   parseTierFromError,
   restoreInputOnFailure,
@@ -178,4 +181,31 @@ test('toggleMember：过滤空 id，不改原数组', () => {
 test('memberHintText：0 人给提示，>0 给计数', () => {
   assert.equal(memberHintText(0), '选谁上这门课')
   assert.equal(memberHintText(2), '已选 2 人')
+})
+
+/* ── ★ 2026-12-11 AI 界面自由游走 ───────────────────────── */
+test('roamSpot：位置在标题区内（含边距，不贴边/不出界）', () => {
+  for (let i = 0; i < 50; i += 1) {
+    const p = roamSpot(() => Math.random())
+    assert.ok(p.x >= 8 && p.x <= 92, 'x=' + p.x)
+    assert.ok(p.y >= 0 && p.y <= 52, 'y=' + p.y)
+  }
+})
+test('roamSpot：随机源确定 ⇒ 同种子同结果（可复现）', () => {
+  const a = roamSpot(() => 0.5)
+  const b = roamSpot(() => 0.5)
+  assert.deepEqual(a, b)
+})
+test('roamAction：不会连续两个相同动作', () => {
+  for (let i = 0; i < 30; i += 1) {
+    const prev = ['breath', 'hop', 'wave', 'idle'][i % 4]
+    assert.notEqual(roamAction(prev), prev)
+  }
+})
+test('roamDelay：间隔在 3.2–9 秒之间（不是固定节奏）', () => {
+  const d = roamDelay(() => 0)
+  assert.ok(d >= 3200 && d <= 9000, String(d))
+  const d2 = roamDelay(() => 1)
+  assert.ok(d2 >= 3200 && d2 <= 9000, String(d2))
+  assert.notEqual(d, d2)
 })
