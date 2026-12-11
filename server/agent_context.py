@@ -14,6 +14,9 @@
      写操作走既有 agent_guard 三档 + confirm 流程。
 """
 import datetime
+import json
+import urllib.parse
+import urllib.request
 
 from . import classes, db, sessions_gen
 
@@ -160,6 +163,83 @@ def _tool_list_balance(family_id, args, members):
     return "\n".join(out) if out else "没有缴费记录。"
 
 
+# ── 外部信息：天气 / 新闻（免费、无 key、stdlib） ──────────────
+_WMO = {
+    0: "晴", 1: "晴间多云", 2: "多云", 3: "阴",
+    45: "雾", 48: "冻雾",
+    51: "轻毛毛雨", 53: "毛毛雨", 55: "浓毛毛雨",
+    61: "小雨", 63: "中雨", 65: "大雨",
+    71: "小雪", 73: "中雪", 75: "大雪",
+    80: "小阵雨", 81: "阵雨", 82: "强阵雨",
+    85: "小阵雪", 86: "阵雪",
+    95: "雷阵雨", 96: "雷阵雨伴冰雹", 99: "强雷暴",
+}
+_NEWS_RSS = "https://www.chinanews.com.cn/rss/scroll-news.xml"
+
+
+def _http_json(url, timeout=8):
+    req = urllib.request.Request(url, headers={"User-Agent": "cotton-class-agent/1.0"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.loads(r.read().decode("utf-8", "replace"))
+
+
+def _tool_get_weather(family_id, args, members):
+    """查天气：open-meteo（地理编码 → 预报），免费无 key。"""
+    city = str((args or {}).get("city") or (args or {}).get("location") or "").strip()
+    if not city:
+        return "要说查哪个城市呀（比如「北京天气」）。"
+    try:
+        q = urllib.parse.urlencode({"name": city, "count": 1,
+                                    "language": "zh", "format": "json"})
+        geo = _http_json("https://geocoding-api.open-meteo.com/v1/search?" + q)
+        results = geo.get("results") or []
+        if not results:
+            return "没找到「%s」这个地方。" % city
+        place = results[0]
+        lat, lon = place.get("latitude"), place.get("longitude")
+        q2 = urllib.parse.urlencode({
+            "latitude": lat, "longitude": lon,
+            "current": "temperature_2m,weather_code",
+            "daily": "temperature_2m_max,temperature_2m_min",
+            "timezone": "Asia/Shanghai", "forecast_days": 1})
+        fc = _http_json("https://api.open-meteo.com/v1/forecast?" + q2)
+        cur = fc.get("current") or {}
+        daily = (fc.get("daily") or {})
+        temp = cur.get("temperature_2m")
+        code = cur.get("weather_code")
+        desc = _WMO.get(code, "天气") if isinstance(code, int) else "天气"
+        hi = (daily.get("temperature_2m_max") or [None])[0]
+        lo = (daily.get("temperature_2m_min") or [None])[0]
+        out = "%s现在%s，%s°C" % (place.get("name") or city, desc, temp)
+        if hi is not None and lo is not None:
+            out += "，今天 %s~%s°C" % (lo, hi)
+        return out + "。"
+    except Exception:
+        return "天气暂时查不到（数据源连不上）。"
+
+
+def _tool_get_news(family_id, args, members):
+    """查新闻：中新网即时新闻 RSS（免费无 key），取前几条标题。"""
+    try:
+        req = urllib.request.Request(_NEWS_RSS,
+                                     headers={"User-Agent": "cotton-class-agent/1.0"})
+        with urllib.request.urlopen(req, timeout=8) as r:
+            raw = r.read()
+        import xml.etree.ElementTree as ET
+        root = ET.fromstring(raw)
+        titles = []
+        for item in root.findall(".//item")[:6]:
+            t = (item.findtext("title") or "").strip()
+            if t:
+                titles.append(t)
+        if not titles:
+            return "新闻暂时读不到。"
+        count = min(5, len(titles))
+        return "刚看到的新闻：%s" % "；".join(titles[:count])
+    except Exception:
+        return "新闻暂时查不到（数据源连不上）。"
+
+
 # 只读工具清单（name → {desc, fn}）
 TOOLS = {
     "list_schedule": {
@@ -173,6 +253,14 @@ TOOLS = {
     "list_balance": {
         "desc": "查各成员的缴费与待缴金额。args: {}",
         "fn": _tool_list_balance,
+    },
+    "get_weather": {
+        "desc": '查天气。args: {city: 城市名}，比如 {"city":"北京"}',
+        "fn": _tool_get_weather,
+    },
+    "get_news": {
+        "desc": "查今天的即时新闻标题。args: {}",
+        "fn": _tool_get_news,
     },
 }
 
