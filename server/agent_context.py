@@ -18,7 +18,7 @@ import json
 import urllib.parse
 import urllib.request
 
-from . import classes, db, sessions_gen
+from . import attendance, classes, db, sessions_gen
 
 
 # ── 上下文 ────────────────────────────────────────────────────
@@ -51,7 +51,8 @@ def build_context(family_id, members=None, now=None):
     # 今天的课次（用既有业务函数）
     try:
         today = now.date()
-        sessions = sessions_gen.list_sessions(family_id, today, today + datetime.timedelta(days=1))
+        # ⚠️ list_sessions 用 BETWEEN（两端都含）：today→today 才是"今天"，+1 会把明天的课也算进今天
+        sessions = sessions_gen.list_sessions(family_id, today, today)
         items = sessions.get("sessions") if isinstance(sessions, dict) else sessions
         items = items or []
         if items:
@@ -61,7 +62,9 @@ def build_context(family_id, members=None, now=None):
                 title = str(s.get("class_name") or "课")
                 at = str(s.get("plan_date") or today)
                 tm = _fmt_time(s.get("plan_time") or "")
-                done = "（已打卡）" if s.get("status") == "attended" else "（未打卡）"
+                names = [str(a.get("name") or "") for a in (s.get("attendees") or [])
+                         if isinstance(a, dict) and a.get("name")]
+                done = "（%s 已打卡）" % "、".join(names) if names else "（未打卡）"
                 rows.append("%s %s %s%s" % (at, tm, title, done))
             lines.append("今天的安排：%s。" % "；".join(rows))
         else:
@@ -101,22 +104,33 @@ def build_context(family_id, members=None, now=None):
 def _tool_list_schedule(family_id, args, members):
     """查课表：今天 / 明天 / 本周 / 某天。"""
     now = datetime.datetime.now()
-    scope = str((args or {}).get("scope") or (args or {}).get("date") or "today").lower()
+    scope = str((args or {}).get("scope") or (args or {}).get("date") or "today").strip()
+    low = scope.lower()
     today = now.date()
-    if scope in ("tomorrow", "明天"):
-        start, end = today + datetime.timedelta(days=1), today + datetime.timedelta(days=2)
-        label = "明天"
-    elif scope in ("week", "本周", "这周"):
+    # ★ BETWEEN 两端都含 ⇒ 单日查询必须 start=end；范围查询 end 用最后一天
+    if low in ("yesterday", "昨天"):
+        start = end = today - datetime.timedelta(days=1)
+        label = "昨天(%s)" % start
+    elif low in ("tomorrow", "明天"):
+        start = end = today + datetime.timedelta(days=1)
+        label = "明天(%s)" % start
+    elif low in ("week", "本周", "这周"):
         start = today - datetime.timedelta(days=today.weekday())
-        end = start + datetime.timedelta(days=7)
+        end = start + datetime.timedelta(days=6)
         label = "本周"
-    elif scope in ("month", "本月"):
+    elif low in ("month", "本月"):
         start = today.replace(day=1)
-        end = (start + datetime.timedelta(days=32)).replace(day=1)
+        nxt = (start + datetime.timedelta(days=32)).replace(day=1)
+        end = nxt - datetime.timedelta(days=1)
         label = "本月"
     else:
-        start, end = today, today + datetime.timedelta(days=1)
-        label = "今天"
+        try:
+            day = datetime.date.fromisoformat(scope[:10])
+            start = end = day
+            label = str(day)
+        except ValueError:
+            start = end = today
+            label = "今天"
     res = sessions_gen.list_sessions(family_id, start, end)
     items = res.get("sessions") if isinstance(res, dict) else res
     items = items or []
@@ -126,7 +140,9 @@ def _tool_list_schedule(family_id, args, members):
     for s in items[:30]:
         at = str(s.get("plan_date") or "")
         tm = _fmt_time(s.get("plan_time") or "")
-        done = "已打卡" if s.get("status") == "attended" else "未打卡"
+        names = [str(a.get("name") or "") for a in (s.get("attendees") or [])
+                 if isinstance(a, dict) and a.get("name")]
+        done = ("已打卡：" + "、".join(names)) if names else "未打卡"
         out.append("- %s %s %s（%s）" % (at, tm, str(s.get("class_name") or "课"), done))
     return "\n".join(out)
 
@@ -240,10 +256,81 @@ def _tool_get_news(family_id, args, members):
         return "新闻暂时查不到（数据源连不上）。"
 
 
+# ── 写工具（按 115 §5 绿/黄/红分档）─────────────────────────
+# 绿：可逆、无账务 ⇒ 有 Principal 就直接执行 + 告知撤销方式
+# 黄：结构性但影响面单一 ⇒ 只出 preview，**用户确认后**才执行
+# 红：涉钱/账务/不可逆 ⇒ preview + 明确确认 + 幂等键
+WRITE_TIERS = {}
+
+
+def _write_checkin(family_id, args, principal):
+    """绿档：给今天的某个课次打卡（执行人是 Principal，不是请求体里的 id）。"""
+    session_id = (args or {}).get("session_id")
+    try:
+        session_id = int(session_id)
+    except (TypeError, ValueError):
+        return False, "要说给哪一节课打卡（session_id）。"
+    member_id = (args or {}).get("member_id") or (principal or {}).get("member_id")
+    if not member_id:
+        return False, "没识别到是谁，不能打卡。"
+    try:
+        attendance.record_attendance(family_id, session_id, str(member_id))
+        return True, "已给 %s 的这节课打卡；要撤销可以说「取消这次打卡」。"
+    except Exception:
+        return False, "这次打卡没成功（课次可能不存在或不属于这个家庭）。"
+
+
+def _write_update_class(family_id, args, principal):
+    """黄档：改班级信息；只出 preview，确认后由 confirm 端点执行。"""
+    class_id = (args or {}).get("class_id")
+    fields = {k: v for k, v in (args or {}).items()
+              if k != "class_id" and v is not None}
+    if not class_id or not fields:
+        return False, "要说改哪个班、改成什么。"
+    return True, "待确认：把班 %s 改成 %s" % (class_id, fields)
+
+
+def _write_archive_class(family_id, args, principal):
+    """红档：归档班级（软删，历史不丢）；只出 preview，确认后执行。"""
+    class_id = (args or {}).get("class_id")
+    if not class_id:
+        return False, "要说归档哪个班。"
+    return True, "待确认：归档班 %s（历史课次保留）" % class_id
+
+
+WRITE_TOOLS = {
+    "checkin": {"tier": "green", "desc": "给课次打卡。args: {session_id, member_id?}",
+                "fn": _write_checkin,
+                "undo": "用 attendance.remove_attendance 可撤销"},
+    "update_class": {"tier": "yellow", "desc": "改班级信息。args: {class_id, 要改的字段}",
+                     "fn": _write_update_class},
+    "archive_class": {"tier": "red", "desc": "归档班级。args: {class_id}",
+                      "fn": _write_archive_class},
+}
+
+
+def write_tool(name):
+    return WRITE_TOOLS.get(str(name or "").strip())
+
+
+def run_write_tool(name, args, family_id, principal):
+    """写工具执行（**只在有 Principal 时才由编排层调用**）。"""
+    spec = write_tool(name)
+    if not spec:
+        return False, "没有这个写工具：%s" % name
+    try:
+        ok, msg = spec["fn"](family_id, args or {}, principal)
+        if ok and spec["tier"] == "green" and "%s" in msg:
+            msg = msg % ((principal or {}).get("name") or "这位成员")
+        return ok, msg
+    except Exception:
+        return False, "这次操作没成功（数据问题）。"
+
+
 # 只读工具清单（name → {desc, fn}）
 TOOLS = {
     "list_schedule": {
-        "desc": "查家庭课表。args: {scope: today|tomorrow|week|month}（默认 today）",
+        "desc": "查家庭课表。args: {scope: today|yesterday|tomorrow|week|month|YYYY-MM-DD}（默认 today）。返回含谁已打卡",
         "fn": _tool_list_schedule,
     },
     "list_classes": {

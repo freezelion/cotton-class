@@ -265,11 +265,35 @@
       <text class="page-ai-chat__status" aria-live="polite">{{ statusText }}</text>
     </view>
   </view>
+      <!-- §18：写操作前的 PIN 闸门 -->
+      <view v-if="pinPending" class="page-ai-chat__gate" role="dialog" aria-label="写操作前验证 PIN">
+        <text class="page-ai-chat__gate-title">先确认是你本人</text>
+        <text class="page-ai-chat__gate-desc">{{ pinPending.text }} —— 输入 PIN 后继续。</text>
+        <input class="page-ai-chat__gate-input" type="number" password
+               :value="pinInput" placeholder="输入 4 位 PIN" @input="pinInput = $event.detail.value" />
+        <text v-if="pinError" class="page-ai-chat__gate-error">{{ pinError }}</text>
+        <view class="page-ai-chat__gate-actions">
+          <view class="page-ai-chat__gate-btn" role="button" @click="pinPending = null">取消</view>
+          <view class="page-ai-chat__gate-btn page-ai-chat__gate-btn--go" role="button" @click="submitPin">
+            {{ pinBusy ? '验证中…' : '验证并继续' }}
+          </view>
+        </view>
+      </view>
+      <!-- §18：黄/红档确认卡 -->
+      <view v-if="confirmPending" class="page-ai-chat__gate" role="dialog" aria-label="确认执行">
+        <text class="page-ai-chat__gate-title">{{ confirmPending.tier === 'red' ? '这一步影响较大，请确认' : '确认执行' }}</text>
+        <text class="page-ai-chat__gate-desc">{{ confirmPending.preview }}</text>
+        <view class="page-ai-chat__gate-actions">
+          <view class="page-ai-chat__gate-btn" role="button" @click="confirmPending = null">取消</view>
+          <view class="page-ai-chat__gate-btn page-ai-chat__gate-btn--go" role="button" @click="confirmWrite">确认执行</view>
+        </view>
+      </view>
+
 </template>
 
 <script>
 import {
-  apiConfirmIntent, apiDraftIntent, apiGetPetState, apiMe, apiPetAction, apiTranscribeAudio,
+  apiAgentConfirm, apiConfirmIntent, apiDraftIntent, apiGetPetState, apiMe, apiPetAction, apiTranscribeAudio,
 } from '../../api/index.js'
 import {
   feedHint, moodImage, moodLabel as moodName, stageLabel as stageName, PET_BG, PET_BG_BANNER,
@@ -283,6 +307,7 @@ import {
 } from '../../utils/ai-chat-logic.js'
 import { chooseCompressedImageBase64 } from '../../utils/image.js'
 import { isRecording, startRecording, stopRecording } from '../../utils/recorder.js'
+import { auth, verifyPin } from '../../stores/auth.js'
 
 export default {
   name: 'AiChat',
@@ -292,6 +317,11 @@ export default {
       inputText: '',
       inputFocus: false,
       drafting: false,
+      pinPending: null,        // §18：写操作前的 PIN 闸门
+      pinInput: '',
+      pinError: '',
+      pinBusy: false,
+      confirmPending: null,    // §18：黄/红档待确认
       recording: false,
       recordSeconds: 0,
       recordTimer: null,
@@ -699,6 +729,49 @@ export default {
         },
       })
     },
+    /* ── §18：写操作前的 PIN 闸门 ────────────────── */
+    async submitPin() {
+      if (!this.pinPending || this.pinBusy) return
+      const pin = String(this.pinInput || '').trim()
+      if (pin.length < 4) { this.pinError = 'PIN 至少 4 位'; return }
+      this.pinBusy = true
+      this.pinError = ''
+      try {
+        const memberId = auth.currentMemberId || (auth.members && auth.members[0] && auth.members[0].id)
+        if (!memberId) { this.pinError = '先选一个家庭成员'; return }
+        await verifyPin(memberId, pin)
+        const pending = this.pinPending
+        this.pinPending = null
+        this.pinInput = ''
+        this.pushMessage('me', 'text', { text: '（已验 PIN）' })
+        // 带着新的 PIN 票重发刚才那句
+        await this.requestDraft({ text: pending.text }, pending.text)
+      } catch (err) {
+        this.pinError = (err && err.message) ? err.message : 'PIN 不对'
+        this.pinInput = ''
+      } finally {
+        this.pinBusy = false
+      }
+    },
+
+    /** 黄/红档：用户点「确认执行」才真写库（幂等键）。 */
+    async confirmWrite() {
+      if (!this.confirmPending) return
+      const p = this.confirmPending
+      this.confirmPending = null
+      try {
+        const key = ensureIdempotencyKey({ idempotencyKey: '', pending: p.pending, args: p.args })
+        const res = await apiAgentConfirm({
+          action: p.pending, args: p.args, confirm: true,
+          idempotency_key: key.idempotencyKey || key,
+        }, auth.pinToken || '')
+        this.pushMessage('ai', 'text', { text: '已执行：' + (res && res.result ? String(res.result).slice(0, 80) : '完成') })
+      } catch (err) {
+        this.pushMessage('ai', 'degraded', { text: '这次没执行成功：' + ((err && err.message) || '写操作失败') })
+      }
+    },
+
+
     clearRecordTimer() {
       if (this.recordTimer) {
         clearInterval(this.recordTimer)
@@ -727,12 +800,24 @@ export default {
     async requestDraft(body, originalText) {
       this.drafting = true
       try {
-        const data = await apiDraftIntent(body)
+        const data = await apiDraftIntent(body, auth.pinToken || '')
         const draft = data && data.draft
         // ★ §15 LLM 优先：模型回话（action=reply）⇒ 直接显示它的话，不出草案卡
         const reply = replyText(draft)
         if (reply) {
           this.pushMessage('ai', 'text', { text: reply })
+        // §18：写操作前必须先验 PIN（有票用票身份；没票弹窗）
+        if (draft && draft.action === 'need_pin') {
+          this.pinPending = { pending: draft.pending, args: draft.pending_args || {}, text: draft.reply }
+          this.pinInput = ''
+          this.pinError = ''
+          return
+        }
+        if (draft && draft.action === 'confirm') {
+          this.confirmPending = { pending: draft.pending, args: draft.pending_args || {},
+                                  tier: draft.tier || 'yellow', preview: draft.reply }
+          return
+        }
           return
         }
         // §14B：图片先 OCR 再判意图 —— **不是课表就只念原文，绝不建卡/写库**
@@ -1461,4 +1546,74 @@ export default {
   .page-ai-chat__hero-layer--char,
   .page-ai-chat__care-img { animation: none !important; }
 }
+
+/* ── §18 PIN 闸门 / 确认卡（写操作前身份 + 黄红档确认）── */
+.page-ai-chat__gate {
+  position: fixed;
+  left: 50%;
+  bottom: 88px;
+  z-index: 30;
+  width: min(360px, calc(100vw - 32px));
+  margin-left: min(-180px, calc(-50vw + 16px));
+  padding: var(--cc-s-4);
+  border-radius: var(--cc-r-lg);
+  background-color: var(--cc-surface);
+  box-shadow: 0 10px 34px rgba(30, 40, 25, 0.22);
+}
+
+.page-ai-chat__gate-title {
+  display: block;
+  font-size: var(--cc-fs-title);
+  font-weight: 700;
+  color: var(--cc-text);
+}
+
+.page-ai-chat__gate-desc {
+  display: block;
+  margin: 6px 0 10px;
+  font-size: var(--cc-fs-body);
+  color: var(--cc-text-muted);
+}
+
+.page-ai-chat__gate-input {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 var(--cc-s-3);
+  border: 1px solid var(--cc-line);
+  border-radius: var(--cc-r-sm);
+  background-color: var(--cc-bg);
+  color: var(--cc-text);
+  font-size: var(--cc-fs-body);
+}
+
+.page-ai-chat__gate-error {
+  display: block;
+  margin-top: 6px;
+  color: var(--cc-danger-ink);
+  font-size: var(--cc-fs-caption);
+}
+
+.page-ai-chat__gate-actions {
+  display: flex;
+  gap: var(--cc-s-2);
+  margin-top: 12px;
+}
+
+.page-ai-chat__gate-btn {
+  flex: 1 1 0;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--cc-r-sm);
+  background-color: var(--cc-surface-2);
+  color: var(--cc-text);
+  font-size: var(--cc-fs-body);
+}
+
+.page-ai-chat__gate-btn--go {
+  background-color: var(--cc-primary);
+  color: #fff;
+}
+
 </style>

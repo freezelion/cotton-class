@@ -124,3 +124,48 @@ def test_manifest_now_has_weather_and_news():
     from server import agent_context as a
     names = [t["name"] for t in a.tool_manifest()]
     assert "get_weather" in names and "get_news" in names
+
+
+# ── 日期区间：BETWEEN 两端都含，曾经把明天的课算成今天 ──────
+def test_today_scope_does_not_include_tomorrow(monkeypatch):
+    today = __import__("datetime").date.today()
+    seen = {}
+
+    def fake_list(family_id, from_date, to_date, **kw):
+        seen["range"] = (from_date, to_date)
+        return [{"plan_date": str(from_date), "plan_time": "10:00",
+                 "class_name": "钢琴课", "status": "planned", "attendees": []}]
+
+    monkeypatch.setattr(agent_context.sessions_gen, "list_sessions", fake_list)
+    ok, text = agent_context.run_tool("list_schedule", {"scope": "today"}, "f1", [])
+    assert ok and seen["range"] == (today, today), seen["range"]
+    assert "钢琴课" in text and "未打卡" in text
+
+
+def test_yesterday_scope_returns_yesterday(monkeypatch):
+    today = __import__("datetime").date.today()
+    yesterday = today - __import__("datetime").timedelta(days=1)
+    seen = {}
+
+    def fake_list(family_id, from_date, to_date, **kw):
+        seen["range"] = (from_date, to_date)
+        return [{"plan_date": str(from_date), "plan_time": "16:00",
+                 "class_name": "51talk英语", "status": "attended",
+                 "attendees": [{"id": "m1", "name": "小棉"}]}]
+
+    monkeypatch.setattr(agent_context.sessions_gen, "list_sessions", fake_list)
+    ok, text = agent_context.run_tool("list_schedule", {"scope": "yesterday"}, "f1", [])
+    assert ok and seen["range"] == (yesterday, yesterday), seen["range"]
+    assert "51talk英语" in text and "已打卡：小棉" in text
+
+
+def test_explicit_date_scope(monkeypatch):
+    seen = {}
+
+    def fake_list(family_id, from_date, to_date, **kw):
+        seen["range"] = (from_date, to_date)
+        return []
+
+    monkeypatch.setattr(agent_context.sessions_gen, "list_sessions", fake_list)
+    agent_context.run_tool("list_schedule", {"scope": "2026-12-11"}, "f1", [])
+    assert seen["range"] == (__import__("datetime").date(2026, 12, 11),) * 2

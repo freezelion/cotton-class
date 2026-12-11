@@ -227,3 +227,45 @@ def test_envelope_accepts_both_flat_and_nested_shapes():
         '{"name":"钢琴","slots":[{"days":[5],"time":"10:00","duration":90}]}')
     assert flat["action"] == "create_class"
     assert flat["draft"]["name"] == "钢琴"
+
+
+# ── 用户红线：不知道就不能编；但**话术不写死**（用户："代码定死太笨，会变制式回答"）──
+def test_unbacked_fact_is_detected():
+    from server import intent
+    assert intent._reply_has_unbacked_fact(
+        "昨天 51talk 已经打卡了，18:30 上的。", [], "今天没有课。")
+    assert not intent._reply_has_unbacked_fact(
+        "昨天 51talk 18:30 已打卡。", [],
+        "昨天(2026-12-11) 18:30 51talk英语（已打卡：小棉）")
+
+
+def test_chat_reply_is_not_flagged():
+    from server import intent
+    assert not intent._reply_has_unbacked_fact(
+        "讲个笑话：数学书为什么忧郁？", [], "")
+
+
+def test_unbacked_reply_is_rewritten_by_llm_not_canned(monkeypatch):
+    """★ 无凭据 ⇒ 回喂模型重写；话术来自模型，不是代码写死。"""
+    from server import intent
+    _env(monkeypatch)
+    first = {"action": "reply", "reply": "昨天 51talk 18:30 已打卡。",
+             "draft": {"name": "", "slots": [], "enrolledIds": []}}
+    rewritten = {"action": "reply",
+                 "reply": "这个我没查到呀 —— 你说的是哪一天？告诉我日期我再帮你查一次。",
+                 "draft": {"name": "", "slots": [], "enrolledIds": []}}
+    seq = [first, rewritten]
+    calls = []
+
+    def fake(t, m, family_id=None, history=None):
+        calls.append((t, history))
+        return seq[min(len(calls) - 1, len(seq) - 1)]
+
+    monkeypatch.setattr(intent, "call_llm_envelope", fake)
+    monkeypatch.setattr(intent.agent_context, "build_context",
+                        lambda *a, **k: "今天没有课。")
+    d = intent.build_draft({"text": "昨天51talk打卡了吗"}, MEMBERS, family_id="f1")
+    assert len(calls) == 2, "应该回喂模型重写一次"
+    assert "没查到" in d["reply"]
+    assert "不敢乱说" not in d["reply"]      # 不是代码写死的那句
+    assert "哪一天" in d["reply"]            # 模型自己给的可行下一步
