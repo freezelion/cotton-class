@@ -27,6 +27,10 @@ import {
   roamSpot,
   roamAction,
   roamDelay,
+  travelMs,
+  moveAction,
+  restAction,
+  facingOf,
   overviewCounts,
   parseTierFromError,
   restoreInputOnFailure,
@@ -208,4 +212,28 @@ test('roamDelay：间隔在 3.2–9 秒之间（不是固定节奏）', () => {
   const d2 = roamDelay(() => 1)
   assert.ok(d2 >= 3200 && d2 <= 9000, String(d2))
   assert.notEqual(d, d2)
+})
+
+/* ── 游走连贯性（用户：「怎么是瞬移？不连贯啊」）── */
+test('travelMs：距离越远时间越长（定值过渡是瞬移感来源之一）', () => {
+  const near = travelMs(20, 26)
+  const far = travelMs(10, 80)
+  assert.ok(far > near * 1.4, 'near=' + near + ' far=' + far)
+  assert.ok(near >= 900 && far <= 2600, '区间外: ' + near + '/' + far)
+})
+
+test('moveAction：远=跑、近=走（动作要和移动匹配）', () => {
+  assert.equal(moveAction(10, 60), 'run')
+  assert.equal(moveAction(50, 56), 'walk')
+})
+
+test('restAction：到位后的动作不和上一个重复', () => {
+  for (let i = 0; i < 20; i += 1) {
+    assert.notEqual(restAction('float'), 'float')
+  }
+})
+
+test('facingOf：向左走朝左、向右走朝右', () => {
+  assert.equal(facingOf(60, 20), 'left')
+  assert.equal(facingOf(20, 60), 'right')
 })

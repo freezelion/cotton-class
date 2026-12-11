@@ -19,7 +19,7 @@
       <image class="page-ai-chat__hero-bg" :src="heroBg" mode="aspectFill" aria-hidden="true" />
       <view
         class="page-ai-chat__hero-pet"
-        :class="'page-ai-chat__hero-pet--' + roamActionName"
+        :class="'page-ai-chat__hero-pet--' + roamActionName + ' page-ai-chat__hero-pet--face-' + roamFacing"
         :style="roamStyle"
         role="img"
         :aria-label="'棉棉 ' + petChatLabel"
@@ -279,7 +279,7 @@ import {
   needsSecondConfirm, parseTierFromError, restoreInputOnFailure, tierOfAction,
   needsMember, MEMBER_HINT, editFillText,
   selectableMembers, memberSelected, toggleMember, memberHintText,
-  roamSpot, roamAction, roamDelay,
+  roamSpot, roamDelay, travelMs, moveAction, restAction, facingOf,
 } from '../../utils/ai-chat-logic.js'
 import { chooseCompressedImageBase64 } from '../../utils/image.js'
 import { isRecording, startRecording, stopRecording } from '../../utils/recorder.js'
@@ -304,6 +304,8 @@ export default {
       petData: { stage: 'sprout', shells: 0, mood: 'smile', can_feed: false },
       familyMembers: [],       // 家庭成员（草案卡上做成员 chip 直选）
       roamX: 12,               // 角色在 title 条上的横向位置（百分比，纵向固定）
+      roamDur: 1200,           // 本次行程时长（按距离算 ⇒ 不是定值闪现）
+      roamFacing: 'right',     // 朝向（向左走就翻过来）
       roamActionName: 'walk',
       tmpMood: '',          // 抚摸/喂养的一次性表情，超时回到服务端情绪
       careHint: '',         // 铃变化等可见反馈（不靠 toast）
@@ -338,7 +340,7 @@ export default {
     },
     /** 角色位置：**只改 left**（横向）；纵向由 CSS 固定在条底（用户：不用上下）。 */
     roamStyle() {
-      return 'left:' + this.roamX + '%;'
+      return 'left:' + this.roamX + '%; transition-duration:' + this.roamDur + 'ms;'
     },
     memberChips() {
       return selectableMembers(this.familyMembers)
@@ -508,12 +510,24 @@ export default {
       if (this._roamTimer) clearTimeout(this._roamTimer)
       this._roamTimer = 0
     },
-    stepRoam() {
+    async stepRoam() {
       this.stopRoam()
+      const from = this.roamX
       const spot = roamSpot()
+      const dur = travelMs(from, spot.x)
+      this.roamFacing = facingOf(from, spot.x)
+      this.roamDur = dur
       this.roamX = spot.x
-      this.roamActionName = roamAction(this.roamActionName)
-      this._roamTimer = setTimeout(() => this.stepRoam(), roamDelay())
+      // 途中：按距离决定"走"还是"跑"（动作与位移匹配才不像贴图滑行）
+      this.roamActionName = moveAction(from, spot.x)
+      await new Promise((res) => setTimeout(res, dur))
+      if (this.roamStopped) return
+      // 到位：停下来歇会儿（飘/发呆/小跳），再随机等一会儿才走下一趟
+      this.roamActionName = restAction(this.roamActionName)
+      this._roamTimer = setTimeout(() => {
+        this._roamTimer = 0
+        if (!this.roamStopped) this.stepRoam()
+      }, roamDelay())
     },
     /** 模板里**不能直接调模块函数**（Vue 模板只认组件属性）⇒ 这两个是组件方法壳。 */
     chipHint(card) {
@@ -850,7 +864,8 @@ export default {
   width: 76px;
   height: 98px;
   pointer-events: none;       /* 游走中不可点（避免误触）；真交互在下方养成面板 */
-  transition: left 1.4s var(--cc-ease);
+  /* ★ 匀速（linear）+ 时长按距离（JS 下发）：前猛后缓的 ease 曲线看着就是"啪一下瞬移" */
+  transition: left 1.2s linear;
 }
 
 /* 接触阴影：紧贴脚底的小深影 + 外围柔晕（一个元素两层效果，不靠伪元素，
@@ -866,6 +881,19 @@ export default {
   background-color: rgba(34, 48, 28, 0.5);
   box-shadow: 0 0 9px 4px rgba(34, 48, 28, 0.22);
   filter: blur(1.6px);
+}
+
+/* 朝向：向左走整体水平翻转（在容器上翻，不和子元素的位移动画打架） */
+.page-ai-chat__hero-pet--face-left {
+  transform: scaleX(-1);
+}
+
+/* ★ 文字与 × 必须抬到背景图之上：背景 absolute(z-index:0) 会盖住静态定位的兄弟
+   —— 这就是「文字和X不见了」的原因 */
+.page-ai-chat__hero .u-hero__text,
+.page-ai-chat__hero .page-ai-chat__close {
+  position: relative;
+  z-index: 2;
 }
 
 .page-ai-chat__hero-char {
