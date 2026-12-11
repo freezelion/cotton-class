@@ -1282,7 +1282,11 @@ def build_draft(body, members, family_id=None, principal=None):
             except Exception:
                 ctx_text = ""
         executed = bool(tool_results) or str((envelope or {}).get("action")) in ("done", "confirm")
-        bad_fact = _reply_has_unbacked_fact(reply, tool_results, ctx_text)
+        # 会话记忆也是合法依据（"它几点"要能从上文答），一并进证据集
+        history_evidence = [str(h.get("text") or "") for h in chat_history
+                            if isinstance(h, dict) and h.get("text")]
+        bad_fact = _reply_has_unbacked_fact(
+            reply, tool_results + history_evidence, ctx_text)
         bad_write = _reply_claims_write_without_execution(reply, executed)
         if bad_fact or bad_write:
             # 打回重写：让模型自己说"没查到/还没执行"并给下一步（话术不写死）
@@ -1297,7 +1301,7 @@ def build_draft(body, members, family_id=None, principal=None):
                 if isinstance(re_envelope, dict) and re_envelope.get("action") == "reply":
                     candidate = str(re_envelope.get("reply") or "").strip()
                     if candidate and not _reply_has_unbacked_fact(
-                            candidate, tool_results, ctx_text) and not \
+                            candidate, tool_results + history_evidence, ctx_text) and not \
                             _reply_claims_write_without_execution(candidate, executed):
                         reply = candidate
                         break
