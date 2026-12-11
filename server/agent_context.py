@@ -54,11 +54,12 @@ def build_context(family_id, members=None, now=None):
         if items:
             rows = []
             for s in items[:12]:
-                cls = s.get("class") or {}
-                title = str(cls.get("name") or "课")
-                at = str(s.get("date") or today)
-                tm = _fmt_time(s.get("start_time") or s.get("time") or "")
-                rows.append("%s %s %s" % (at, tm, title))
+                # 真实字段（sessions_gen._session_dict）：plan_date / plan_time / class_name / status
+                title = str(s.get("class_name") or "课")
+                at = str(s.get("plan_date") or today)
+                tm = _fmt_time(s.get("plan_time") or "")
+                done = "（已打卡）" if s.get("status") == "attended" else "（未打卡）"
+                rows.append("%s %s %s%s" % (at, tm, title, done))
             lines.append("今天的安排：%s。" % "；".join(rows))
         else:
             lines.append("今天没有课。")
@@ -120,10 +121,10 @@ def _tool_list_schedule(family_id, args, members):
         return "%s没有课。" % label
     out = ["%s共有 %d 节课：" % (label, len(items))]
     for s in items[:30]:
-        cls = s.get("class") or {}
-        at = str(s.get("date") or "")
-        tm = _fmt_time(s.get("start_time") or s.get("time") or "")
-        out.append("- %s %s %s" % (at, tm, str(cls.get("name") or "课")))
+        at = str(s.get("plan_date") or "")
+        tm = _fmt_time(s.get("plan_time") or "")
+        done = "已打卡" if s.get("status") == "attended" else "未打卡"
+        out.append("- %s %s %s（%s）" % (at, tm, str(s.get("class_name") or "课"), done))
     return "\n".join(out)
 
 
