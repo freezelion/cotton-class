@@ -64,10 +64,10 @@
             <text v-if="session.source === 'manual'" class="page-calendar__item-pen">✎</text>
           </view>
           <view
-            v-if="sessionsOf(cell.date).length > 2"
+            v-if="sessionsOf(cell.date).length > 3"
             class="page-calendar__more"
             @click="openMore(cell.date)"
-          >+{{ sessionsOf(cell.date).length - 2 }} 更多</view>
+          >+{{ sessionsOf(cell.date).length - 3 }} 更多</view>
         </view>
       </view>
     </view>
@@ -249,7 +249,7 @@ export default {
       return this.sessions.filter((session) => session.plan_date === date)
     },
     visibleOf(date) {
-      return this.sessionsOf(date).slice(0, 2)
+      return this.sessionsOf(date).slice(0, 3)
     },
     colorOf(session) {
       return classColor(this.classIndex(session))
@@ -272,7 +272,7 @@ export default {
       this.activeSession = session
     },
     /**
-     * 月视图每天只画 2 条，多的折成「+N」。
+     * 月视图每天只画 3 条，多的折成「+N」。
      * 🚨 2026-12-11 用户反馈 #1：「月视图看不到所有的课程，比如昨天的 C++」——
      *   原来的 "+N" 是纯文本、点了没反应，那节课在月视图里**根本看不到**。
      *   现在点 "+N" → 切到周视图并把光标移到那天（周视图不折叠，当天全部课次都列出来）。
@@ -365,7 +365,11 @@ export default {
 
 .page-calendar__cell {
   width: 14.28%;
-  height: 58px;
+  /* 🚨 用户反馈 #3「日历每天的内容显示不全」：原来固定 58px + overflow:hidden，
+     日号(≈16) + 每条(≈15)，只放得下 2 条，第 3 条被裁掉看不见。
+     ⇒ 放开高度按内容走（min-height 兜住空的格子），并留出「+N」那一行。 */
+  height: auto;
+  min-height: 86px;
   padding: 3px;
   border-right: 1px solid var(--cc-line-strong);
   border-bottom: 1px solid var(--cc-line-strong);
@@ -515,6 +519,14 @@ export default {
   display: block;
   margin-top: 6px;
   text-align: center;
+  /* 🚨 用户反馈 #3「图例在页面下滚的时候最好贴底边，不要跟随滚动上移，
+     也就是仅仅滚动日历页面」⇒ 粘在视口底部（tabBar 之上），不跟着内容跑。
+     50px = uni-app tabBar 默认高度（pages.json 未覆写）。 */
+  position: sticky;
+  bottom: calc(50px + env(safe-area-inset-bottom));
+  z-index: 5;
+  padding: 4px var(--cc-s-3);
+  background-color: var(--cc-bg);
 }
 
 /* 图例压成一行：永不换行（窄屏实测原本会折 2 行，白白吃掉日历格的高度）。

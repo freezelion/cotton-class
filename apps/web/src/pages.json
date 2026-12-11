@@ -43,6 +43,12 @@
 			}
 		},
 		{
+			"path": "pages/feedback-list/feedback-list",
+			"style": {
+				"navigationBarTitleText": "大家的反馈"
+			}
+		},
+		{
 			"path": "pages/me/me",
 			"style": {
 				"navigationBarTitleText": "我的"
