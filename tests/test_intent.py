@@ -183,19 +183,24 @@ def test_build_draft_bad_json_degraded(monkeypatch):
 def test_build_draft_llm_fake_member_id_stripped(monkeypatch):
     """模型编造的 member_id 在 enrolledIds 和 slot 里都要被剔除。"""
     _with_llm_env(monkeypatch)
+    # ★ §15：模型返回**信封**（action/reply + draft 字段）
     fake_draft = {
-        "name": "篮球课",
-        "mode": "sessions",
-        "total_sessions": 30,
-        "price_cny": 2000,
-        "enrolledIds": ["m-xiaomian", "FAKE-ID"],
-        "slots": [{
-            "days": [1, 3], "time": "19:30", "duration": 90,
-            "defaultAttendeeIds": ["m-xiaomian", "FAKE-ID"],
-        }],
-        "confidence": 0.9,
-        "source": "llm",
-        "warnings": [],
+        "action": "create_class",
+        "reply": "",
+        "draft": {
+            "name": "篮球课",
+            "institution": "",
+            "mode": "sessions",
+            "total_sessions": 30,
+            "price_cny": 2000,
+            "enrolledIds": ["m-xiaomian", "FAKE-ID"],
+            "slots": [{
+                "days": [1, 3], "time": "19:30", "duration": 90,
+                "defaultAttendeeIds": ["m-xiaomian", "FAKE-ID"],
+            }],
+            "confidence": 0.9,
+            "warnings": [],
+        },
     }
     monkeypatch.setattr(
         intent.urllib.request, "urlopen",

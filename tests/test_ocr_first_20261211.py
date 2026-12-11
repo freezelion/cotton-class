@@ -49,7 +49,9 @@ def test_ocr_image_unconfigured_makes_no_network(monkeypatch):
         raise AssertionError("没配模型时不允许发网络")
 
     monkeypatch.setattr(intent.urllib.request, "urlopen", _boom)
-    assert intent.ocr_image("aGVsbG8=") == {"text": "", "lines": []}
+    out = intent.ocr_image("aGVsbG8=")
+    assert out["text"] == "" and out["lines"] == []
+    assert out["error"] == "unconfigured"     # 失败原因随结果一起返回（统一形状）
 
 
 def test_photo_not_timetable_llm_says_reply(monkeypatch, llm_env):
