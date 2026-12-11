@@ -124,3 +124,42 @@ export function draftSummary(draft) {
   if (people > 0) parts.push(people + ' 人')
   return parts.join(' · ')
 }
+
+/**
+ * ★ 2026-12-11 抽成纯函数（用户规矩：改完补 test case）。
+ * 背景：规则层/模型层给的草案常常没有成员，后端 confirm 必然返回 E_NO_MEMBER；
+ * 原来的 catch 是静默的 ⇒ 用户点「就这样」**界面毫无反应**（典型"点了没反应"bug）。
+ * ⇒ 判据与文案放这里，组件只负责显示。
+ */
+
+/** 草案是否缺成员（缺了就一定存不进去）。 */
+export function needsMember(card) {
+  const draft = card && card.draft ? card.draft : {}
+  const ids = Array.isArray(draft.enrolledIds) ? draft.enrolledIds : []
+  return ids.filter((x) => String(x || '').trim()).length === 0
+}
+
+/** 缺成员时对用户说的话：必须给出**可执行的下一步**（带上孩子名字重说）。 */
+export const MEMBER_HINT = '还没选孩子 —— 在下面重新说一句、带上孩子名字，例如「小棉的钢琴课每周六上午十点」'
+
+/**
+ * 点「改一下」回填输入框的可再说句子。
+ * 不能用 draftSummary 的「· 」分隔串（那是给人看的，规则层再解析会丢信息），
+ * 这里拼成**自然语言顺序**：谁 + 课名 + 星期 + 时间 + 时长。
+ */
+export function editFillText(card) {
+  const draft = card && card.draft ? card.draft : {}
+  const slot = (Array.isArray(draft.slots) && draft.slots[0]) ? draft.slots[0] : {}
+  const days = Array.isArray(slot.days) && slot.days.length
+    ? '每周' + slot.days.map((d) => (WEEKDAY_SHORT[Number(d)] || '')).join('、')
+    : ''
+  const time = String(slot.time || '').slice(0, 5)
+  const dur = Number(slot.duration || 0)
+  const people = Array.isArray(draft.enrolledIds) ? draft.enrolledIds.filter(Boolean).length : 0
+  const parts = [String(draft.name || '').trim()]
+  if (people > 0) parts.push(people + ' 人上')
+  if (days) parts.push(days)
+  if (time) parts.push(time)
+  if (dur > 0) parts.push(dur + ' 分钟')
+  return parts.filter(Boolean).join(' ')
+}

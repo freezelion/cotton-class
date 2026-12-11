@@ -16,18 +16,38 @@ export const MOOD_LABEL = {
   happy: '开心',
   wink: '眨眼',
   sleepy: '困了',
+  sleep: '睡着了',
   hungry: '饿了',
   celebrate: '开心',
+  cheer: '加油',
+  sad: '委屈',
+  surprise: '惊讶',
+  curious: '疑惑',
+  angry: '生气',
 }
 
-const IMAGE_BASE = '/static/cotton/cotton_mascot_'
-const MOOD_IMAGE = {
-  smile: IMAGE_BASE + 'smile.webp',
-  happy: IMAGE_BASE + 'smile.webp',
-  wink: IMAGE_BASE + 'wink.webp',
-  sleepy: IMAGE_BASE + 'sleep.webp',
-  hungry: IMAGE_BASE + 'sleep.webp',       // 饿 = 蔫，复用 sleep
-  celebrate: IMAGE_BASE + 'celebrate.webp',
+/**
+ * ★ 2026-12-11 分层改造（用户原话「把形象和背景分开」）：
+ *   · PET_BG   = 背景层（独立一张，慢速漂移）
+ *   · MOOD_IMAGE = 形象层（千问 Image 2.1 生成、绿幕抠透明、统一落位）
+ * 这里是**全站唯一**的 mood→形象 映射；pet-mascot.vue 与 ai-chat.vue 都从这里取，
+ * 不再各自维护一份（旧 cotton_mascot_*.webp 是「角色+场景焊死」的合并图，已不用）。
+ */
+export const PET_BG = '/static/cotton/pet_bg.webp'
+const CHAR_BASE = '/static/cotton/pet_char_'
+export const MOOD_IMAGE = {
+  smile: CHAR_BASE + 'happy.webp',
+  happy: CHAR_BASE + 'happy.webp',
+  wink: CHAR_BASE + 'wink.webp',
+  sleep: CHAR_BASE + 'sleep_zzz.webp',
+  sleepy: CHAR_BASE + 'sleep_zzz.webp',
+  hungry: CHAR_BASE + 'sad.webp',          // 饿 = 蔫/委屈
+  sad: CHAR_BASE + 'sad.webp',
+  celebrate: CHAR_BASE + 'cheer_fist.webp',
+  cheer: CHAR_BASE + 'cheer_fist.webp',
+  surprise: CHAR_BASE + 'surprise.webp',
+  curious: CHAR_BASE + 'curious.webp',
+  angry: CHAR_BASE + 'angry.webp',
 }
 
 export function stageLabel(stage) {

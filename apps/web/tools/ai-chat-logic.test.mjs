@@ -16,7 +16,10 @@ import {
   ensureIdempotencyKey,
   isDegradedDraft,
   isPendingSession,
+  needsMember,
   needsSecondConfirm,
+  MEMBER_HINT,
+  editFillText,
   overviewCounts,
   parseTierFromError,
   restoreInputOnFailure,
@@ -100,4 +103,39 @@ test('复述句含关键数字；degraded 不编造内容', () => {
   assert.match(text, /90/)
   assert.match(text, /8/)
   assert.equal(draftSummary({ source: 'degraded' }), '我没看懂，能再说清楚一点吗')
+})
+
+/* ── ★ 2026-12-11 新增：缺成员判据（修「点了没反应」）──────────── */
+test('needsMember：无 enrolledIds → 需要成员', () => {
+  assert.equal(needsMember({ draft: { enrolledIds: [] } }), true)
+})
+test('needsMember：空串/空白 id 不算有人', () => {
+  assert.equal(needsMember({ draft: { enrolledIds: ['', '  ', null] } }), true)
+})
+test('needsMember：有真实 id → 不拦', () => {
+  assert.equal(needsMember({ draft: { enrolledIds: ['m-1'] } }), false)
+})
+test('needsMember：草案缺失也不炸', () => {
+  assert.equal(needsMember(null), true)
+  assert.equal(needsMember({}), true)
+})
+test('MEMBER_HINT：必须给出可执行下一步（含"名字"与示例）', () => {
+  assert.ok(MEMBER_HINT.includes('名字'), MEMBER_HINT)
+  assert.ok(MEMBER_HINT.includes('例如'), MEMBER_HINT)
+})
+test('editFillText：输出自然语序，能被规则层再解析（不含「· 」）', () => {
+  const t = editFillText({ draft: {
+    name: '钢琴课', enrolledIds: ['a', 'b'],
+    slots: [{ days: [5], time: '10:00', duration: 90 }],
+  } })
+  assert.equal(t.includes('·'), false, t)
+  assert.ok(t.includes('钢琴课'), t)
+  assert.ok(t.includes('每周六'), t)
+  assert.ok(t.includes('10:00'), t)
+  assert.ok(t.includes('90 分钟'), t)
+  assert.ok(t.includes('2 人上'), t)
+})
+test('editFillText：空草案返回空串（不编造）', () => {
+  assert.equal(editFillText(null), '')
+  assert.equal(editFillText({ draft: {} }), '')
 })

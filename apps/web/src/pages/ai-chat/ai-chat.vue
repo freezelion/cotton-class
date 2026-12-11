@@ -2,6 +2,19 @@
   <view class="u-page page-ai-chat">
     <!-- ── 头部：棉棉 + AI 助手 + 退出 ─────────────────────── -->
     <view class="u-hero page-ai-chat__hero">
+      <!--
+        ★ 2026-12-11（用户原话「点击以后反而形象没有了，应该在 AI 界面形象更加明显，
+          甚至融合在界面设计里面」）：对话页头部放**大号分层棉棉**（96px），
+          背景层漂移 + 形象层呼吸，并且**跟着对话状态换表情**（见 chatMood）。
+      -->
+      <view
+        class="page-ai-chat__hero-pet"
+        role="img"
+        :aria-label="'棉棉 ' + petChatLabel"
+      >
+        <image class="page-ai-chat__hero-layer page-ai-chat__hero-layer--bg" :src="heroBg" mode="aspectFill" aria-hidden="true" />
+        <image class="page-ai-chat__hero-layer page-ai-chat__hero-layer--char" :src="heroChar" mode="aspectFit" aria-hidden="true" />
+      </view>
       <view class="u-hero__text">
         <text class="u-hero__title">AI 助手</text>
         <text class="u-hero__sub">棉棉帮你把一句话变成草案</text>
@@ -34,7 +47,7 @@
         <view v-if="msg.role === 'ai'" class="page-ai-chat__avatar" aria-hidden="true">
           <image
             class="page-ai-chat__avatar-img"
-            src="/static/cotton/cotton_mascot_smile.webp"
+            :src="avatarChar"
             mode="aspectFit"
             alt=""
           />
@@ -70,6 +83,10 @@
               <text class="page-ai-chat__draft-summary">{{ msg.card.summary }}</text>
               <view v-if="isRedCard(msg.card)" class="page-ai-chat__draft-risk" role="status">
                 这一步不可撤销，请确认
+              </view>
+              <!-- ★ 2026-12-11：确认失败/缺成员必须有可见原因（不许"点了没反应"） -->
+              <view v-if="msg.card.error" class="page-ai-chat__draft-error" role="alert">
+                {{ msg.card.error }}
               </view>
               <view class="page-ai-chat__draft-actions">
                 <view
@@ -222,11 +239,12 @@ import {
   apiConfirmIntent, apiDraftIntent, apiGetPetState, apiPetAction, apiTranscribeAudio,
 } from '../../api/index.js'
 import {
-  feedHint, moodImage, moodLabel as moodName, stageLabel as stageName,
+  feedHint, moodImage, moodLabel as moodName, stageLabel as stageName, PET_BG,
 } from '../../utils/pet-care.js'
 import {
   CREATE_ACTION, draftSummary, ensureIdempotencyKey, isDegradedDraft,
   needsSecondConfirm, parseTierFromError, restoreInputOnFailure, tierOfAction,
+  needsMember, MEMBER_HINT, editFillText,
 } from '../../utils/ai-chat-logic.js'
 import { chooseCompressedImageBase64 } from '../../utils/image.js'
 import { isRecording, startRecording, stopRecording } from '../../utils/recorder.js'
@@ -259,6 +277,40 @@ export default {
     }
   },
   computed: {
+    /**
+     * ★ 2026-12-11 对话页的棉棉表情**跟着对话状态走**（用户原话「形象融合在界面设计里」）：
+     *   · 正在想（drafting/转写中）→ 疑惑
+     *   · 刚出草案、等用户确认   → 惊讶（"看我排得对不对"）
+     *   · 已确认/已保存          → 欢呼
+     *   · 抚摸/喂养的一次性表情   → 优先
+     *   · 其余                   → 服务端情绪（petData.mood）
+     */
+    chatMood() {
+      if (this.tmpMood) return this.tmpMood
+      if (this.drafting || this.transcribing) return 'curious'
+      // ★ 不是只看最后一条：确认后最后一条会变成「安排好了」文本气泡，
+      //   若只看最后一条就丢了欢呼态。往前找最近一张草案卡，按它的状态定表情。
+      for (let i = this.messages.length - 1; i >= 0; i -= 1) {
+        const m = this.messages[i]
+        if (m.kind === 'draft' && m.card) return m.card.done ? 'celebrate' : 'surprise'
+        if (m.kind === 'risk' || m.kind === 'degraded') return 'sad'
+        if (m.role === 'user' || m.kind === 'photo') break   // 用户又说话了 → 回到基础情绪
+      }
+      return (this.petData && this.petData.mood) || 'smile'
+    },
+    petChatLabel() {
+      return moodName(this.chatMood)
+    },
+    heroBg() {
+      return PET_BG
+    },
+    heroChar() {
+      return moodImage(this.chatMood)
+    },
+    avatarChar() {
+      // 每条 AI 消息左侧的小头像（同一个形象贯穿对话，随状态换表情）
+      return moodImage(this.chatMood)
+    },
     stageLabel() {
       return stageName(this.petData.stage)
     },
@@ -583,6 +635,7 @@ export default {
           warned: false,
           busy: false,
           done: false,
+          error: '',          // 确认失败/缺成员的可见原因（不许静默）
         }
         // 每次执行一个稳定的 key：这张卡重试沿用同一个，绝不每次点击换 key
         ensureIdempotencyKey(card)
@@ -599,7 +652,8 @@ export default {
     /** 「改一下」：把草案复述放回输入框，撤掉这张卡，让用户自己改完再发。 */
     onEdit(card) {
       if (!card || card.busy || card.done) return
-      this.inputText = card.summary
+      // 回填**可再解析的自然语序**（不是给人看的「· 」摘要串），删卡是为了避免旧卡与新描述并存
+      this.inputText = editFillText(card)
       this.messages = this.messages.filter((msg) => !msg.card || msg.card !== card)
       this.focusInput()
     },
@@ -610,6 +664,19 @@ export default {
      */
     async onConfirm(card) {
       if (!card || card.busy || card.done) return
+      /*
+       * ★ 2026-12-11 修「点了没反应」：规则层/模型层给出的草案经常没有成员
+       *   （enrolledIds 为空），后端必然返回 E_NO_MEMBER「至少选择一名成员」，
+       *   而原来的 catch 是静默的 ⇒ 用户点「就这样」界面毫无反应，还不知道为什么。
+       *   ⇒ 没成员就**当场告诉他去哪儿补**（不白跑一次网络），其它错误也一律回显。
+       */
+      if (needsMember(card)) {
+        card.error = MEMBER_HINT
+        this.inputText = editFillText(card)
+        this.focusInput()
+        return
+      }
+      card.error = ''
       card.busy = true
       try {
         const affected = Math.max(1, (card.draft.slots || []).length)
@@ -641,7 +708,9 @@ export default {
         this.reportInteraction('confirm', card.idempotencyKey)
         this.pushMessage('ai', 'ai', { text: '安排好了，去班级页就能看到。' })
       } catch (err) {
-        // 静默失败：卡还在、key 不变，用户可以再点一次重试
+        // ★ 不再静默：卡保留（key 不变可重试），但**一定要把原因显示出来**
+        const msg = (err && (err.message || err.error)) ? String(err.message || err.error) : ''
+        card.error = msg ? msg.slice(0, 80) : '保存失败，请再点一次试试'
       } finally {
         card.busy = false
       }
@@ -653,6 +722,49 @@ export default {
 <style scoped>
 .page-ai-chat__hero {
   position: relative;
+}
+
+/* ── 对话页的大号棉棉（★ 用户：「点击以后反而形象没有了，应该更明显，甚至融合在界面设计里」）
+      两层独立动画：背景漂移 18s / 形象呼吸 2.6s —— 与头图组件同一套节奏，跨页一致 ── */
+.page-ai-chat__hero-pet {
+  position: relative;
+  flex: 0 0 96px;
+  width: 96px;
+  height: 96px;
+  margin-right: 12px;
+  border: 3px solid var(--cc-surface);
+  border-radius: 50%;
+  box-shadow: var(--cc-shadow-card);
+  overflow: hidden;
+}
+
+.page-ai-chat__hero-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.page-ai-chat__hero-layer--bg {
+  animation: cc-chat-drift 18s var(--cc-ease) infinite alternate;
+}
+
+.page-ai-chat__hero-layer--char {
+  animation: cc-chat-breath 2.6s var(--cc-ease) infinite;
+}
+
+@keyframes cc-chat-drift {
+  0%   { transform: translate3d(-5%, 0, 0) scale(1.14); }
+  100% { transform: translate3d(5%, 0, 0) scale(1.14); }
+}
+
+@keyframes cc-chat-breath {
+  0%, 100% { transform: scale(1) translateY(0) rotate(0deg); }
+  25%      { transform: scale(1.03) translateY(-2px) rotate(-1.2deg); }
+  50%      { transform: scale(1.06) translateY(-4px) rotate(0deg); }
+  75%      { transform: scale(1.03) translateY(-2px) rotate(1.2deg); }
 }
 
 /* 退出：view + 44px 命中区（不用 <text> 做可点元素） */
@@ -830,6 +942,19 @@ export default {
   color: var(--cc-danger-ink);
   font-size: var(--cc-fs-note);
   font-weight: 700;
+}
+
+/* 确认失败/缺成员的原因（与风险行同色系，保证对比度达标） */
+.page-ai-chat__draft-error {
+  display: block;
+  margin-top: var(--cc-s-2);
+  padding: var(--cc-s-2);
+  border-radius: var(--cc-r-sm);
+  background-color: var(--cc-danger-soft);
+  color: var(--cc-danger-ink);
+  font-size: var(--cc-fs-note);
+  font-weight: 700;
+  line-height: 1.5;
 }
 
 .page-ai-chat__draft-actions {
@@ -1109,5 +1234,9 @@ export default {
 
 @media (prefers-reduced-motion: reduce) {
   .page-ai-chat__care-tap--hop { animation: none !important; }
+  /* 减弱动效：头图大号棉棉两层 + 养成面板的棉棉全部停动，只保留换表情（语义仍可读） */
+  .page-ai-chat__hero-layer--bg,
+  .page-ai-chat__hero-layer--char,
+  .page-ai-chat__care-img { animation: none !important; }
 }
 </style>
