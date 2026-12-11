@@ -163,3 +163,39 @@ export function editFillText(card) {
   if (dur > 0) parts.push(dur + ' 分钟')
   return parts.filter(Boolean).join(' ')
 }
+
+/**
+ * ★ 2026-12-11 成员 chip 直选（省掉"重新说一句、带上孩子名字"那一步）。
+ *   草案卡上直接点家庭成员来选上课对象；判据是纯函数（可单测）。
+ */
+
+/** 可选的成员（排除家长：家长不是上课对象）。 */
+export function selectableMembers(members) {
+  const list = Array.isArray(members) ? members : []
+  return list.filter((m) => m && String(m.id || '').trim() && String(m.role || '') !== 'parent')
+}
+
+/** chip 的选中状态：已在 enrolledIds 里就是选中。 */
+export function memberSelected(card, memberId) {
+  const draft = card && card.draft ? card.draft : {}
+  const ids = Array.isArray(draft.enrolledIds) ? draft.enrolledIds : []
+  const id = String(memberId || '').trim()
+  return !!id && ids.indexOf(id) >= 0
+}
+
+/** 点 chip：切入选中集合（返回新的 enrolledIds 数组，不改原对象）。 */
+export function toggleMember(enrolledIds, memberId) {
+  const ids = Array.isArray(enrolledIds) ? enrolledIds.filter((x) => String(x || '').trim()) : []
+  const id = String(memberId || '').trim()
+  if (!id) return ids
+  const at = ids.indexOf(id)
+  if (at >= 0) return ids.filter((x) => x !== id)
+  return ids.concat([id])
+}
+
+/** chip 文案：已选 N 人 / 选谁上这门课（按选中数给不同提示）。 */
+export function memberHintText(selectedCount) {
+  const n = Number(selectedCount || 0)
+  if (n <= 0) return '选谁上这门课'
+  return '已选 ' + n + ' 人'
+}

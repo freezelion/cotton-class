@@ -81,6 +81,27 @@
                 <text class="page-ai-chat__draft-note">确认前不会保存</text>
               </view>
               <text class="page-ai-chat__draft-summary">{{ msg.card.summary }}</text>
+              <!--
+                ★ 2026-12-11 成员 chip 直选：不用再「重新说一句、带上孩子名字」，
+                  在草案卡上点一下就选中/取消上课对象（家长不是上课对象，不出现）。
+              -->
+              <view v-if="memberChips.length" class="page-ai-chat__draft-members">
+                <text class="page-ai-chat__draft-members-label">{{ chipHint(msg.card) }}</text>
+                <view class="page-ai-chat__draft-members-row">
+                  <view
+                    v-for="m in memberChips"
+                    :key="m.id"
+                    class="page-ai-chat__chip"
+                    :class="{ 'page-ai-chat__chip--on': isChipOn(msg.card, m) }"
+                    role="checkbox"
+                    tabindex="0"
+                    :aria-checked="isChipOn(msg.card, m) ? 'true' : 'false'"
+                    :aria-label="'选择 ' + m.name + ' 上这门课'"
+                    @click="toggleMemberChip(msg.card, m)"
+                    @keydown="onDraftKey(toggleMemberChip, msg.card, $event, m)"
+                  >{{ m.name }}</view>
+                </view>
+              </view>
               <view v-if="isRedCard(msg.card)" class="page-ai-chat__draft-risk" role="status">
                 这一步不可撤销，请确认
               </view>
@@ -236,7 +257,7 @@
 
 <script>
 import {
-  apiConfirmIntent, apiDraftIntent, apiGetPetState, apiPetAction, apiTranscribeAudio,
+  apiConfirmIntent, apiDraftIntent, apiGetPetState, apiMe, apiPetAction, apiTranscribeAudio,
 } from '../../api/index.js'
 import {
   feedHint, moodImage, moodLabel as moodName, stageLabel as stageName, PET_BG,
@@ -245,6 +266,7 @@ import {
   CREATE_ACTION, draftSummary, ensureIdempotencyKey, isDegradedDraft,
   needsSecondConfirm, parseTierFromError, restoreInputOnFailure, tierOfAction,
   needsMember, MEMBER_HINT, editFillText,
+  selectableMembers, memberSelected, toggleMember, memberHintText,
 } from '../../utils/ai-chat-logic.js'
 import { chooseCompressedImageBase64 } from '../../utils/image.js'
 import { isRecording, startRecording, stopRecording } from '../../utils/recorder.js'
@@ -267,6 +289,7 @@ export default {
       // ── 养成面板（P2）──
       careOpen: false,
       petData: { stage: 'sprout', shells: 0, mood: 'smile', can_feed: false },
+      familyMembers: [],       // 家庭成员（草案卡上做成员 chip 直选）
       tmpMood: '',          // 抚摸/喂养的一次性表情，超时回到服务端情绪
       careHint: '',         // 铃变化等可见反馈（不靠 toast）
       petHopping: false,
@@ -297,6 +320,9 @@ export default {
         if (m.role === 'user' || m.kind === 'photo') break   // 用户又说话了 → 回到基础情绪
       }
       return (this.petData && this.petData.mood) || 'smile'
+    },
+    memberChips() {
+      return selectableMembers(this.familyMembers)
     },
     petChatLabel() {
       return moodName(this.chatMood)
@@ -349,6 +375,7 @@ export default {
     // §2.4：打开对话页 = 一次互动（每自然日只给 1 铃，服务端按 kind+日期去重）
     this.reportInteraction('open_chat')
     this.loadPetState()
+    this.loadFamilyMembers()
   },
   onUnload() {
     if (isRecording()) stopRecording()
@@ -385,11 +412,13 @@ export default {
         action()
       }
     },
-    onDraftKey(action, card, event) {
+    onDraftKey(action, card, event, extra) {
       const key = event && event.key
       if (key === 'Enter' || key === ' ' || key === 'Spacebar') {
         if (event && event.preventDefault) event.preventDefault()
-        action(card)
+        // extra 存在时（成员 chip）把成员一起传下去
+        if (extra !== undefined && extra !== null) action(card, extra)
+        else action(card)
       }
     },
     onCloseKey(event) {
@@ -438,6 +467,32 @@ export default {
       return apiGetPetState()
         .then((res) => this.applyPetData(res && res.data))
         .catch(() => {})
+    },
+    /** 家庭成员名单：草案卡上做成员 chip 直选（家长不是上课对象，后端过滤）。 */
+    loadFamilyMembers() {
+      return apiMe()
+        .then((res) => {
+          const members = res && res.members ? res.members : []
+          this.familyMembers = selectableMembers(members)
+        })
+        .catch(() => { this.familyMembers = [] })
+    },
+    /** 模板里**不能直接调模块函数**（Vue 模板只认组件属性）⇒ 这两个是组件方法壳。 */
+    chipHint(card) {
+      const ids = (card && card.draft && card.draft.enrolledIds) || []
+      return memberHintText(ids.length)
+    },
+    isChipOn(card, member) {
+      return memberSelected(card, member && member.id)
+    },
+    /** 点成员 chip：切入选中集合（纯函数判定在 ai-chat-logic.js）。 */
+    toggleMemberChip(card, member) {
+      if (!card || !member || card.busy || card.done) return
+      const draft = card.draft || {}
+      const next = toggleMember(draft.enrolledIds || [], member.id)
+      // Vue3 响应式：整体换掉 draft 再换回 card，保证视图更新
+      card.draft = Object.assign({}, draft, { enrolledIds: next })
+      card.error = ''
     },
     /** 静默上报互动：confirm 带草案幂等键，避免重试重复给铃。 */
     reportInteraction(kind, dedupKey) {
@@ -955,6 +1010,47 @@ export default {
   font-size: var(--cc-fs-note);
   font-weight: 700;
   line-height: 1.5;
+}
+
+/* ── 成员 chip 直选（草案卡内）─────────────────────────────
+   可点元素用 view（不用 <text>：内联 span 不带 scoped 的 data-v → 样式选不中 → 盒子 15px） */
+.page-ai-chat__draft-members {
+  display: block;
+  margin-top: var(--cc-s-2);
+}
+
+.page-ai-chat__draft-members-label {
+  display: block;
+  font-size: var(--cc-fs-note);
+  color: var(--cc-text-2);
+  margin-bottom: var(--cc-s-1);
+}
+
+.page-ai-chat__draft-members-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--cc-s-2);
+}
+
+.page-ai-chat__chip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;              /* 命中区 ≥44px（a11y 门禁） */
+  padding: 0 var(--cc-s-3);
+  border: 1px solid var(--cc-line);
+  border-radius: 999px;
+  background-color: var(--cc-surface);
+  color: var(--cc-text);
+  font-size: var(--cc-fs-body);
+  cursor: pointer;
+}
+
+.page-ai-chat__chip--on {
+  border-color: var(--cc-accent-deep);
+  background-color: var(--cc-accent-soft);
+  color: var(--cc-accent-deep);   /* 浅底 ≥4.5:1 */
+  font-weight: 700;
 }
 
 .page-ai-chat__draft-actions {
