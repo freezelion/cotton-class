@@ -791,6 +791,15 @@ def call_llm_envelope(text, members, family_id=None, history=None):
         if ctx_text:
             system += "\n\n# 这个家庭的真实情况（据此回答，不要编）\n" + ctx_text
 
+    # 把"最近对话"显式写进系统提示词：解决「它 / 那个 / 刚才」的指代
+    if history:
+        recent = "\n".join(
+            ("用户" if h.get("role") == "user" else "你") + "：" + str(h.get("text") or "")[:160]
+            for h in history[-6:] if isinstance(h, dict) and h.get("text"))
+        if recent:
+            system += ("\n\n# 最近对话（理解「它/那个/刚才/改成…」时**优先指这里**，"
+                       "不要默认查今天）\n" + recent)
+
     messages = [{"role": "system", "content": system}]
     for h in (history or []):
         messages.append(h)
@@ -1107,6 +1116,16 @@ def _reply_has_unbacked_fact(reply_text, tool_results, context_text):
     return bool(bad_time or bad_week)
 
 
+# "已完成"声明只能来自工具返回值（115 §5 / Hermes）
+_WRITE_CLAIM = re.compile(r"已(经)?(帮你|为你|给您|在)?(改|建|打卡|执行|完成|安排|记下|设置了|加好了)")
+_REASK_WRITE = (
+    "你上一条说『已经做了某事』，但你这一轮**没有调用任何工具、也没有执行结果**——"
+    "那是你在谎称完成。\n"
+    "请重写：老实说这件事还没执行，并给用户一个**能真正完成它的下一步**"
+    "（比如让他确认、或要 PIN、或让他去相应页面操作）。"
+    "不许再说已经做了。只输出 {\"action\":\"reply\", \"reply\":\"...\"}。"
+)
+
 _REASK_PROMPT = (
     "你上一条回答里说了具体事实，但工具并**没有查到这些数据**——那是你在编。\n"
     "请重写：用你自己的家常话老实告诉用户「这个我没查到/我不知道」，"
@@ -1114,6 +1133,13 @@ _REASK_PROMPT = (
     "或让他去日历/课表看一眼、或让你换个工具再查）。\n"
     "**不许再编任何时间、班名、打卡状态**。只输出 {\"action\":\"reply\", \"reply\":\"...\"}。"
 )
+
+
+def _reply_claims_write_without_execution(reply_text, executed):
+    """写了"已完成"但本轮没有任何工具执行结果 ⇒ 谎称完成。"""
+    if executed:
+        return False
+    return bool(_WRITE_CLAIM.search(str(reply_text or "")))
 
 
 def reply_draft(reply_text, ocr_text="", ocr_lines=None, reason="", **extra):
@@ -1255,19 +1281,24 @@ def build_draft(body, members, family_id=None, principal=None):
                 ctx_text = agent_context.build_context(family_id, members)
             except Exception:
                 ctx_text = ""
-        if _reply_has_unbacked_fact(reply, tool_results, ctx_text):
-            # 打回重写：让模型自己说"不知道"并给下一步（话术不写死）
+        executed = bool(tool_results) or str((envelope or {}).get("action")) in ("done", "confirm")
+        bad_fact = _reply_has_unbacked_fact(reply, tool_results, ctx_text)
+        bad_write = _reply_claims_write_without_execution(reply, executed)
+        if bad_fact or bad_write:
+            # 打回重写：让模型自己说"没查到/还没执行"并给下一步（话术不写死）
+            reask = _REASK_WRITE if bad_write else _REASK_PROMPT
             for _retry in range(2):
                 re_envelope = call_llm_envelope(
-                    _REASK_PROMPT, members, family_id=family_id,
+                    reask, members, family_id=family_id,
                     history=[
                         {"role": "assistant", "content": reply},
-                        {"role": "user", "content": _REASK_PROMPT},
+                        {"role": "user", "content": reask},
                     ])
                 if isinstance(re_envelope, dict) and re_envelope.get("action") == "reply":
                     candidate = str(re_envelope.get("reply") or "").strip()
                     if candidate and not _reply_has_unbacked_fact(
-                            candidate, tool_results, ctx_text):
+                            candidate, tool_results, ctx_text) and not \
+                            _reply_claims_write_without_execution(candidate, executed):
                         reply = candidate
                         break
         head = ""
