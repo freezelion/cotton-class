@@ -81,15 +81,25 @@ def _confirm_payload(member_ids, *, action="create_class", confirm=True,
 
 
 def _fake_llm(monkeypatch, member_id, name="篮球课"):
-    def fake(text, members, image_b64=None):
-        draft = intent.empty_draft()
-        draft["name"] = name
-        draft["source"] = "llm"
-        draft["enrolledIds"] = [member_id]
-        draft["slots"] = [{"days": [1], "time": "19:30", "duration": 90,
-                           "defaultAttendeeIds": [member_id]}]
-        return draft
-    monkeypatch.setattr(intent, "call_llm", fake)
+    """★ §15：LLM 优先 ⇒ 接缝改成 call_llm_envelope（信封格式）。"""
+    def fake(text, members):
+        return {
+            "action": "create_class",
+            "reply": "",
+            "draft": {
+                "name": name,
+                "institution": "",
+                "mode": "sessions",
+                "total_sessions": None,
+                "price_cny": None,
+                "enrolledIds": [member_id],
+                "slots": [{"days": [1], "time": "19:30", "duration": 90,
+                           "defaultAttendeeIds": [member_id]}],
+                "confidence": 0.9,
+                "warnings": [],
+            },
+        }
+    monkeypatch.setattr(intent, "call_llm_envelope", fake)
 
 
 def test_draft_writes_one_audit_confirmed_zero(client, register, login, monkeypatch):

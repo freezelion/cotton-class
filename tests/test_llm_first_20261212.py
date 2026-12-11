@@ -1,0 +1,169 @@
+# -*- coding: utf-8 -*-
+"""§15 LLM 优先架构：LLM 是唯一语义裁判，规则层只兜底。
+
+用户原话：「一般是要 LLM 先处理，然后输出指定格式，然后根据 LLM 反馈进行处理。
+不能代码先处理，我们是 AI 智能体，不是传统 APP。」
+"""
+from server import intent
+
+
+MEMBERS = [{"id": "m1", "name": "小棉"}, {"id": "m2", "name": "小虎"}]
+
+
+def _env(monkeypatch):
+    monkeypatch.setenv("COTTON_LLM_URL", "https://llm.example.invalid/v1")
+    monkeypatch.setenv("COTTON_LLM_MODEL", "fake-model")
+    monkeypatch.delenv("COTTON_LLM_KEY", raising=False)
+
+
+def _envelope(action="create_class", reply="", name="", slots=None, ids=None):
+    return {
+        "action": action,
+        "reply": reply,
+        "draft": {
+            "name": name,
+            "institution": "",
+            "mode": "sessions",
+            "total_sessions": None,
+            "price_cny": None,
+            "enrolledIds": ids or [],
+            "slots": slots or [],
+            "confidence": 0.9,
+            "warnings": [],
+        },
+    }
+
+
+# ── 顺序：LLM 必须在规则层之前 ──────────────────────────────
+def test_llm_is_consulted_before_rule_layer(monkeypatch):
+    """★ 核心口径：规则层不得抢先决定；LLM 先被调用。"""
+    _env(monkeypatch)
+    calls = []
+
+    def fake_envelope(text, members):
+        calls.append(text)
+        return _envelope(action="reply", reply="我先看看")
+
+    def boom(*a, **kw):
+        raise AssertionError("LLM 成功时不该走规则层")
+
+    monkeypatch.setattr(intent, "call_llm_envelope", fake_envelope)
+    monkeypatch.setattr(intent, "parse_rule", boom)
+    d = intent.build_draft({"text": "今天天气不错"}, MEMBERS)
+    assert calls, "LLM 没被调用"
+    assert d["action"] == "reply"
+
+
+def test_rule_layer_only_used_when_llm_unavailable(monkeypatch):
+    """LLM 不可用 ⇒ 才回退规则层（有把握才出卡）。"""
+    _env(monkeypatch)
+    monkeypatch.setattr(intent, "call_llm_envelope", lambda t, m: None)
+    d = intent.build_draft({"text": "钢琴课每周六上午十点，90分钟"}, MEMBERS)
+    assert d["source"] == "rule"
+    assert d["name"] == "钢琴课"
+    assert d["slots"][0]["days"] == [5]
+
+
+def test_rule_layer_fallback_needs_high_confidence(monkeypatch):
+    """LLM 不可用 + 规则没把握 ⇒ degraded（不编卡）。"""
+    _env(monkeypatch)
+    monkeypatch.setattr(intent, "call_llm_envelope", lambda t, m: None)
+    d = intent.build_draft({"text": "今天天气不错"}, MEMBERS)
+    assert d["source"] == "degraded"
+    assert not d["name"]
+
+
+# ── 信封 → 行为 ────────────────────────────────────────────
+def test_reply_action_produces_text_not_card(monkeypatch):
+    _env(monkeypatch)
+    monkeypatch.setattr(
+        intent, "call_llm_envelope",
+        lambda t, m: _envelope(action="reply", reply="我目前只能帮你登记课程。"))
+    d = intent.build_draft({"text": "今天有什么课"}, MEMBERS)
+    assert d["action"] == "reply"
+    assert d["reply"] == "我目前只能帮你登记课程。"
+    assert not d["name"] and not d["slots"]
+
+
+def test_create_class_action_produces_card(monkeypatch):
+    _env(monkeypatch)
+    monkeypatch.setattr(
+        intent, "call_llm_envelope",
+        lambda t, m: _envelope(
+            name="钢琴课",
+            slots=[{"days": [5], "time": "10:00", "duration": 90,
+                    "defaultAttendeeIds": []}],
+            ids=["m1"]))
+    d = intent.build_draft({"text": "钢琴课每周六上午十点"}, MEMBERS)
+    assert d["action"] == "create_class"
+    assert d["name"] == "钢琴课"
+    assert d["slots"][0]["days"] == [5]
+    assert d["source"] == "llm"
+
+
+def test_llm_reply_wins_over_rule_for_chatty_text(monkeypatch):
+    """闲聊句：LLM 说 reply ⇒ 不出卡（哪怕规则层能编出名字）。"""
+    _env(monkeypatch)
+    monkeypatch.setattr(
+        intent, "call_llm_envelope",
+        lambda t, m: _envelope(action="reply", reply="今天天气是不错。"))
+    d = intent.build_draft({"text": "今天天气不错"}, MEMBERS)
+    assert d["action"] == "reply"
+    assert not d["slots"]
+
+
+def test_llm_without_action_is_inferred():
+    """LLM 忘了给 action ⇒ 按证据推断（有名字+课次=建课，其余=回话）。"""
+    env = intent._parse_llm_envelope(
+        '{"name":"钢琴课","slots":[{"days":[5],"time":"10:00","duration":90}]}')
+    assert env["action"] == "create_class"
+
+    env = intent._parse_llm_envelope('{"name":"","slots":[],"confidence":0.5}')
+    assert env["action"] == "reply"
+
+
+def test_llm_says_create_but_no_name_becomes_reply(monkeypatch):
+    """说建课却没给名字 ⇒ 当回话，不造卡（编排层兜底）。"""
+    _env(monkeypatch)
+    monkeypatch.setattr(
+        intent, "call_llm_envelope",
+        lambda t, m: _envelope(action="create_class", name="", reply=""))
+    d = intent.build_draft({"text": "帮我记一下"}, MEMBERS)
+    assert d["action"] == "reply"
+    assert not d["name"]
+
+
+def test_envelope_create_without_name_downgrades_to_reply():
+    """解析层同样降级（LLM 说建课但没名字）。"""
+    env = intent._parse_llm_envelope('{"action":"create_class","name":"","slots":[]}')
+    assert env["action"] == "reply"
+
+
+# ── 解析鲁棒性：坏 JSON 要抢救，不能整份作废 ────────────────
+def test_envelope_salvages_json_from_prose():
+    env = intent._parse_llm_envelope(
+        '好的，结果如下：{"action":"reply","reply":"记下了"}，你看行吗？')
+    assert env["action"] == "reply"
+    assert env["reply"] == "记下了"
+
+
+def test_envelope_accepts_field_aliases():
+    env = intent._parse_llm_envelope(
+        '{"name":"钢琴","enrolled_ids":["m1"],'
+        '"slots":[{"day":5,"start":"10:00","minutes":90}]}')
+    assert env["draft"]["enrolledIds"] == ["m1"]
+    assert env["draft"]["slots"][0]["days"] == [5]
+    assert env["draft"]["slots"][0]["time"] == "10:00"
+    assert env["draft"]["slots"][0]["duration"] == 90
+
+
+def test_envelope_skips_broken_slot_but_keeps_good_ones():
+    env = intent._parse_llm_envelope(
+        '{"action":"create_class","name":"钢琴","slots":['
+        '{"days":[5],"time":"10:00","duration":90}, "垃圾", {"days":"x"}]}')
+    slots = env["draft"]["slots"]
+    assert len(slots) == 1 and slots[0]["time"] == "10:00"
+
+
+def test_envelope_of_garbage_is_none():
+    assert intent._parse_llm_envelope("完全不是 JSON") is None

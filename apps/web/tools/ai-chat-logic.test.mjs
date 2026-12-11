@@ -33,6 +33,7 @@ import {
   facingOf,
   ocrNotice,
   degradedReply,
+  replyText,
   overviewCounts,
   parseTierFromError,
   restoreInputOnFailure,
@@ -264,4 +265,17 @@ test('degradedReply：语音才说「没听清」，打字要说「没找到课�
   const t = degradedReply('text')
   assert.ok(t.includes('课程信息'))
   assert.ok(!t.includes('听清'))
+})
+
+/* ── §15 LLM 优先：模型回话 ≠ 故障 ── */
+test('isDegradedDraft：action=reply 是合法回答，不算 degraded', () => {
+  assert.equal(isDegradedDraft({ action: 'reply', reply: '今天不错。' }), false)
+  assert.equal(isDegradedDraft({ source: 'degraded' }), true)
+  assert.equal(isDegradedDraft({}), true)
+})
+
+test('replyText：只取 reply 动作的文本', () => {
+  assert.equal(replyText({ action: 'reply', reply: '  我先看看  ' }), '我先看看')
+  assert.equal(replyText({ action: 'create_class', name: '钢琴课' }), '')
+  assert.equal(replyText(null), '')
 })

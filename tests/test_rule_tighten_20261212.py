@@ -56,17 +56,19 @@ def test_quoted_name_is_accepted_even_without_class_word():
     assert d["name"] == "速算"
 
 
-def test_build_draft_chat_falls_through_to_model(monkeypatch):
-    """规则不命中 → 交给模型；模型也没给出课程 → degraded（不是假课卡）。"""
+def test_build_draft_chat_goes_to_model_not_rule(monkeypatch):
+    """★ §15：规则不命中 ⇒ 走模型（LLM 是唯一语义裁判），不是假课卡。"""
     called = {}
 
-    def _fake_call_llm(text, members, image_b64=None):
+    def _fake_envelope(text, members):
         called["text"] = text
-        return None
+        return {"action": "reply", "reply": "今天天气不错。",
+                "draft": {"name": "", "slots": [], "enrolledIds": [],
+                          "confidence": 0.9, "warnings": []}}
 
-    monkeypatch.setattr(intent, "call_llm", _fake_call_llm)
+    monkeypatch.setattr(intent, "call_llm_envelope", _fake_envelope)
     d = intent.build_draft({"text": "今天天气不错"}, MEMBERS)
     assert called, "应落到模型"
-    assert d["source"] == "degraded"
+    assert d["action"] == "reply"
     assert not d["name"]
     assert not d["slots"]

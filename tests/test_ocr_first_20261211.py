@@ -52,47 +52,63 @@ def test_ocr_image_unconfigured_makes_no_network(monkeypatch):
     assert intent.ocr_image("aGVsbG8=") == {"text": "", "lines": []}
 
 
-def test_photo_not_timetable_never_calls_draft_model(monkeypatch, llm_env):
+def test_photo_not_timetable_llm_says_reply(monkeypatch, llm_env):
+    """照片不是课表 ⇒ LLM 判 reply ⇒ 只回话、不出卡（§15 LLM 优先）。"""
     monkeypatch.setattr(intent, "ocr_image", lambda b: {
         "text": "张三 男 25岁", "lines": ["张三", "男 25岁"]})
+    seen = {}
 
-    def _boom(*a, **kw):
-        raise AssertionError("不是课表就不许调用建课模型")
+    def fake_envelope(text, members):
+        seen["text"] = text
+        return {"action": "reply", "reply": "这是一张人物照片，我没建课。",
+                "draft": {"name": "", "slots": [], "enrolledIds": [],
+                          "confidence": 0.9, "warnings": []}}
 
-    monkeypatch.setattr(intent, "call_llm", _boom)
+    monkeypatch.setattr(intent, "call_llm_envelope", fake_envelope)
     d = intent.build_draft({"image_base64": "AAAA"}, MEMBERS)
-    assert d["source"] == "degraded"         # 旧版前端也造不出卡
-    assert d["intent"] == "read_text"
-    assert d["ocrText"] == "张三 男 25岁"
-    assert d["ocrLines"] == ["张三", "男 25岁"]
+    assert d["action"] == "reply"
+    assert "没建课" in d["reply"]
     assert not d["name"] and not d["slots"]
+    assert "张三 男 25岁" in seen["text"]        # LLM 拿到的是 OCR 原文
+    assert d["ocrText"] == "张三 男 25岁"
 
 
 def test_photo_unreadable_reports_no_text(monkeypatch, llm_env):
+    """读不到字 ⇒ 直接回话（连 LLM 都不用调），不建课。"""
     monkeypatch.setattr(intent, "ocr_image", lambda b: {"text": "", "lines": []})
+
+    def _boom(*a, **kw):
+        raise AssertionError("读不到字就不该再调 LLM")
+
+    monkeypatch.setattr(intent, "call_llm_envelope", _boom)
     d = intent.build_draft({"image_base64": "AAAA"}, MEMBERS)
-    assert d["intent"] == "unreadable"
-    assert "没有读到" in d["reason"]
+    assert d["action"] == "reply"
+    assert "没读到" in d["reply"]
+    assert not d["name"] and not d["slots"]
 
 
 def test_photo_timetable_uses_text_only_not_pixels(monkeypatch, llm_env):
+    """课表照片 ⇒ OCR 文字（**不是像素**）进 LLM ⇒ create_class 草案。"""
     monkeypatch.setattr(intent, "ocr_image", lambda b: {
         "text": "钢琴课 每周六 10:00 90分钟", "lines": ["钢琴课 每周六 10:00 90分钟"]})
     seen = {}
 
-    def _fake_call_llm(text, members, image_b64=None):
+    def fake_envelope(text, members):
         seen["text"] = text
-        seen["image_b64"] = image_b64
-        return {"name": "钢琴课", "slots": [{"days": [6], "time": "10:00",
-                                             "duration": 90}], "enrolledIds": []}
+        return {"action": "create_class", "reply": "", "draft": {
+            "name": "钢琴课", "institution": "", "mode": "sessions",
+            "total_sessions": None, "price_cny": None, "enrolledIds": [],
+            "slots": [{"days": [5], "time": "10:00", "duration": 90,
+                       "defaultAttendeeIds": []}],
+            "confidence": 0.9, "warnings": []}}
 
-    monkeypatch.setattr(intent, "call_llm", _fake_call_llm)
+    monkeypatch.setattr(intent, "call_llm_envelope", fake_envelope)
     d = intent.build_draft({"image_base64": "AAAA"}, MEMBERS)
     assert d["name"] == "钢琴课"
-    assert d["intent"] == "create_class"
+    assert d["action"] == "create_class"
     assert d["ocrText"] == "钢琴课 每周六 10:00 90分钟"
     assert "钢琴课" in seen["text"]
-    assert seen["image_b64"] is None          # ★ 不再把图片直接喂给建课模型
+    assert "data:image" not in seen["text"]     # ★ 只传文字，不传像素
 
 
 def test_text_only_path_is_unchanged(monkeypatch):

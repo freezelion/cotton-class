@@ -709,6 +709,35 @@ def _fix_days_from_source(draft, source_text):
     return draft
 
 
+def call_llm_envelope(text, members):
+    """★ §15：LLM 优先 —— 一次调用拿回**规定格式的信封**。
+    返回 envelope（含 action）或 None（模型未配/调用失败/完全解析不出）。"""
+    url, model, key = _llm_config()
+    if not url or not model:
+        return None
+
+    by_name = {}
+    for member in members or []:
+        if not isinstance(member, dict):
+            continue
+        name = str(member.get("name") or "").strip()
+        mid = str(member.get("id") or "").strip()
+        if name and mid:
+            by_name[mid] = name
+    roster = "; ".join("%s=%s" % (mid, name) for mid, name in by_name.items())
+    if roster:
+        roster = ("\n\n# 当前家庭真实成员（id=名字）：" + roster
+                  + "。enrolledIds / defaultAttendeeIds 只能使用这些 id。")
+    else:
+        roster = "\n\n# 当前家庭没有已知成员，enrolledIds 必须是空数组。"
+
+    content = _llm_raw_content([
+        {"role": "system", "content": AGENT_SYSTEM_PROMPT + roster},
+        {"role": "user", "content": str(text or "").strip() or "（用户没有说话）"},
+    ])
+    return _parse_llm_envelope(content)
+
+
 def call_llm(text, members, image_b64=None):
     """建课草案（**只用文字**，图像先经 ocr_image 转成文字）。
     模型未配 → None（不发网络）；调用失败 → None（不抛异常）。"""
@@ -752,12 +781,218 @@ def call_llm(text, members, image_b64=None):
     return sanitize_draft(draft, members)
 
 
+# ════════════════════════════════════════════════════════════════
+# §15 LLM 优先（AI 智能体）：LLM 是唯一语义裁判，代码只校验与执行
+#   · LLM 输出**规定格式的信封**：{action, reply, ...建课字段}
+#   · action=create_class ⇒ 出草案卡（仍不落库）；action=reply ⇒ 直接显示它的话
+#   · 规则层**降级为兜底**：只在 LLM 不可用时用
+# ════════════════════════════════════════════════════════════════
+
+AGENT_SYSTEM_PROMPT = (
+    "你是「棉花·辅导班管理」App 里的 AI 助手（叫棉棉）。"
+    "用户会用文字、语音或照片跟你说话，你要判断他想做什么，"
+    "**只输出一个 JSON 对象**，不要解释文字、不要 markdown 代码块、不要反问用户。\n"
+    "\n"
+    "# 输出格式（严格）\n"
+    "{\n"
+    '  "action": "create_class" | "reply",\n'
+    '  "reply": "给用户看的一句话（action=reply 时必填；action=create_class 时可为空字符串）",\n'
+    '  "name": "课程名",\n'
+    '  "institution": "机构/老师（没有就空字符串）",\n'
+    '  "mode": "sessions" | "unlimited",\n'
+    '  "total_sessions": 整数或 null,\n'
+    '  "price_cny": 数字或 null,\n'
+    '  "enrolledIds": ["成员 id"],\n'
+    '  "slots": [{"days": [0], "time": "HH:MM", "duration": 90, "defaultAttendeeIds": []}],\n'
+    '  "confidence": 0 到 1 的数字,\n'
+    '  "warnings": ["需要告诉用户的提醒"]\n'
+    "}\n"
+    "\n"
+    "# 什么时候用哪个 action\n"
+    "- 用户要**登记/新建一门课**（能说出课程名 + 什么时候上）⇒ action=create_class\n"
+    "- **其它一切**（闲聊、问今天有什么课、只说了班名没说时间、照片里不是课表、"
+    "问打卡/缴费/进度等）⇒ action=reply，并在 reply 里**直接回话**\n"
+    "- **拿不准就选 action=reply**：宁可回话，也不要瞎编一张课卡\n"
+    "- 你目前**只能登记课程**，不能查已有课程、不能打卡、不能改课表；"
+    "被问到这些时就在 reply 里直说能做到什么，不能假装做到了\n"
+    "\n"
+    "# 字段口径\n"
+    "- days：**0=周一、1=周二、2=周三、3=周四、4=周五、5=周六、6=周日**"
+    "（不要用 0=周日的 JS 习惯）\n"
+    "- time 用 24 小时制 HH:MM；duration 是分钟数\n"
+    "- enrolledIds / defaultAttendeeIds **只能用下面给到的成员 id**，"
+    "严禁编造；按名字对不上就留空并写进 warnings\n"
+    "- 没提到的字段用 null / 空数组 / 空字符串，**不要编**\n"
+    "- reply 用一句家常中文，短的像说话，别像客服模板\n"
+)
+
+
+def _extract_json_object(text):
+    """从可能带散文/围栏的文本里**抢救**出第一个 JSON 对象（逐条抢救，不整份作废）。"""
+    s = str(text or "").strip()
+    if s.startswith("```"):
+        s = re.sub(r"^```(?:json)?\s*", "", s)
+        s = re.sub(r"\s*```$", "", s)
+    if not s:
+        return None
+    try:
+        obj = json.loads(s)
+        return obj if isinstance(obj, dict) else None
+    except Exception:
+        pass
+    # 带散文：截取第一个 '{' 到与之匹配的 '}'
+    start = s.find("{")
+    while start != -1:
+        depth = 0
+        in_str = False
+        esc = False
+        for i in range(start, len(s)):
+            ch = s[i]
+            if in_str:
+                if esc:
+                    esc = False
+                elif ch == "\\":
+                    esc = True
+                elif ch == '"':
+                    in_str = False
+                continue
+            if ch == '"':
+                in_str = True
+            elif ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+                if depth == 0:
+                    try:
+                        obj = json.loads(s[start:i + 1])
+                        if isinstance(obj, dict):
+                            return obj
+                    except Exception:
+                        break
+        start = s.find("{", start + 1)
+    return None
+
+
+def _coerce_slots_lenient(raw_slots):
+    """slots 结构宽松解析：days/day、time/start、duration/minutes 都认；坏项跳过不整份作废。"""
+    out = []
+    for raw in raw_slots or []:
+        if not isinstance(raw, dict):
+            continue
+        days = raw.get("days")
+        if days is None:
+            days = raw.get("day")
+        if isinstance(days, (int, float)):
+            days = [int(days)]
+        elif isinstance(days, str):
+            days = [int(x) for x in re.findall(r"\d", days)]
+        elif isinstance(days, list):
+            days = [int(x) for x in days if isinstance(x, (int, float))]
+        else:
+            days = []
+        days = sorted({d for d in days if 0 <= d <= 6})
+        time_val = raw.get("time") or raw.get("start") or raw.get("start_time") or ""
+        time_val = str(time_val).strip()
+        m = re.match(r"^(\d{1,2})\s*[:：]\s*(\d{2})", time_val)
+        time_val = ("%02d:%s" % (int(m.group(1)), m.group(2))) if m else ""
+        duration = raw.get("duration")
+        if duration is None:
+            duration = raw.get("minutes")
+        try:
+            duration = int(duration) if duration is not None else None
+        except (TypeError, ValueError):
+            duration = None
+        att = raw.get("defaultAttendeeIds")
+        if not isinstance(att, list):
+            att = raw.get("attendee_ids") if isinstance(raw.get("attendee_ids"), list) else []
+        slot = {
+            "days": days,
+            "time": time_val,
+            "duration": duration,
+            "defaultAttendeeIds": [str(x) for x in att if x is not None],
+        }
+        # 一条课次至少要有一点可用信息，否则是坏项 ⇒ 丢掉（不整份作废）
+        if not (days or time_val or duration):
+            continue
+        out.append(slot)
+    return out
+
+
+def _parse_llm_envelope(content):
+    """把 LLM 的 content 解析成信封；坏 JSON → 抢救 → 仍不行返回 None。"""
+    if isinstance(content, list):
+        content = "".join(
+            part.get("text", "") for part in content if isinstance(part, dict))
+    raw = None
+    if isinstance(content, dict):
+        raw = content
+    else:
+        raw = _extract_json_object(content)
+    if not isinstance(raw, dict):
+        return None
+
+    action = str(raw.get("action") or "").strip().lower()
+    reply = str(raw.get("reply") or raw.get("message") or raw.get("text") or "").strip()
+    name = str(raw.get("name") or "").strip()
+    slots = _coerce_slots_lenient(raw.get("slots"))
+    enrolled = raw.get("enrolledIds")
+    if not isinstance(enrolled, list):
+        enrolled = raw.get("enrolled_ids") if isinstance(raw.get("enrolled_ids"), list) else []
+
+    if action not in ("create_class", "reply"):
+        # 没给 action 就按证据推断：有名字 + 有课次才算建课，其余一律当回话
+        action = "create_class" if (name and slots) else "reply"
+    if action == "reply" and not reply:
+        reply = "我没太明白你这句话，可以说：钢琴课每周六上午十点，90分钟。"
+    if action == "create_class" and not name:
+        # 说要建课却没给名字 → 当回话，别造卡
+        action = "reply"
+        reply = reply or "你要登记哪门课？说一句「课程名 + 每周几 + 几点」就行。"
+
+    envelope = {
+        "action": action,
+        "reply": reply,
+        "draft": {
+            "name": name,
+            "institution": str(raw.get("institution") or "").strip(),
+            "mode": str(raw.get("mode") or "sessions").strip().lower(),
+            "total_sessions": raw.get("total_sessions"),
+            "price_cny": raw.get("price_cny"),
+            "enrolledIds": [str(x) for x in enrolled if x is not None],
+            "slots": slots,
+            "confidence": raw.get("confidence"),
+            "warnings": [str(w) for w in (raw.get("warnings") or []) if w],
+        },
+    }
+    return envelope
+
+
+def reply_draft(reply_text, ocr_text="", ocr_lines=None, reason=""):
+    """「回话型」草案：前端显示成一句话，**不出卡、不写库**。"""
+    draft = empty_draft()
+    draft["source"] = "llm"
+    draft["action"] = "reply"
+    draft["reply"] = str(reply_text or "")
+    draft["name"] = ""
+    draft["slots"] = []
+    draft["warnings"] = []
+    if ocr_text:
+        draft["ocrText"] = ocr_text
+        draft["ocrLines"] = list(ocr_lines or [])
+    if reason:
+        draft["reason"] = reason
+    return draft
+
+
 # ── 编排：规则优先 → 模型 → degraded ──────────────────────
 def build_draft(body, members):
-    """产出草案（**只读**：不写任何表）。
+    """★ §15 LLM 优先编排：
 
-    顺序：parse_rule 命中且 confidence ≥ 0.7 就直接用（省 token）；
-    否则 call_llm；都不行 → degraded。最后统一过一遍成员 id 校验。
+    照片 ⇒ ① 视觉 LLM 纯 OCR（只读文字，不判断）→ ② 文字进入同一个 LLM 判断
+    文字/语音转写 ⇒ 直接进 LLM 判断
+    LLM 返回 action=create_class ⇒ 出草案卡（**仍不落库**，用户点「就这样」才写）
+    LLM 返回 action=reply ⇒ 直接显示它的话（**不出卡、不写库**）
+    LLM 不可用 ⇒ 才回退规则层（有把握才出卡），再不行才 degraded
     """
     body = body if isinstance(body, dict) else {}
     text = body.get("text")
@@ -767,64 +1002,82 @@ def build_draft(body, members):
     image_b64 = body.get("image_base64") or body.get("image_b64") or body.get("photo")
     image_b64 = str(image_b64) if image_b64 else None
 
-    # §14B：图片走「先 OCR 原文 → 再判意图 → 才可能建课」；文字路径保持原样。
     ocr_text = ""
     ocr_lines = []
-    intent = ""
-    reason = ""
     _llm_url, _llm_model, _ = _llm_config()
-    _has_llm = bool(_llm_url and _llm_model)
-    if image_b64 and _has_llm:
+    has_llm = bool(_llm_url and _llm_model)
+
+    if image_b64:
+        if not has_llm:
+            return degraded_draft()
         ocr = ocr_image(image_b64)
         ocr_text = str(ocr.get("text") or "").strip()
         ocr_lines = [str(x) for x in (ocr.get("lines") or []) if str(x).strip()]
-        if ocr_text:
-            verdict = classify_ocr_intent(ocr_text)
-            intent = verdict["intent"]
-            reason = verdict["reason"]
-        else:
-            intent = "unreadable"
-            reason = "照片上没有读到可辨认的文字"
-
-        # ★ 不是课表 ⇒ 只念原文，绝不建课、不写库（fail-closed）。
-        #   source 保持 degraded：即使旧版前端也会静默降级，不会凭空造卡。
-        if intent != "create_class":
-            draft = degraded_draft()
-            draft["source"] = "degraded"
-            draft["intent"] = intent
-            draft["ocrText"] = ocr_text
-            draft["ocrLines"] = ocr_lines
-            draft["reason"] = reason
-            return draft
-
-    chosen = None
-    rule = parse_rule(text, members)
-    if rule and rule["confidence"] >= 0.7:
-        chosen = rule
-    elif image_b64:
-        # ★ 只把 OCR 出的【文字】交给建课模型，不再把图片直接喂给它
-        #   （旧路径强制模型无论照片内容都输出课程草案）
-        combined = "照片上的文字（OCR 原文）：\n" + ocr_text
+        if not ocr_text:
+            # 读不到字 ⇒ **不建课**（fail-closed），直说
+            return reply_draft("照片上没读到可辨认的文字，我没有建课。",
+                               reason="照片上没有读到可辨认的文字")
+        prompt_text = "照片上的文字（OCR 原文）：\n" + ocr_text
         if text:
-            combined += "\n用户补充：" + text
-        chosen = call_llm(combined, members)
-    elif text:
-        chosen = call_llm(text, members)
+            prompt_text += "\n用户补充：" + text
+    else:
+        prompt_text = text
 
-    if not chosen:
-        draft = degraded_draft()
-        if image_b64 and _has_llm:
-            draft["intent"] = intent
-            draft["ocrText"] = ocr_text
-            draft["ocrLines"] = ocr_lines
-            draft["reason"] = reason
-        return draft
-    draft = sanitize_draft(chosen, members)
-    if image_b64:
-        draft["intent"] = "create_class"
+    envelope = call_llm_envelope(prompt_text, members)
+
+    if envelope is None:
+        # ★ LLM 不可用才回退规则层（正常路径不再由规则抢先决定）
+        rule = parse_rule(prompt_text, members)
+        if rule and rule.get("confidence", 0) >= 0.8:
+            return rule
+        return degraded_draft()
+
+    if envelope.get("action") == "create_class" and not str(
+            (envelope.get("draft") or {}).get("name") or "").strip():
+        # 说要建课却没给名字 ⇒ 不造卡，当回话（解析层已降级，这里再兜一层）
+        envelope = dict(envelope)
+        envelope["action"] = "reply"
+        envelope["reply"] = str(envelope.get("reply") or "").strip() or \
+            "你要登记哪门课？说一句「课程名 + 每周几 + 几点」就行。"
+
+    if envelope.get("action") == "reply":
+        reply = str(envelope.get("reply") or "").strip()
+        head = ""
+        if ocr_text:
+            head = "我先读一下照片上的文字：\n" + ocr_text + "\n"
+        return reply_draft(head + reply, ocr_text=ocr_text, ocr_lines=ocr_lines)
+
+    # action=create_class ⇒ 走既有 sanitize（成员 id 属实、字段合法）
+    raw = envelope.get("draft") or {}
+    draft = empty_draft()
+    draft["name"] = str(raw.get("name") or "").strip()
+    draft["institution"] = str(raw.get("institution") or "").strip()
+    mode = str(raw.get("mode") or "sessions").strip().lower()
+    draft["mode"] = mode if mode in ("sessions", "unlimited") else "sessions"
+    try:
+        total = raw.get("total_sessions")
+        draft["total_sessions"] = int(total) if total is not None else None
+    except (TypeError, ValueError):
+        draft["total_sessions"] = None
+    try:
+        price = raw.get("price_cny")
+        draft["price_cny"] = float(price) if price is not None else None
+    except (TypeError, ValueError):
+        draft["price_cny"] = None
+    draft["enrolledIds"] = [str(x) for x in (raw.get("enrolledIds") or []) if x is not None]
+    draft["slots"] = _coerce_slots(raw.get("slots"))
+    try:
+        conf = float(raw.get("confidence")) if raw.get("confidence") is not None else 0.8
+    except (TypeError, ValueError):
+        conf = 0.8
+    draft["confidence"] = max(0.0, min(1.0, conf))
+    draft["source"] = "llm"
+    draft["warnings"] = [str(w) for w in (raw.get("warnings") or []) if w]
+    draft = sanitize_draft(draft, members)
+    draft["action"] = "create_class"
+    if ocr_text:
         draft["ocrText"] = ocr_text
         draft["ocrLines"] = ocr_lines
-        draft["reason"] = reason
     return draft
 
 

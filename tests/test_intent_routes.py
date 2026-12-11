@@ -46,19 +46,28 @@ def test_draft_only_contains_own_family_members(client, register, login, make_fa
     foreign_id = other["member_ids"][0]
 
     # 模拟模型返回：夹带别家 member id；build_draft 的最后一道校验必须剔掉。
-    def fake_call_llm(text, members, image_b64=None):
-        draft = intent.empty_draft()
-        draft["name"] = "钢琴"
-        draft["source"] = "llm"
-        draft["confidence"] = 0.8
-        draft["enrolledIds"] = [own_id, foreign_id]
-        draft["slots"] = [{
-            "days": [1], "time": "19:30", "duration": 90,
-            "defaultAttendeeIds": [own_id, foreign_id],
-        }]
-        return draft
+    # ★ §15：LLM 优先 ⇒ 现在的接缝是 call_llm_envelope（不是 call_llm）。
+    def fake_call_llm_envelope(text, members):
+        return {
+            "action": "create_class",
+            "reply": "",
+            "draft": {
+                "name": "钢琴",
+                "institution": "",
+                "mode": "sessions",
+                "total_sessions": None,
+                "price_cny": None,
+                "enrolledIds": [own_id, foreign_id],
+                "slots": [{
+                    "days": [1], "time": "19:30", "duration": 90,
+                    "defaultAttendeeIds": [own_id, foreign_id],
+                }],
+                "confidence": 0.8,
+                "warnings": [],
+            },
+        }
 
-    monkeypatch.setattr(intent, "call_llm", fake_call_llm)
+    monkeypatch.setattr(intent, "call_llm_envelope", fake_call_llm_envelope)
 
     token = login()
     resp = client.post(DRAFT_PATH, json={"text": "钢琴"},
