@@ -276,6 +276,15 @@ export function ocrNotice(draft) {
   return head
 }
 
+/**
+ * ★ 2026-12-12：打字没解析出课程时，**不能说「我没听清」**（那是 ASR 的说法，
+ * 用户会以为是自己没说完）。这里按输入通道给不同的说法。
+ */
+export function degradedReply(channel) {
+  if (channel === 'voice') return '我没听清，再说一次？'
+  return '我没在这句话里找到课程信息。可以说：钢琴课每周六上午十点，90分钟。'
+}
+
 /** 下一次动作的间隔：3.2–9 秒（随机 ⇒ "偶尔"的感觉）。 */
 export function roamDelay(rand) {
   const r = typeof rand === 'function' ? rand : Math.random

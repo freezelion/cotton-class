@@ -279,7 +279,7 @@ import {
   needsSecondConfirm, parseTierFromError, restoreInputOnFailure, tierOfAction,
   needsMember, MEMBER_HINT, editFillText,
   selectableMembers, memberSelected, toggleMember, memberHintText,
-  roamSpot, roamDelay, travelMs, moveAction, restAction, facingOf, ocrNotice,
+  roamSpot, roamDelay, travelMs, moveAction, restAction, facingOf, ocrNotice, degradedReply,
 } from '../../utils/ai-chat-logic.js'
 import { chooseCompressedImageBase64 } from '../../utils/image.js'
 import { isRecording, startRecording, stopRecording } from '../../utils/recorder.js'
@@ -736,7 +736,7 @@ export default {
         if (ocrIntent === 'read_text' || ocrIntent === 'unreadable') return
 
         if (isDegradedDraft(draft)) {
-          this.pushMessage('ai', 'degraded', { text: '我没听清，再说一次？' })
+          this.pushMessage('ai', 'degraded', { text: degradedReply('text') })
           this.inputText = restoreInputOnFailure(this.inputText, originalText)
           return
         }
@@ -755,7 +755,7 @@ export default {
         this.pushMessage('ai', 'draft', { text: '好，我排成这样：', card: card })
       } catch (err) {
         // 故障不可见：不出 5xx、不弹 toast、输入框内容不丢
-        this.pushMessage('ai', 'degraded', { text: '我没听清，再说一次？' })
+        this.pushMessage('ai', 'degraded', { text: degradedReply('text') })
         this.inputText = restoreInputOnFailure(this.inputText, originalText)
       } finally {
         this.drafting = false

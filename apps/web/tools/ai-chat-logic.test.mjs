@@ -32,6 +32,7 @@ import {
   restAction,
   facingOf,
   ocrNotice,
+  degradedReply,
   overviewCounts,
   parseTierFromError,
   restoreInputOnFailure,
@@ -255,4 +256,12 @@ test('ocrNotice：是课表 → 先念原文，不替用户下结论', () => {
 test('ocrNotice：读不到字 → 明确说没读到，不胡编', () => {
   assert.equal(ocrNotice({ intent: 'unreadable', ocrText: '' }), '照片上没读到可辨认的文字，我没有建课。')
   assert.equal(ocrNotice(null), '')
+})
+
+/* ── 降级文案按通道分层 ── */
+test('degradedReply：语音才说「没听清」，打字要说「没找到课程信息」', () => {
+  assert.equal(degradedReply('voice'), '我没听清，再说一次？')
+  const t = degradedReply('text')
+  assert.ok(t.includes('课程信息'))
+  assert.ok(!t.includes('听清'))
 })
