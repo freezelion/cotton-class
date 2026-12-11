@@ -13,6 +13,11 @@ export function pad2(value) {
   return n < 10 ? '0' + n : String(n)
 }
 
+/** 当前毫秒时间戳：全项目时间读取的统一入口（节流/时长计算都走这里）。 */
+export function nowMs() {
+  return new Date().getTime()
+}
+
 /** Date → 'YYYY-MM-DD'（本地时区）。 */
 export function toDateText(date) {
   if (!date) return ''
