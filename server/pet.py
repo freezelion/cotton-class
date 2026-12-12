@@ -45,6 +45,42 @@ def stage_of(days) -> str:
     return pet_stages.stage_of_days(days)
 
 
+def _today_interactions(conn, member_id, day, pet_id="main") -> int:
+    """今日互动次数：当日互动流水**行数**（排除 undo: 冲正行）。
+
+    与「互动天数」不同：这里一天互动 N 次就是 N（成长值口径修复，设计稿 §9.5 A2）。
+    只认真正算互动的五种 kind；S0 预留的 birth/buy 等不算。
+    """
+    try:
+        row = conn.execute(
+            "SELECT COUNT(*) AS n FROM ai_pet_events "
+            "WHERE member_id = ? AND pet_id = ? "
+            "AND kind IN ('open_chat','confirm','checkin','pet','feed') "
+            "AND substr(created_at, 1, 10) = ? "
+            "AND COALESCE(dedup_key, '') NOT LIKE 'undo:%'",
+            (str(member_id), str(pet_id), day),
+        ).fetchone()
+        return max(0, int(row["n"] or 0)) if row else 0
+    except Exception:
+        _LOG.debug("今日互动次数现算失败，按 0 次", exc_info=True)
+        return 0
+
+
+def _stage_progress(days) -> dict:
+    """阶段进度：只做字段映射，计算真源仍是 pet_stages.stage_progress（不另算一遍）。"""
+    info = pet_stages.stage_progress(days)
+    return {
+        "stage": info["key"],
+        "stage_name": info["name"],
+        "days": info["days"],
+        "next_stage": info["next_key"],
+        "next_stage_name": info["next_name"],
+        "next_threshold": info["next_at"],
+        "days_left": info["remaining"],
+        "percent": info["progress"],
+    }
+
+
 def default_state() -> dict:
     """故障兜底：一个「什么都没发生」的新棉棉；字段与 state_data 完全一致。"""
     return {
@@ -55,6 +91,8 @@ def default_state() -> dict:
         "last_fed_at": None,
         "last_pet_at": None,
         "interact_days": 0,
+        "today_interactions": 0,
+        "stage_progress": _stage_progress(0),
     }
 
 
@@ -156,7 +194,8 @@ def state_data(conn, member_id, now=None, pet_id="main") -> dict:
 
     days = count_interact_days(conn, member_id, pet_id)
     shells = max(0, int(row["shells"] or 0)) if row else 0
-    fed_today = _feed_count_today(conn, member_id, db.to_time_str(at)[:10], pet_id)
+    today = db.to_time_str(at)[:10]
+    fed_today = _feed_count_today(conn, member_id, today, pet_id)
     return {
         "stage": stage_of(days),
         "shells": shells,
@@ -165,6 +204,8 @@ def state_data(conn, member_id, now=None, pet_id="main") -> dict:
         "last_fed_at": str(row["last_fed_at"]) if row and row["last_fed_at"] else None,
         "last_pet_at": str(row["last_pet_at"]) if row and row["last_pet_at"] else None,
         "interact_days": days,
+        "today_interactions": _today_interactions(conn, member_id, today, pet_id),
+        "stage_progress": _stage_progress(days),
     }
 
 
