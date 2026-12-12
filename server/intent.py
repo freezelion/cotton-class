@@ -1239,7 +1239,8 @@ def build_draft(body, members, family_id=None, principal=None):
                                      history=chat_history + history)
         if not isinstance(envelope, dict):
             break
-        if envelope.get("action") != "tool":
+        # ★ remember/forget 是 **action**（实测模型放这里），不是 tool ⇒ 也要进回路处理
+        if envelope.get("action") not in ("tool", "remember", "forget"):
             break
         tool_name = str(envelope.get("tool") or "")
         tool_args = envelope.get("args") or {}
