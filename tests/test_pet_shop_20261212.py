@@ -21,8 +21,35 @@ from server import db, pet_shop
 
 
 # ── 夹具 ────────────────────────────────────────────────
-def _set_shells(member_id, shells, pet_id="main"):
-    """直接给某成员塞棉铃（不走互动流程，专测商店）。"""
+def _owner_id(fam):
+    """当前家庭成员中**真 owner**（与 server/pet_routes._member_of 同口径）。
+    ⚠️ /api/members 只支持 POST（没有 GET）⇒ 直接从临时库查 is_owner=1。"""
+    conn = db.connect()
+    try:
+        row = conn.execute(
+            "SELECT id FROM members WHERE family_id = ? AND is_owner = 1 "
+            "ORDER BY created_at, id LIMIT 1", (fam["family_id"],)).fetchone()
+        return str(row["id"]) if row else str(fam["all_member_ids"][0])
+    finally:
+        conn.close()
+
+
+def _set_shells(member_id, shells, pet_id="main", family_id=None):
+    """直接给某成员塞棉铃（不走互动流程，专测商店）。
+
+    ★ 2026-12-13：商店与 state/action 统一成 **owner 口径**，测试不再假设
+      「插入序第一位 = 有铃的人」。传 family_id 时给**全家**设铃。
+    """
+    if family_id:
+        conn0 = db.connect()
+        try:
+            ids = [str(r[0]) for r in conn0.execute(
+                "SELECT id FROM members WHERE family_id = ?", (family_id,)).fetchall()]
+        finally:
+            conn0.close()
+        for mid in ids:
+            _set_shells(mid, shells, pet_id)
+        return
     conn = db.connect()
     try:
         with db.transaction(conn):
@@ -263,7 +290,7 @@ def test_shop_list_route_shape(make_family):
 def test_shop_buy_route_deducts_and_shape(make_family):
     """POST /api/pet/shop/buy ⇒ {ok,data:{shells,gained,message}}，铃真扣。"""
     fam = make_family(names=("甲",))
-    member_id = fam["all_member_ids"][0]
+    member_id = _owner_id(fam)
     listing = fam["client"].get("/api/pet/shop", headers=fam["headers"]).json()
     item = listing["data"]["items"][0]
     _set_shells(member_id, 50)
@@ -284,7 +311,7 @@ def test_shop_buy_route_deducts_and_shape(make_family):
 def test_shop_buy_route_ignores_member_id_in_body(make_family):
     """member_id 不许来自请求体：请求体里的 member_id 一律忽略。"""
     fam = make_family(names=("甲",))
-    owner_id = fam["all_member_ids"][0]
+    owner_id = _owner_id(fam)
     other_id = fam["all_member_ids"][1] if len(fam["all_member_ids"]) > 1 else owner_id
     _set_shells(owner_id, 50)
     _set_shells(other_id, 50)
@@ -303,7 +330,7 @@ def test_shop_buy_route_ignores_member_id_in_body(make_family):
 def test_shop_buy_route_insufficient_shells_400(make_family):
     """铃不够 ⇒ 400 + E_NOT_ENOUGH_SHELLS（前端据此显示「还差 N 铃」）。"""
     fam = make_family(names=("甲",))
-    member_id = fam["all_member_ids"][0]
+    member_id = _owner_id(fam)
     listing = fam["client"].get("/api/pet/shop", headers=fam["headers"]).json()
     item = listing["data"]["items"][0]
     _set_shells(member_id, 0)
@@ -330,7 +357,7 @@ def test_shop_buy_route_unknown_item_400(make_family):
 def test_shop_equip_route_requires_owned_and_then_works(make_family):
     """穿未拥有 ⇒ 400；买过再穿 ⇒ 200，unequip ⇒ 200。"""
     fam = make_family(names=("甲",))
-    member_id = fam["all_member_ids"][0]
+    member_id = _owner_id(fam)
     listing = fam["client"].get("/api/pet/shop", headers=fam["headers"]).json()
     item = listing["data"]["items"][0]
     _set_shells(member_id, 50)
@@ -363,7 +390,7 @@ def test_shop_equip_route_requires_owned_and_then_works(make_family):
 def test_shop_owned_route_lists_purchased(make_family):
     """GET /api/pet/shop/owned ⇒ {ok,data:{items:[...]}}，只含买过的。"""
     fam = make_family(names=("甲",))
-    member_id = fam["all_member_ids"][0]
+    member_id = _owner_id(fam)
     _set_shells(member_id, 50)
     listing = fam["client"].get("/api/pet/shop", headers=fam["headers"]).json()
     item = listing["data"]["items"][0]
