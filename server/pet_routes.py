@@ -158,3 +158,120 @@ def pet_events(days: int = 14, ctx=Depends(deps.current_family)):
         return {"ok": True, "data": {"items": []}}
     finally:
         _close(conn)
+
+
+# ── 棉铃商店（117 v2 / S3）：五个端点，业务层在 pet_shop ──
+# 鉴权口径与上面既有端点一致：deps.current_family + _member_of 服务端反查，
+# 请求体里的 member_id / family_id 一律不看。ApiError 放行给 app.py 的
+# 统一错误信封（400 + code + error），不吞。
+
+def _shop_member(conn, ctx):
+    """商店端点的当前成员：本家庭**插入序第一位**的在册成员（服务端定，请求体不看）。
+
+    不能用 auth.list_members 的「第一位」：注册同一事务里所有成员 created_at
+    相同（now_str 只有秒级），`(created_at, id)` 排序会落到 uuid 随机决胜，
+    「当前成员」会漂移。按 rowid（插入序）取才确定，与注册时 members 列表
+    顺序一致。同样绝不读请求体里的 member_id / family_id。
+    """
+    row = conn.execute(
+        "SELECT id FROM members WHERE family_id = ? AND archived_at IS NULL "
+        "ORDER BY rowid LIMIT 1", (str(ctx["family_id"]),)
+    ).fetchone()
+    return str(row["id"]) if row and row["id"] else ""
+
+
+@router.get("/api/pet/shop")
+def pet_shop_list(ctx=Depends(deps.current_family)):
+    """本周上架商品（含 owned / equipped 标记）；文案缺图不报错。"""
+    conn = None
+    try:
+        conn = db.connect()
+        member_id = _shop_member(conn, ctx)
+        if not member_id:
+            return {"ok": True, "data": {"items": []}}
+        items = pet_shop.list_items(ctx["family_id"], member_id, conn=conn)
+        # 后台补文案（线程，不进同步路径；未配模型/失败静默）
+        try:
+            pet_shop.ensure_copy_background(items)
+        except Exception:
+            pass
+        return {"ok": True, "data": {"items": items}}
+    except Exception:
+        _LOG.debug("商店列表读取失败，回落空列表", exc_info=True)
+        return {"ok": True, "data": {"items": []}}
+    finally:
+        _close(conn)
+
+
+@router.post("/api/pet/shop/buy")
+def pet_shop_buy(body: dict = Body(default=None), ctx=Depends(deps.current_family)):
+    """买一件：扣铃 + owned + 流水同事务；余额不足/已拥有/下架都 400。"""
+    body = body if isinstance(body, dict) else {}
+    item_id = str(body.get("item_id") or "")
+    pet_id = str(body.get("pet_id") or "main")
+    conn = None
+    try:
+        conn = db.connect()
+        member_id = _shop_member(conn, ctx)
+        if not member_id:
+            raise ApiError(400, "E_MEMBER_NOT_FOUND", "还没有家庭成员")
+        data = pet_shop.buy(ctx["family_id"], member_id, pet_id, item_id, conn=conn)
+        return {"ok": True, "data": data}
+    finally:
+        _close(conn)
+
+
+@router.post("/api/pet/shop/equip")
+def pet_shop_equip(body: dict = Body(default=None), ctx=Depends(deps.current_family)):
+    """穿上一件已拥有的装饰；同槽位替换。"""
+    body = body if isinstance(body, dict) else {}
+    item_id = str(body.get("item_id") or "")
+    slot = str(body.get("slot") or "")
+    pet_id = str(body.get("pet_id") or "main")
+    conn = None
+    try:
+        conn = db.connect()
+        member_id = _shop_member(conn, ctx)
+        if not member_id:
+            raise ApiError(400, "E_MEMBER_NOT_FOUND", "还没有家庭成员")
+        data = pet_shop.equip(ctx["family_id"], member_id, pet_id, slot, item_id,
+                              conn=conn)
+        return {"ok": True, "data": data}
+    finally:
+        _close(conn)
+
+
+@router.post("/api/pet/shop/unequip")
+def pet_shop_unequip(body: dict = Body(default=None), ctx=Depends(deps.current_family)):
+    """脱下一件：只删穿戴记录，owned 与铃都不动。"""
+    body = body if isinstance(body, dict) else {}
+    slot = str(body.get("slot") or "")
+    pet_id = str(body.get("pet_id") or "main")
+    conn = None
+    try:
+        conn = db.connect()
+        member_id = _shop_member(conn, ctx)
+        if not member_id:
+            raise ApiError(400, "E_MEMBER_NOT_FOUND", "还没有家庭成员")
+        data = pet_shop.unequip(ctx["family_id"], member_id, pet_id, slot, conn=conn)
+        return {"ok": True, "data": data}
+    finally:
+        _close(conn)
+
+
+@router.get("/api/pet/shop/owned")
+def pet_shop_owned(ctx=Depends(deps.current_family)):
+    """已购清单（带穿戴槽标记）。"""
+    conn = None
+    try:
+        conn = db.connect()
+        member_id = _shop_member(conn, ctx)
+        if not member_id:
+            return {"ok": True, "data": {"items": []}}
+        items = pet_shop.owned(ctx["family_id"], member_id, pet_id="main", conn=conn)
+        return {"ok": True, "data": {"items": items}}
+    except Exception:
+        _LOG.debug("已购清单读取失败，回落空列表", exc_info=True)
+        return {"ok": True, "data": {"items": []}}
+    finally:
+        _close(conn)
