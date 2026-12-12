@@ -47,3 +47,14 @@ export const PET_ITEM_SLOTS = {
   stars_sparkle: 'bg',
   string_lights: 'bg',
 }
+
+/**
+ * 阶段图清单命中判定（pet-care.stageImage 用）：
+ * 只有清单里的 (stage, mood) 才有 pet_stage_<stage>_<mood>.webp 素材。
+ * ★ 2026-12-12：清单换成自动生成版时把这个导出弄丢了，node --test 整体挂；
+ *   这里按清单补回（语义与旧版一致：脏输入一律 false → 回落 mood 图）。
+ */
+export function hasStageImage(stage, mood) {
+  const list = PET_STAGE_ASSETS[String(stage || '')]
+  return Array.isArray(list) && list.indexOf(String(mood || '')) >= 0
+}

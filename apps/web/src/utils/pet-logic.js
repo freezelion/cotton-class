@@ -191,3 +191,61 @@ export function suggestionCardsForPage(items, activeKind, dismissed) {
       return kind !== active && !handled.has(kind)
     })
 }
+
+/* ── S3 棉铃商店：素材回落 / 按钮状态 / 叠图分层（纯函数，node --test 可跑）──
+   ⚠️ 「图不存在就不叠，绝不裂图」：只有清单命中的装饰件才给素材路径。 */
+
+/** 装饰素材根路径（pet_item_<name>.webp，清单见 constants/pet-assets.js）。 */
+const PET_ITEM_BASE = '/static/cotton/pet_item_'
+
+/**
+ * 商品 → 叠图素材路径；没有可靠素材就回空串（调用方不渲染 <image>）。
+ *   1. 后端给了 image（DB 商品）→ 原样用；
+ *   2. 种子商品 id 去 `seed_` 前缀后命中 slots 清单 → 清单路径；
+ *   3. 都没有 → ''（不叠图）。
+ */
+export function shopItemImage(item, slots) {
+  const map = slots && typeof slots === 'object' ? slots : {}
+  if (!item || typeof item !== 'object') return ''
+  const image = String(item.image || '').trim()
+  if (image) return image
+  const name = String(item.id || '').replace(/^seed_/, '')
+  return name && Object.prototype.hasOwnProperty.call(map, name)
+    ? PET_ITEM_BASE + name + '.webp'
+    : ''
+}
+
+/**
+ * 商品按钮状态：{ label, disabled, note }。
+ *   · 未拥有 + 余额不足 → 置灰 +「还差 N 铃」（不许点了没反应）；
+ *   · 未拥有 + 余额够 →「买」；已拥有 →「穿上」/「脱下」（穿着中）。
+ */
+export function shopButton(item, shells) {
+  if (!item || typeof item !== 'object') {
+    return { label: '买', disabled: true, note: '' }
+  }
+  const price = Math.max(0, Number(item.price) || 0)
+  const owned = !!item.owned
+  if (owned) {
+    return item.equipped
+      ? { label: '脱下', disabled: false, note: '' }
+      : { label: '穿上', disabled: false, note: '' }
+  }
+  const have = Math.max(0, Number(shells) || 0)
+  if (price > have) {
+    return { label: '买', disabled: true, note: '还差 ' + (price - have) + ' 铃' }
+  }
+  return { label: '买', disabled: false, note: '' }
+}
+
+/**
+ * 穿戴中的装饰分层：只取 equipped 非空的件，**bg 槽排最底**（背景垫底、
+ * 配件在上），返回 [{ id, slot }]；脏输入回落空数组。
+ */
+export function equippedLayers(items) {
+  const worn = (Array.isArray(items) ? items : [])
+    .filter((item) => item && typeof item === 'object' && item.equipped)
+    .map((item) => ({ id: String(item.id || ''), slot: String(item.equipped || '') }))
+    .filter((layer) => layer.id && layer.slot)
+  return worn.sort((a, b) => (a.slot === 'bg' ? -1 : 0) - (b.slot === 'bg' ? -1 : 0))
+}
