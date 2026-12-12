@@ -27,6 +27,15 @@
         @longpress="openVoicePanel"
         @keydown="onToolKey(toggleTts, $event)"
       >{{ ttsOn ? '🔊' : '🔇' }}</view>
+      <!-- 齿轮：选音色（比「长按喇叭」好发现） -->
+      <view
+        class="page-ai-chat__navbar-gear"
+        role="button"
+        tabindex="0"
+        aria-label="选择朗读音色"
+        @click="openVoicePanel"
+        @keydown="onToolKey(openVoicePanel, $event)"
+      >⚙</view>
     </view>
     <!-- #endif -->
 
@@ -1393,6 +1402,18 @@ export default {
 
 .page-ai-chat__navbar-speaker--off {
   opacity: 0.6;
+}
+
+.page-ai-chat__navbar-gear {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--cc-tap-md);
+  height: var(--cc-tap-md);
+  font-size: 17px;
+  line-height: 1;
+  color: #fff;
+  opacity: 0.9;
 }
 
 /* ── ★ 棉棉头顶卡通思考气泡（带小尾巴，跟着角色走）──────────────
