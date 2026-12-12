@@ -60,14 +60,19 @@ def stage_of(days) -> str:
 
 
 def _today_interactions(conn, member_id, day, pet_id="main") -> int:
-    """今日互动次数：当日互动流水**行数**（排除 undo: 冲正行）。
+    """今日互动次数：当日互动**去重后的次数**（排除 undo: 冲正行）。
 
     与「互动天数」不同：这里一天互动 N 次就是 N（成长值口径修复，设计稿 §9.5 A2）。
     只认真正算互动的五种 kind；S0 预留的 birth/buy 等不算。
+
+    ★ 2026-12-13：按 **dedup_key 去重**（COUNT(DISTINCT)）。
+      抚摸的 dedup 是 6 小时窗口，同窗口摸多次只算 1 次互动；
+      但事件行照记（每摸一次一行）—— 那样服务端情绪才能感知「刚被摸过」。
+      「次数按去重、情绪按行数」两个口径各司其职。
     """
     try:
         row = conn.execute(
-            "SELECT COUNT(*) AS n FROM ai_pet_events "
+            "SELECT COUNT(DISTINCT COALESCE(dedup_key, id)) AS n FROM ai_pet_events "
             "WHERE member_id = ? AND pet_id = ? "
             "AND kind IN ('open_chat','confirm','checkin','pet','feed') "
             "AND substr(created_at, 1, 10) = ? "
@@ -90,7 +95,8 @@ def _count_today_kinds(conn, member_id, kinds, day, pet_id="main") -> int:
         return 0
     try:
         marks = ",".join("?" for _ in kinds)
-        sql = ("SELECT COUNT(*) AS n FROM ai_pet_events "
+        # ★ 按 dedup_key 去重（与 _today_interactions 同口径）：同窗口的多次抚摸算 1 次
+        sql = ("SELECT COUNT(DISTINCT COALESCE(dedup_key, id)) AS n FROM ai_pet_events "
                "WHERE member_id = ? AND pet_id = ? AND kind IN (" + marks + ") "
                "AND substr(created_at, 1, 10) = ? "
                "AND COALESCE(dedup_key, '') NOT LIKE 'undo:%'")
@@ -640,19 +646,25 @@ def perform_action(conn, family_id, member_id, kind, dedup_key=None, now=None,
         with db.transaction(conn):
             _, replay = agent_guard.idempotent(
                 conn, family_id, gate_key, "pet_" + name, {"kind": name})
-            if not replay and amount != 0:
+            # ★ 2026-12-13：抚摸**每次都记事件**，即使 6 小时窗内不给铃。
+            #   原来 replay 时整条不写 ⇒ 互动天数/次数漏记，而且服务端情绪不变
+            #   （摸完还是旧表情，看不出摸过）。现在：不给铃但记互动（amount=0）。
+            #   其他 kind 保持原语义（幂等就是幂等，不重复写）。
+            should_write = (not replay) or (name == "pet")
+            if should_write:
                 # 表 CHECK 只认这几种 kind ⇒ 冲正行写成 kind='checkin' + 负数，
                 # 由 dedup_key 的 undo: 前缀标识；台账两条都在，可审计（不静默改历史行）
                 row_kind = "checkin" if name == "uncheckin" else name
+                row_amount = amount if not replay else 0
                 conn.execute(
                     "INSERT INTO ai_pet_events "
                     "(id, member_id, pet_id, kind, amount, dedup_key, created_at) "
                     "VALUES (?,?,?,?,?,?,?)",
                     (uuid.uuid4().hex, str(member_id), str(pet_id),
-                     row_kind, amount, dedup, ts),
+                     row_kind, row_amount, dedup, ts),
                 )
                 _upsert_state(
-                    conn, member_id, shells_delta=amount, ts=ts,
+                    conn, member_id, shells_delta=row_amount, ts=ts,
                     last_fed=ts if name == "feed" else None,
                     last_pet=ts if name == "pet" else None,
                     pet_id=pet_id,
