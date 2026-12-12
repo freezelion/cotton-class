@@ -12,7 +12,7 @@ import logging
 import time
 import uuid
 
-from . import agent_guard, db
+from . import agent_guard, db, pet_stages
 
 _LOG = logging.getLogger(__name__)
 
@@ -27,7 +27,6 @@ PET_WINDOW_SEC = 6 * 3600           # 抚摸 6 小时窗口
 CELEBRATE_WINDOW_SEC = 300          # 刚完成 feed / confirm 的 5 分钟庆祝窗
 DAY_SEC = 86400
 
-_STAGE_THRESHOLDS = ((30, "ball"), (7, "puff"), (0, "sprout"))
 _MESSAGES = {
     "pet": "棉棉很舒服",
     "open_chat": "今天来过啦",
@@ -39,15 +38,11 @@ _MESSAGES = {
 
 
 def stage_of(days) -> str:
-    """互动天数 → 阶段：0-6 棉苗 / 7-29 棉朵 / >=30 棉球。"""
-    try:
-        value = max(0, int(days or 0))
-    except (TypeError, ValueError):
-        value = 0
-    for threshold, name in _STAGE_THRESHOLDS:
-        if value >= threshold:
-            return name
-    return "sprout"
+    """互动天数 → 阶段（门槛表在 pet_stages，v2 友好化：0/2/5/10/18/30/45/60+）。
+
+    保留本函数名供既有调用方使用；实现统一委托给阶段常量模块，避免两处门槛漂移。
+    """
+    return pet_stages.stage_of_days(days)
 
 
 def default_state() -> dict:
@@ -63,15 +58,16 @@ def default_state() -> dict:
     }
 
 
-def count_interact_days(conn, member_id) -> int:
+def count_interact_days(conn, member_id, pet_id="main") -> int:
     """互动天数 = 有互动记录的自然日去重计数（不是次数累加）。"""
     try:
         row = conn.execute(
             # ★ 冲正行（dedup_key 前缀 undo:）不算互动：昨天打卡、今天撤销，
             #   不该给今天凭空 +1 互动天（会虚增阶段）
             "SELECT COUNT(DISTINCT substr(created_at, 1, 10)) AS n "
-            "FROM ai_pet_events WHERE member_id = ? "
-            "AND COALESCE(dedup_key, '') NOT LIKE 'undo:%'", (str(member_id),)
+            "FROM ai_pet_events WHERE member_id = ? AND pet_id = ? "
+            "AND COALESCE(dedup_key, '') NOT LIKE 'undo:%'",
+            (str(member_id), str(pet_id))
         ).fetchone()
         return max(0, int(row["n"] or 0)) if row else 0
     except Exception:
@@ -79,31 +75,33 @@ def count_interact_days(conn, member_id) -> int:
         return 0
 
 
-def _feed_count_today(conn, member_id, day) -> int:
+def _feed_count_today(conn, member_id, day, pet_id="main") -> int:
     try:
         row = conn.execute(
             "SELECT COUNT(*) AS n FROM ai_pet_events "
-            "WHERE member_id = ? AND kind = 'feed' AND substr(created_at, 1, 10) = ?",
-            (str(member_id), day),
+            "WHERE member_id = ? AND pet_id = ? AND kind = 'feed' "
+            "AND substr(created_at, 1, 10) = ?",
+            (str(member_id), str(pet_id), day),
         ).fetchone()
         return max(0, int(row["n"] or 0)) if row else 0
     except Exception:
         return 0
 
 
-def _last_at(conn, member_id, kind):
+def _last_at(conn, member_id, kind, pet_id="main"):
     try:
         row = conn.execute(
             "SELECT created_at FROM ai_pet_events "
-            "WHERE member_id = ? AND kind = ? ORDER BY created_at DESC, id DESC LIMIT 1",
-            (str(member_id), kind),
+            "WHERE member_id = ? AND pet_id = ? AND kind = ? "
+            "ORDER BY created_at DESC, id DESC LIMIT 1",
+            (str(member_id), str(pet_id), kind),
         ).fetchone()
         return str(row["created_at"]) if row and row["created_at"] else None
     except Exception:
         return None
 
 
-def mood_of(conn, member_id, now=None) -> str:
+def mood_of(conn, member_id, now=None, pet_id="main") -> str:
     """情绪现算：celebrate > happy > sleepy > hungry > smile，命中第一个即返回。
 
     「今日课全打卡」与「今日有互动」共用 ai_pet_events：打卡成功会记 checkin，
@@ -114,18 +112,18 @@ def mood_of(conn, member_id, now=None) -> str:
     try:
         recent = db.to_time_str(at - CELEBRATE_WINDOW_SEC)
         row = conn.execute(
-            "SELECT 1 FROM ai_pet_events WHERE member_id = ? "
+            "SELECT 1 FROM ai_pet_events WHERE member_id = ? AND pet_id = ? "
             "AND kind IN ('feed','confirm') AND created_at >= ? LIMIT 1",
-            (str(member_id), recent),
+            (str(member_id), str(pet_id), recent),
         ).fetchone()
         if row is not None:
             return "celebrate"
 
         today = db.to_time_str(at)[:10]
         row = conn.execute(
-            "SELECT 1 FROM ai_pet_events WHERE member_id = ? "
+            "SELECT 1 FROM ai_pet_events WHERE member_id = ? AND pet_id = ? "
             "AND substr(created_at, 1, 10) = ? LIMIT 1",
-            (str(member_id), today),
+            (str(member_id), str(pet_id), today),
         ).fetchone()
         if row is not None:
             return "happy"
@@ -134,7 +132,7 @@ def mood_of(conn, member_id, now=None) -> str:
         if hour >= 22 or hour < 7:
             return "sleepy"
 
-        last_fed = _last_at(conn, member_id, "feed")
+        last_fed = _last_at(conn, member_id, "feed", pet_id)
         fed_at = db.parse_time(last_fed)
         if fed_at is not None and at - fed_at > DAY_SEC:
             return "hungry"
@@ -143,25 +141,26 @@ def mood_of(conn, member_id, now=None) -> str:
     return "smile"
 
 
-def state_data(conn, member_id, now=None) -> dict:
+def state_data(conn, member_id, now=None, pet_id="main") -> dict:
     """首屏一次拿全：阶段/棉铃/情绪/可喂/上次互动/互动天数。"""
     at = time.time() if now is None else float(now)
     try:
         row = conn.execute(
             "SELECT shells, last_fed_at, last_pet_at FROM ai_pet_state "
-            "WHERE member_id = ? AND scope = ?", (str(member_id), SCOPE)
+            "WHERE member_id = ? AND pet_id = ? AND scope = ?",
+            (str(member_id), str(pet_id), SCOPE)
         ).fetchone()
     except Exception:
         _LOG.debug("宠物状态读取失败，回落默认值", exc_info=True)
         row = None
 
-    days = count_interact_days(conn, member_id)
+    days = count_interact_days(conn, member_id, pet_id)
     shells = max(0, int(row["shells"] or 0)) if row else 0
-    fed_today = _feed_count_today(conn, member_id, db.to_time_str(at)[:10])
+    fed_today = _feed_count_today(conn, member_id, db.to_time_str(at)[:10], pet_id)
     return {
         "stage": stage_of(days),
         "shells": shells,
-        "mood": mood_of(conn, member_id, at),
+        "mood": mood_of(conn, member_id, at, pet_id),
         "can_feed": shells >= FEED_COST and fed_today < FEED_DAILY_LIMIT,
         "last_fed_at": str(row["last_fed_at"]) if row and row["last_fed_at"] else None,
         "last_pet_at": str(row["last_pet_at"]) if row and row["last_pet_at"] else None,
@@ -169,50 +168,52 @@ def state_data(conn, member_id, now=None) -> dict:
     }
 
 
-def _upsert_state(conn, member_id, *, shells_delta, ts, last_fed=None, last_pet=None):
+def _upsert_state(conn, member_id, *, shells_delta, ts, last_fed=None, last_pet=None,
+                  pet_id="main"):
     """状态行就地增减；stage / interact_days / feed_count 一律现算后回填，不另存真相。"""
-    days = count_interact_days(conn, member_id)
+    days = count_interact_days(conn, member_id, pet_id)
     today = ts[:10]
-    fed_today = _feed_count_today(conn, member_id, today)
+    fed_today = _feed_count_today(conn, member_id, today, pet_id)
     conn.execute(
         "INSERT INTO ai_pet_state "
-        "(member_id, scope, stage, shells, feed_count, last_fed_at, last_pet_at, "
+        "(member_id, pet_id, scope, stage, shells, feed_count, last_fed_at, last_pet_at, "
         " interact_days, reserved_exchange_json, updated_at) "
-        "VALUES (?,?,?,?,?,?,?,?,?,?) "
-        "ON CONFLICT(member_id, scope) DO UPDATE SET "
+        "VALUES (?,?,?,?,?,?,?,?,?,?,?) "
+        "ON CONFLICT(member_id, pet_id, scope) DO UPDATE SET "
         "stage = excluded.stage, shells = MAX(0, ai_pet_state.shells + excluded.shells), "
         "feed_count = excluded.feed_count, "
         "last_fed_at = COALESCE(excluded.last_fed_at, ai_pet_state.last_fed_at), "
         "last_pet_at = COALESCE(excluded.last_pet_at, ai_pet_state.last_pet_at), "
         "interact_days = excluded.interact_days, updated_at = excluded.updated_at",
-        (str(member_id), SCOPE, stage_of(days), shells_delta, fed_today,
+        (str(member_id), str(pet_id), SCOPE, stage_of(days), shells_delta, fed_today,
          last_fed, last_pet, days, db.json_dumps({"pending": 0, "history": []}), ts),
     )
 
 
-def _today_checkin_keys(conn, member_id, day):
+def _today_checkin_keys(conn, member_id, day, pet_id="main"):
     """今天所有**给铃**行的 dedup_key（排除 undo: 冲正行）。"""
     rows = conn.execute(
         "SELECT dedup_key FROM ai_pet_events "
-        "WHERE member_id = ? AND kind = 'checkin' AND substr(created_at, 1, 10) = ? "
+        "WHERE member_id = ? AND pet_id = ? AND kind = 'checkin' "
+        "AND substr(created_at, 1, 10) = ? "
         "AND amount > 0 AND COALESCE(dedup_key, '') NOT LIKE 'undo:%'",
-        (str(member_id), day),
+        (str(member_id), str(pet_id), day),
     ).fetchall()
     return [str(r[0] or "") for r in rows if r[0]]
 
 
-def _reversed_keys(conn, member_id):
+def _reversed_keys(conn, member_id, pet_id="main"):
     """已被冲正的原 key 集合（冲正行 dedup = undo:<原key>）。"""
     rows = conn.execute(
         "SELECT dedup_key FROM ai_pet_events "
-        "WHERE member_id = ? AND kind = 'checkin' AND amount < 0 "
+        "WHERE member_id = ? AND pet_id = ? AND kind = 'checkin' AND amount < 0 "
         "AND dedup_key LIKE 'undo:%'",
-        (str(member_id),),
+        (str(member_id), str(pet_id)),
     ).fetchall()
     return {str(r[0])[5:] for r in rows if r[0]}
 
 
-def _checkin_dedup(conn, member_id, day):
+def _checkin_dedup(conn, member_id, day, pet_id="main"):
     """打卡给铃的键与数额。
 
     ★ 2026-12-12 加冲正后重写（否则「取消→再打卡」会两头坏）：
@@ -221,8 +222,8 @@ def _checkin_dedup(conn, member_id, day):
       · **上限按净得数判**（今天已给铃且未被冲正的笔数），
         所以「打了又取消」会把名额还回来，但反复打/撤刷不出超过 3 颗。
     """
-    keys = _today_checkin_keys(conn, member_id, day)
-    reversed_set = _reversed_keys(conn, member_id)
+    keys = _today_checkin_keys(conn, member_id, day, pet_id)
+    reversed_set = _reversed_keys(conn, member_id, pet_id)
     used = set()
     net = 0
     for k in keys:
@@ -239,7 +240,7 @@ def _checkin_dedup(conn, member_id, day):
     return "checkin:%s:%d" % (day, slot), amount
 
 
-def _find_reversible_checkin(conn, member_id):
+def _find_reversible_checkin(conn, member_id, pet_id="main"):
     """找**最近一笔还没被冲正**的打卡给铃流水，返回它的 dedup_key（没有则 None）。
 
     ⚠️ 台账里 checkin 只记「哪天第几槽」，不记具体课次/成员（既有设计，不改口径），
@@ -249,13 +250,14 @@ def _find_reversible_checkin(conn, member_id):
     try:
         row = conn.execute(
             "SELECT e.dedup_key AS k FROM ai_pet_events e "
-            "WHERE e.member_id = ? AND e.kind = 'checkin' AND e.amount > 0 "
+            "WHERE e.member_id = ? AND e.pet_id = ? AND e.kind = 'checkin' AND e.amount > 0 "
             "AND COALESCE(e.dedup_key, '') NOT LIKE 'undo:%' "
             "AND NOT EXISTS (SELECT 1 FROM ai_pet_events u "
-            "                WHERE u.member_id = e.member_id AND u.kind = 'checkin' "
+            "                WHERE u.member_id = e.member_id AND u.pet_id = e.pet_id "
+            "                  AND u.kind = 'checkin' "
             "                  AND u.amount < 0 AND u.dedup_key = 'undo:' || e.dedup_key) "
             "ORDER BY e.created_at DESC LIMIT 1",
-            (str(member_id),),
+            (str(member_id), str(pet_id)),
         ).fetchone()
         return str(row["k"]) if row and row["k"] else None
     except Exception:
@@ -263,7 +265,8 @@ def _find_reversible_checkin(conn, member_id):
         return None
 
 
-def perform_action(conn, family_id, member_id, kind, dedup_key=None, now=None) -> dict:
+def perform_action(conn, family_id, member_id, kind, dedup_key=None, now=None,
+                   pet_id="main") -> dict:
     """记一次互动；给铃/扣铃与流水、状态在同一事务，同 dedup_key 只生效一次。
 
     返回体 = state_data 全字段 + gained（本次实际收支）/ message / stage_changed / replay。
@@ -271,7 +274,7 @@ def perform_action(conn, family_id, member_id, kind, dedup_key=None, now=None) -
     """
     name = str(kind or "").strip().lower()
     at = time.time() if now is None else float(now)
-    before = state_data(conn, member_id, at)
+    before = state_data(conn, member_id, at, pet_id)
     if name not in INTERACT_KINDS:
         return dict(before, gained=0, message="", stage_changed=False, replay=False)
 
@@ -290,7 +293,7 @@ def perform_action(conn, family_id, member_id, kind, dedup_key=None, now=None) -
         amount = 1
         dedup = "open_chat:%s" % day                    # 每自然日只给一次
     elif name == "checkin":
-        dedup, amount = _checkin_dedup(conn, member_id, day)
+        dedup, amount = _checkin_dedup(conn, member_id, day, pet_id)
         if amount == 0:
             # ★ 奖励已满这一次**不进幂等闸门**：否则它占掉的槽位键会在
             #   「取消一次后再打」时被当成重复而吞掉（白打不给铃）
@@ -299,7 +302,7 @@ def perform_action(conn, family_id, member_id, kind, dedup_key=None, now=None) -
     elif name == "uncheckin":
         # ★ 取消打卡 ⇒ 冲正（用户 2026-12-12：「我取消打卡居然没有减棉铃」）
         #   没有可退的（从没打过卡 / 已退过）→ amount=0，什么都不写
-        orig = _find_reversible_checkin(conn, member_id)
+        orig = _find_reversible_checkin(conn, member_id, pet_id)
         if not orig:
             return dict(before, gained=0, message="没有需要退回的打卡奖励",
                         stage_changed=False, replay=False)
@@ -322,20 +325,22 @@ def perform_action(conn, family_id, member_id, kind, dedup_key=None, now=None) -
                 row_kind = "checkin" if name == "uncheckin" else name
                 conn.execute(
                     "INSERT INTO ai_pet_events "
-                    "(id, member_id, kind, amount, dedup_key, created_at) "
-                    "VALUES (?,?,?,?,?,?)",
-                    (uuid.uuid4().hex, str(member_id), row_kind, amount, dedup, ts),
+                    "(id, member_id, pet_id, kind, amount, dedup_key, created_at) "
+                    "VALUES (?,?,?,?,?,?,?)",
+                    (uuid.uuid4().hex, str(member_id), str(pet_id),
+                     row_kind, amount, dedup, ts),
                 )
                 _upsert_state(
                     conn, member_id, shells_delta=amount, ts=ts,
                     last_fed=ts if name == "feed" else None,
                     last_pet=ts if name == "pet" else None,
+                    pet_id=pet_id,
                 )
     except Exception:
         _LOG.debug("宠物动作写入失败，整笔回滚并返回当前状态", exc_info=True)
         return dict(default_state(), gained=0, message="", stage_changed=False, replay=False)
 
-    after = state_data(conn, member_id, at)
+    after = state_data(conn, member_id, at, pet_id)
     message = _MESSAGES.get(name, "")
     if name == "pet" and (replay or amount == 0):
         message = "棉棉很舒服"

@@ -376,9 +376,14 @@ CREATE TABLE IF NOT EXISTS user_ui_prefs (
 -- 不实现任何换积分动作；棉铃只由 AI 互动产生，只出不进。
 CREATE TABLE IF NOT EXISTS ai_pet_state (
     member_id      TEXT NOT NULL,
+    pet_id         TEXT NOT NULL DEFAULT 'main',    -- 主角=main；宝宝=独立 pet_id（主键加宽）
     scope          TEXT NOT NULL CHECK (scope IN ('user','device')),
-    stage          TEXT NOT NULL DEFAULT 'sprout'
-                   CHECK (stage IN ('sprout','puff','ball')),
+    stage          TEXT NOT NULL DEFAULT 'sprout',  -- ★ CHECK 放开：8+ 级与棉星 N 阶由阶梯表约束
+    name           TEXT,                            -- 宠物名（LLM 可起）
+    personality    TEXT,                            -- 性格（LLM 随机分配）
+    generation     INTEGER NOT NULL DEFAULT 1,      -- 第几代（宝宝 = 2）
+    born_at        TEXT,                            -- 出生时间
+    hunger_at      TEXT,                            -- 上次进食/互动时间（虚弱/重生判定用）
     shells         INTEGER NOT NULL DEFAULT 0,      -- 棉铃余额
     feed_count     INTEGER NOT NULL DEFAULT 0,      -- 今日已喂次数（按自然日现算后回填）
     last_fed_at    TEXT,
@@ -386,20 +391,80 @@ CREATE TABLE IF NOT EXISTS ai_pet_state (
     interact_days  INTEGER NOT NULL DEFAULT 0,      -- 成长依据：互动自然日去重数
     reserved_exchange_json TEXT,                    -- Q3 兑换预留（本轮不实现动作）
     updated_at     TEXT NOT NULL,
-    PRIMARY KEY (member_id, scope)
+    PRIMARY KEY (member_id, pet_id, scope)
 );
 
 -- 互动流水：算「互动天数」与防刷的唯一真相；只有服务端能写，member_id 不来自请求。
 CREATE TABLE IF NOT EXISTS ai_pet_events (
     id          TEXT PRIMARY KEY,        -- uuid4 hex
     member_id   TEXT NOT NULL,
-    kind        TEXT NOT NULL CHECK (kind IN ('open_chat','confirm','checkin','pet','feed')),
+    pet_id      TEXT NOT NULL DEFAULT 'main',  -- 老行/主角统一落到 main
+    kind        TEXT NOT NULL CHECK (kind IN
+                ('open_chat','confirm','checkin','pet','feed',
+                 'birth','rebirth','evolve','buy','evolve_star')),
     amount      INTEGER NOT NULL DEFAULT 0,   -- 棉铃收支（负数=消耗）
     dedup_key   TEXT,                        -- 幂等/去重键（同 key 只计一次）
     created_at  TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS ix_pet_events_member_day
     ON ai_pet_events (member_id, created_at);
+
+-- ── 宠物养成 v2（S0 只建表，不实现商店/繁衍/重生业务）───────────
+-- 商品目录：每周轮换靠 active_from / active_to；季节款靠 season_tag。
+CREATE TABLE IF NOT EXISTS pet_items (
+    id           TEXT PRIMARY KEY,
+    kind         TEXT CHECK (kind IN ('char','bg','effect')),
+    name         TEXT,
+    price        INTEGER,
+    rarity       TEXT,
+    "desc"       TEXT,
+    image        TEXT,
+    season_tag   TEXT,
+    active_from  TEXT,
+    active_to    TEXT,
+    created_at   TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_pet_items_active ON pet_items(active_from, active_to);
+
+-- 已购（family_id 记录归属家庭；同一成员/宠物/商品只买一次）
+CREATE TABLE IF NOT EXISTS pet_owned_items (
+    id          TEXT PRIMARY KEY,
+    family_id   TEXT,
+    member_id   TEXT,
+    pet_id      TEXT,
+    item_id     TEXT,
+    price_paid  INTEGER,
+    bought_at   TEXT,
+    UNIQUE (member_id, pet_id, item_id)
+);
+CREATE INDEX IF NOT EXISTS ix_pet_owned_member_pet
+    ON pet_owned_items(member_id, pet_id);
+
+-- 当前穿戴：每只宠物每槽位一件
+CREATE TABLE IF NOT EXISTS pet_equip (
+    pet_id       TEXT,
+    member_id    TEXT,
+    slot         TEXT CHECK (slot IN ('hat','scarf','bg','hand','effect')),
+    item_id      TEXT,
+    equipped_at  TEXT,
+    PRIMARY KEY (member_id, pet_id, slot)
+);
+CREATE INDEX IF NOT EXISTS ix_pet_equip_member_pet ON pet_equip(member_id, pet_id);
+
+-- 节日表：农历列是必须项（公历/农历双口径）
+CREATE TABLE IF NOT EXISTS seasonal_events (
+    id          TEXT PRIMARY KEY,
+    name        TEXT,
+    emoji       TEXT,
+    start_date  TEXT,
+    end_date    TEXT,
+    lunar_start TEXT,
+    lunar_end   TEXT,
+    item_tag    TEXT,
+    active      INTEGER DEFAULT 1
+);
+CREATE INDEX IF NOT EXISTS ix_seasonal_events_dates
+    ON seasonal_events(start_date, end_date);
 """
 
 EXPECTED_TABLES = (
@@ -409,6 +474,7 @@ EXPECTED_TABLES = (
     "agent_audit_log", "idempotency_keys",
     "agent_suggestions", "agent_suggestion_weights", "user_ui_prefs",
     "ai_pet_state", "ai_pet_events", "agent_memory",
+    "pet_items", "pet_owned_items", "pet_equip", "seasonal_events",
 )
 
 # ── 幂等加列（老库升级用）──────────────────────────────
@@ -440,6 +506,11 @@ def ensure_schema(conn=None) -> None:
     try:
         conn.executescript(SCHEMA_SQL)
         _ensure_columns(conn)
+        # ★ S0：CHECK / 主键无法 ALTER，两张宠物老表靠备份+重建迁移（幂等）。
+        #   新库建表时已是 v2 结构，这里会直接跳过，不产生多余备份。
+        from . import pet_migrate
+        pet_migrate.migrate_state_table(conn)
+        pet_migrate.migrate_events_table(conn)
     finally:
         if own:
             conn.close()

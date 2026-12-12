@@ -46,7 +46,7 @@ def pet_state(ctx=Depends(deps.current_family)):
         member_id = _member_of(conn, ctx)
         if not member_id:
             return {"ok": True, "data": pet.default_state()}
-        return {"ok": True, "data": pet.state_data(conn, member_id)}
+        return {"ok": True, "data": pet.state_data(conn, member_id, pet_id="main")}
     except Exception:
         _LOG.debug("宠物状态读取失败，回落默认值", exc_info=True)
         return {"ok": True, "data": pet.default_state()}
@@ -92,7 +92,8 @@ def pet_action(body: dict = Body(default=None), ctx=Depends(deps.current_family)
         if not member_id:
             return {"ok": True, "data": pet.default_state()}
         data = pet.perform_action(
-            conn, ctx["family_id"], member_id, kind, dedup_key=dedup_key)
+            conn, ctx["family_id"], member_id, kind, dedup_key=dedup_key,
+            pet_id="main")
         return {"ok": True, "data": data}
     except Exception:
         _LOG.debug("宠物动作失败，回落默认值", exc_info=True)

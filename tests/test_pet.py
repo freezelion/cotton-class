@@ -23,9 +23,9 @@ def _seed_shadows(conn, member, shells):
     """直接给状态行灌棉铃（只用于构造边界，业务不给「买铃」入口）。"""
     conn.execute(
         "INSERT INTO ai_pet_state "
-        "(member_id, scope, stage, shells, feed_count, interact_days, updated_at) "
-        "VALUES (?, 'user', 'sprout', ?, 0, 0, ?) "
-        "ON CONFLICT(member_id, scope) DO UPDATE SET shells = excluded.shells",
+        "(member_id, pet_id, scope, stage, shells, feed_count, interact_days, updated_at) "
+        "VALUES (?, 'main', 'user', 'sprout', ?, 0, 0, ?) "
+        "ON CONFLICT(member_id, pet_id, scope) DO UPDATE SET shells = excluded.shells",
         (member, shells, db.now_str()),
     )
 
@@ -59,12 +59,17 @@ def test_pet_state_reserved_exchange_column_exists(db_env):
 
 # ── 2. 阶段阈值 ────────────────────────────────────────
 def test_stage_thresholds(db_env):
-    """0-6 棉苗 / 7-29 棉朵 / >=30 棉球。"""
+    """v2 友好化门槛（设计稿 §9.5.1）：0/2/5/10/18/30/45/60+30*(N-1)。"""
     assert pet.stage_of(0) == "sprout"
-    assert pet.stage_of(6) == "sprout"
-    assert pet.stage_of(7) == "puff"
-    assert pet.stage_of(29) == "puff"
-    assert pet.stage_of(30) == "ball"
+    assert pet.stage_of(1) == "sprout"
+    assert pet.stage_of(2) == "puff"
+    assert pet.stage_of(4) == "puff"
+    assert pet.stage_of(5) == "ball"
+    assert pet.stage_of(10) == "cloud"
+    assert pet.stage_of(30) == "candy"
+    assert pet.stage_of(45) == "royal"
+    assert pet.stage_of(60) == "star1"
+    assert pet.stage_of(90) == "star2"
 
 
 # ── 3. 互动天数按自然日去重 ────────────────────────────
@@ -176,25 +181,26 @@ def test_feed_daily_limit_rejects_third(db_env):
 
 # ── 9. 跨阈值 stage_changed ────────────────────────────
 def test_stage_changed_when_crossing_threshold(db_env):
+    """跨门槛实测：第 5 天进 ball、第 10 天进 cloud（新门槛）。"""
     now = time.time()
     conn = db.connect()
     try:
         with db.transaction(conn):
-            for i in range(1, 7):  # 前 6 天
+            for i in range(1, 5):  # 前 4 个自然日 → puff
                 _insert_event(conn, "m-grow", "checkin", db.to_time_str(_day_offset(now, i)))
-        day7 = _day_offset(now, 7)
-        crossed = pet.perform_action(conn, "fam", "m-grow", "checkin",
-                                     dedup_key="c7", now=day7)
-        assert crossed["stage_changed"] is True
-        assert crossed["stage"] == "puff"
-        with db.transaction(conn):
-            for i in range(8, 30):  # 补到第 29 天
-                _insert_event(conn, "m-grow", "checkin", db.to_time_str(_day_offset(now, i)))
-        day30 = _day_offset(now, 30)
+        day5 = _day_offset(now, 5)
         ball = pet.perform_action(conn, "fam", "m-grow", "checkin",
-                                  dedup_key="c30", now=day30)
+                                  dedup_key="c5", now=day5)
         assert ball["stage_changed"] is True
         assert ball["stage"] == "ball"
+        with db.transaction(conn):
+            for i in range(6, 10):  # 补到第 9 天
+                _insert_event(conn, "m-grow", "checkin", db.to_time_str(_day_offset(now, i)))
+        day10 = _day_offset(now, 10)
+        cloud = pet.perform_action(conn, "fam", "m-grow", "checkin",
+                                   dedup_key="c10", now=day10)
+        assert cloud["stage_changed"] is True
+        assert cloud["stage"] == "cloud"
     finally:
         conn.close()
 
@@ -242,7 +248,7 @@ def test_cross_family_state_is_isolated(client, make_family):
                          headers=family_b["headers"]).json()["data"]
     assert state_a["stage"] != state_b["stage"]
     assert state_a["shells"] != state_b["shells"]
-    assert state_a["shells"] == 8 and state_a["stage"] == "puff"
+    assert state_a["shells"] == 8 and state_a["stage"] == "ball"
     assert state_b["shells"] == 0 and state_b["stage"] == "sprout"
     # 请求体里塞别人的 member_id 也拿不到对方状态
     forged = client.post("/api/pet/action",
