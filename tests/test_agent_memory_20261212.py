@@ -155,3 +155,19 @@ def test_memory_is_injected_into_prompt(monkeypatch, make_family):
     intent.build_draft({"text": "你记得我什么？"}, [],
                        family_id=fam["family_id"])
     assert "小棉喜欢周六上午的课" in (seen.get("mem") or "")
+
+
+def test_remember_action_may_arrive_in_action_field_not_tool(monkeypatch, make_family):
+    """★ 实测坑：模型把 remember 放在 **action** 字段（tool 为空），分发必须两个都认。"""
+    fam = make_family()
+    _env(monkeypatch)
+    monkeypatch.setattr(intent, "call_llm_envelope",
+                        lambda t, m, family_id=None, history=None: {
+                            "action": "remember", "reply": "", "tool": "",
+                            "args": {"fact": "小棉喜欢周六上午的课"},
+                            "draft": {"name": "", "slots": [], "enrolledIds": []}})
+    d = intent.build_draft({"text": "记住：小棉喜欢周六上午的课"}, [],
+                           family_id=fam["family_id"],
+                           principal={"member_id": fam["member_ids"][0], "name": "妈"})
+    assert d["action"] == "confirm" and d["pending"] == "remember"
+    assert "小棉喜欢周六上午的课" in d["reply"]
