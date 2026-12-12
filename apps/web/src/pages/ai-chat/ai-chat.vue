@@ -1,5 +1,34 @@
 <template>
   <view class="u-page page-ai-chat">
+    <!--
+      ★ 2026-12-12（用户原话「我说的小喇叭放到顶部是最顶部的绿色区域」）：
+      H5 端关掉原生导航栏（pages.json h5.titleNView=false），自绘同色绿条——
+      左返回（顶替原来的 ×，× 与它功能重复已删）、中标题、右小喇叭。
+      小程序/App 端仍用原生导航栏（胶囊不能挡），喇叭退到 banner 右缘。
+    -->
+    <!-- #ifdef H5 -->
+    <view class="page-ai-chat__navbar">
+      <view
+        class="page-ai-chat__navbar-back"
+        role="button"
+        tabindex="0"
+        aria-label="返回上一页"
+        @click="backTo"
+        @keydown="onToolKey(backTo, $event)"
+      >‹</view>
+      <text class="page-ai-chat__navbar-title">AI 助手</text>
+      <view
+        class="page-ai-chat__navbar-speaker"
+        :class="{ 'page-ai-chat__navbar-speaker--off': !ttsOn }"
+        role="button"
+        tabindex="0"
+        :aria-label="ttsOn ? '🔊 朗读已开，点一下关闭' : '🔇 朗读已关，点一下打开'"
+        @click="toggleTts"
+        @keydown="onToolKey(toggleTts, $event)"
+      >{{ ttsOn ? '🔊' : '🔇' }}</view>
+    </view>
+    <!-- #endif -->
+
     <!-- ── 头部：棉棉 + AI 助手 + 退出 ─────────────────────── -->
     <view class="u-hero page-ai-chat__hero">
       <!--
@@ -28,26 +57,33 @@
         <image class="page-ai-chat__hero-char" :src="heroChar" mode="aspectFit" aria-hidden="true" />
       </view>
       <view class="u-hero__text">
+        <!-- #ifndef H5 -->
         <text class="u-hero__title">AI 助手</text>
+        <!-- #endif -->
         <text class="u-hero__sub">棉棉帮你把一句话变成草案</text>
         <text v-if="context" class="page-ai-chat__context">{{ context }}</text>
       </view>
       <!--
-        ★ 2026-12-12 用户原话：「回答的思考状态（如......和对应动画，最好有几套，减少等待的枯燥），
-          以及回答的信息除了在对话界面，可以首先绵绵旁边用对话框的方式先显示出来，
-          等到绵绵显示下一条或者需要交互的时候才在对话框把当前条显示到下面的对话框中」
-        ⇒ 顶部固定区放**最新一条的气泡**（思考中显示思考动画），下面列表倒序显示其余。
+        ★ 2026-12-12 用户二轮反馈：等待语（「让我看看…」）放在**棉棉头顶卡通对话框**
+        （带小尾巴、跟着角色走）；**正常回答内容回对话区**，不再抽到顶部横条。
       -->
-      <view v-if="bubbleText || thinking" class="page-ai-chat__bubble-top" role="status">
-        <view v-if="thinking" class="page-ai-chat__thinking" :class="'page-ai-chat__thinking--' + thinkingStyle">
+      <view
+        v-if="thinking"
+        class="page-ai-chat__think-bubble"
+        :style="thinkBubbleStyle"
+        role="status"
+        aria-live="polite"
+      >
+        <view class="page-ai-chat__thinking" :class="'page-ai-chat__thinking--' + thinkingStyle">
           <text class="page-ai-chat__thinking-text">{{ thinkingText }}</text>
         </view>
-        <text v-else class="page-ai-chat__bubble-top-text">{{ bubbleText }}</text>
+        <view class="page-ai-chat__think-tail" aria-hidden="true"></view>
       </view>
       <!--
-        ★ 2026-12-12（用户原话「小喇叭设置应该放到最顶部 banner 的最右侧」）：
-        从标题行挪到 banner 右上角，和 × 同一排（喇叭在左、× 在右）。
+        ★ 2026-12-12（用户原话「小喇叭放到顶部=最顶部的绿色区域」）：
+        H5 绿条上已放 navbar-speaker；这里的是**小程序/App 端**的喇叭（banner 右上角）。
       -->
+      <!-- #ifndef H5 -->
       <view
         class="page-ai-chat__speaker"
         :class="{ 'page-ai-chat__speaker--off': !ttsOn }"
@@ -57,14 +93,7 @@
         @click="toggleTts"
         @keydown="onToolKey(toggleTts, $event)"
       >{{ ttsOn ? '🔊' : '🔇' }}</view>
-      <view
-        class="page-ai-chat__close"
-        role="button"
-        tabindex="0"
-        aria-label="× 退出对话页"
-        @click="onClose"
-        @keydown="onCloseKey"
-      >×</view>
+      <!-- #endif -->
     </view>
 
     <!-- ── 对话流：只在内存里，关掉页面就没了（§11 不做历史存储） ── -->
@@ -412,36 +441,22 @@ export default {
       }
       return (this.petData && this.petData.mood) || 'smile'
     },
-    /** ★ 倒序：最新在上（不用往上滚）。气泡里那条不重复渲染。 */
+    /** ★ 倒序：最新在上（不用往上滚）。正常内容全在对话区（用户二轮反馈）。 */
     reversedMessages() {
       const list = (this.messages || []).slice()
       list.reverse()
-      const bubbleId = this.bubbleMsgId
-      return bubbleId ? list.filter((m) => m.id !== bubbleId) : list
+      return list
     },
 
-    /** 顶部气泡显示的那条消息 id（最新一条棉棉的文字）。 */
-    bubbleMsgId() {
-      const list = this.messages || []
-      for (let i = list.length - 1; i >= 0; i -= 1) {
-        const m = list[i]
-        const kinds = ['text', 'ai', 'degraded', 'risk']
-        if (m && m.role === 'ai' && kinds.indexOf(m.kind) >= 0) return m.id
-      }
-      return 0
-    },
-
-    /** ★ 顶部气泡：最新一条**棉棉的文字**（卡片/照片不进气泡）。 */
-    bubbleText() {
-      const list = this.messages || []
-      for (let i = list.length - 1; i >= 0; i -= 1) {
-        const m = list[i]
-        const kinds = ['text', 'ai', 'degraded', 'risk']
-        if (m && m.role === 'ai' && kinds.indexOf(m.kind) >= 0) {
-          return String(m.text || '')
-        }
-      }
-      return ''
+    /**
+     * 思考气泡**跟着棉棉走**：与角色同一 left 坐标（角色宽 76px，取中心）、
+     * 同一 transition-duration/linear ⇒ 角色挪、气泡挪，不会脱节。
+     * 左右夹在 16–62% 防气泡探出 banner（短文本半宽约 60px）。
+     */
+    thinkBubbleStyle() {
+      const x = Math.min(Math.max(Number(this.roamX) || 12, 16), 62)
+      return 'left: calc(' + x + '% + 38px); transition-duration: ' +
+        (Number(this.roamDur) || 900) + 'ms;'
     },
 
     /** 思考动画文案（几套轮换，减少等待枯燥）。 */
@@ -564,26 +579,18 @@ export default {
         else action(card)
       }
     },
-    onCloseKey(event) {
-      const key = event && event.key
-      if (key === 'Enter' || key === ' ' || key === 'Spacebar') {
-        if (event && event.preventDefault) event.preventDefault()
-        this.onClose()
+    /**
+     * 顶栏返回（★ 2026-12-12：× 按钮删了——和导航栏返回重复）。
+     * 没有上一页（直接深链进来）就回今天页；离开页面时 onUnload 会停朗读。
+     */
+    backTo() {
+      stopSpeaking()
+      const pages = getCurrentPages()
+      if (pages && pages.length > 1) {
+        uni.navigateBack()
+      } else {
+        uni.switchTab({ url: '/pages/today/today' })
       }
-    },
-    onClose() {
-      stopSpeaking()                // ★ 关闭界面就停朗读
-      uni.navigateBack({
-        fail: () => uni.switchTab({ url: '/pages/today/today' }),
-      })
-    },
-
-    /* ── 我的棉棉（养成面板 · 116/P2）────────────── */
-
-    clearPetTimers() {
-      if (this._pressTimer) { clearTimeout(this._pressTimer); this._pressTimer = 0 }
-      if (this._moodTimer) { clearTimeout(this._moodTimer); this._moodTimer = 0 }
-      if (this._hopTimer) { clearTimeout(this._hopTimer); this._hopTimer = 0 }
     },
     /** 一次性表情：过了时长自动回到服务端情绪，不让 wink/celebrate 永久占位。 */
     flashMood(mood, ms) {
@@ -1156,10 +1163,8 @@ export default {
   transform: scaleX(-1);
 }
 
-/* ★ 文字与 × 必须抬到背景图之上：背景 absolute(z-index:0) 会盖住静态定位的兄弟
-   —— 这就是「文字和X不见了」的原因 */
-.page-ai-chat__hero .u-hero__text,
-.page-ai-chat__hero .page-ai-chat__close {
+/* ★ 文字必须抬到背景图之上：背景 absolute(z-index:0) 会盖住静态定位的兄弟 */
+.page-ai-chat__hero .u-hero__text {
   position: relative;
   z-index: 2;
 }
@@ -1204,20 +1209,7 @@ export default {
   50%      { transform: translateY(-7px) rotate(1.5deg); }
 }
 
-/* 退出：view + 44px 命中区（不用 <text> 做可点元素） */
-.page-ai-chat__close {
-  display: flex;
-  flex: 0 0 var(--cc-tap-md);
-  align-items: center;
-  justify-content: center;
-  width: var(--cc-tap-md);
-  height: var(--cc-tap-md);
-  border-radius: 50%;
-  background-color: var(--cc-primary-soft);
-  color: var(--cc-primary-deep);
-  font-size: var(--cc-fs-lead);
-  font-weight: 700;
-}
+
 
 .page-ai-chat__context {
   display: block;
@@ -1261,6 +1253,90 @@ export default {
   gap: var(--cc-s-2);
 }
 
+/* ── ★ 最顶部绿色条（H5 自绘导航栏：返回 + 标题 + 小喇叭）──────────
+   用户原话「我说的小喇叭放到顶部是最顶部的绿色区域」。
+   pages.json 里本页 h5.titleNView=false 关掉原生条，用同色 --cc-primary 自绘。 */
+.page-ai-chat__navbar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  height: 44px;
+  margin: calc(var(--cc-s-3) * -1) calc(var(--cc-s-3) * -1) 0;
+  padding: 0 var(--cc-s-1);
+  background-color: var(--cc-primary);
+  color: #fff;
+  position: relative;
+  z-index: 6;
+}
+
+.page-ai-chat__navbar-back {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--cc-tap-md);
+  height: var(--cc-tap-md);
+  font-size: 26px;
+  line-height: 1;
+  color: #fff;
+}
+
+.page-ai-chat__navbar-title {
+  flex: 1;
+  text-align: center;
+  font-size: var(--cc-fs-body);
+  font-weight: 600;
+  color: #fff;
+}
+
+.page-ai-chat__navbar-speaker {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--cc-tap-md);
+  height: var(--cc-tap-md);
+  font-size: var(--cc-fs-lead);
+  line-height: 1;
+  border-radius: 50%;
+}
+
+.page-ai-chat__navbar-speaker--off {
+  opacity: 0.6;
+}
+
+/* ── ★ 棉棉头顶卡通思考气泡（带小尾巴，跟着角色走）──────────────
+   用户原话「让我看看等这些等待信息可以在棉花旁边用卡通的对话框显示
+   （就是卡通游戏那种）；正常内容还是正常在对话区」 */
+/* top:12 ⇒ 气泡下沿轻搭在角色头顶（尾巴指向头），不再整块压住角色 */
+.page-ai-chat__think-bubble {
+  position: absolute;
+  top: 12px;
+  z-index: 3;
+  transform: translateX(-50%);
+  background-color: #fffdf7;
+  border: 3px solid var(--cc-primary-deep);
+  border-radius: 16px;
+  padding: 3px 12px 5px;
+  box-shadow: 0 3px 0 rgba(31, 122, 107, 0.22);
+  transition-property: left;
+  transition-timing-function: linear;
+  pointer-events: none;
+  max-width: 70%;
+}
+
+.page-ai-chat__think-tail {
+  position: absolute;
+  left: 50%;
+  bottom: -9px;
+  width: 13px;
+  height: 13px;
+  margin-left: -7px;
+  background-color: #fffdf7;
+  border-right: 3px solid var(--cc-primary-deep);
+  border-bottom: 3px solid var(--cc-primary-deep);
+  border-bottom-right-radius: 4px;
+  transform: rotate(45deg);
+}
+
 .page-ai-chat__speaker {
   display: flex;
   flex: 0 0 var(--cc-tap-md);
@@ -1280,24 +1356,7 @@ export default {
   opacity: 0.55;
 }
 
-/* ── 顶部气泡：最新一条棉棉的话（不用往上滚就能看到）── */
-.page-ai-chat__bubble-top {
-  position: absolute;
-  left: var(--cc-s-3);
-  right: var(--cc-s-3);
-  top: 104px;
-  z-index: 2;
-  padding: var(--cc-s-2) var(--cc-s-3);
-  border-radius: var(--cc-r-md);
-  background-color: rgba(255, 255, 255, 0.92);
-  box-shadow: 0 4px 14px rgba(30, 40, 25, 0.14);
-}
 
-.page-ai-chat__bubble-top-text {
-  font-size: var(--cc-fs-body);
-  color: var(--cc-text);
-  line-height: 1.5;
-}
 
 /* ── 思考状态：几套动画轮换（减少等待枯燥）── */
 .page-ai-chat__thinking {

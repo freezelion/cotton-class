@@ -1,107 +1,110 @@
 {
-	"pages": [
-		{
-			"path": "pages/login/login",
-			"style": {
-				"navigationBarTitleText": "棉花-辅导班管理"
-			}
-		},
-		{
-			"path": "pages/register/register",
-			"style": {
-				"navigationBarTitleText": "注册"
-			}
-		},
-		{
-			"path": "pages/register-success/register-success",
-			"style": {
-				"navigationBarTitleText": "注册"
-			}
-		},
-		{
-			"path": "pages/whoami/whoami",
-			"style": {
-				"navigationBarTitleText": "我是谁"
-			}
-		},
-		{
-			"path": "pages/today/today",
-			"style": {
-				"navigationBarTitleText": "今天"
-			}
-		},
-		{
-			"path": "pages/calendar/calendar",
-			"style": {
-				"navigationBarTitleText": "日历"
-			}
-		},
-		{
-			"path": "pages/classes/classes",
-			"style": {
-				"navigationBarTitleText": "班级"
-			}
-		},
-		{
-			"path": "pages/feedback-list/feedback-list",
-			"style": {
-				"navigationBarTitleText": "大家的反馈"
-			}
-		},
-		{
-			"path": "pages/ai-chat/ai-chat",
-			"style": {
-				"navigationBarTitleText": "AI 助手"
-			}
-		},
-		{
-			"path": "pages/me/me",
-			"style": {
-				"navigationBarTitleText": "我的"
-			}
-		}
-	],
-	"tabBar": {
-		"color": "#73654F",
-		"selectedColor": "#1F7A6B",
-		"backgroundColor": "#FFFFFF",
-		"borderStyle": "white",
-		"fontSize": "15px",
-		"iconWidth": "24px",
-		"spacing": "3px",
-		"list": [
-			{
-				"pagePath": "pages/today/today",
-				"text": "今天",
-				"iconPath": "static/tabbar/today-normal.png",
-				"selectedIconPath": "static/tabbar/today-active.png"
-			},
-			{
-				"pagePath": "pages/calendar/calendar",
-				"text": "日历",
-				"iconPath": "static/tabbar/calendar-normal.png",
-				"selectedIconPath": "static/tabbar/calendar-active.png"
-			},
-			{
-				"pagePath": "pages/classes/classes",
-				"text": "班级",
-				"iconPath": "static/tabbar/classes-normal.png",
-				"selectedIconPath": "static/tabbar/classes-active.png"
-			},
-			{
-				"pagePath": "pages/me/me",
-				"text": "我的",
-				"iconPath": "static/tabbar/me-normal.png",
-				"selectedIconPath": "static/tabbar/me-active.png"
-			}
-		]
-	},
-	"globalStyle": {
-		"navigationBarTextStyle": "white",
-		"navigationBarTitleText": "棉花-辅导班管理",
-		"navigationBarBackgroundColor": "#1F7A6B",
-		"backgroundColor": "#FDF8F0",
-		"backgroundColorTop": "#1F7A6B",
-		"backgroundColorBottom": "#FDF8F0"
-	}
+  "pages": [
+    {
+      "path": "pages/login/login",
+      "style": {
+        "navigationBarTitleText": "棉花-辅导班管理"
+      }
+    },
+    {
+      "path": "pages/register/register",
+      "style": {
+        "navigationBarTitleText": "注册"
+      }
+    },
+    {
+      "path": "pages/register-success/register-success",
+      "style": {
+        "navigationBarTitleText": "注册"
+      }
+    },
+    {
+      "path": "pages/whoami/whoami",
+      "style": {
+        "navigationBarTitleText": "我是谁"
+      }
+    },
+    {
+      "path": "pages/today/today",
+      "style": {
+        "navigationBarTitleText": "今天"
+      }
+    },
+    {
+      "path": "pages/calendar/calendar",
+      "style": {
+        "navigationBarTitleText": "日历"
+      }
+    },
+    {
+      "path": "pages/classes/classes",
+      "style": {
+        "navigationBarTitleText": "班级"
+      }
+    },
+    {
+      "path": "pages/feedback-list/feedback-list",
+      "style": {
+        "navigationBarTitleText": "大家的反馈"
+      }
+    },
+    {
+      "path": "pages/ai-chat/ai-chat",
+      "style": {
+        "navigationBarTitleText": "AI 助手",
+        "h5": {
+          "titleNView": false
+        }
+      }
+    },
+    {
+      "path": "pages/me/me",
+      "style": {
+        "navigationBarTitleText": "我的"
+      }
+    }
+  ],
+  "tabBar": {
+    "color": "#73654F",
+    "selectedColor": "#1F7A6B",
+    "backgroundColor": "#FFFFFF",
+    "borderStyle": "white",
+    "fontSize": "15px",
+    "iconWidth": "24px",
+    "spacing": "3px",
+    "list": [
+      {
+        "pagePath": "pages/today/today",
+        "text": "今天",
+        "iconPath": "static/tabbar/today-normal.png",
+        "selectedIconPath": "static/tabbar/today-active.png"
+      },
+      {
+        "pagePath": "pages/calendar/calendar",
+        "text": "日历",
+        "iconPath": "static/tabbar/calendar-normal.png",
+        "selectedIconPath": "static/tabbar/calendar-active.png"
+      },
+      {
+        "pagePath": "pages/classes/classes",
+        "text": "班级",
+        "iconPath": "static/tabbar/classes-normal.png",
+        "selectedIconPath": "static/tabbar/classes-active.png"
+      },
+      {
+        "pagePath": "pages/me/me",
+        "text": "我的",
+        "iconPath": "static/tabbar/me-normal.png",
+        "selectedIconPath": "static/tabbar/me-active.png"
+      }
+    ]
+  },
+  "globalStyle": {
+    "navigationBarTextStyle": "white",
+    "navigationBarTitleText": "棉花-辅导班管理",
+    "navigationBarBackgroundColor": "#1F7A6B",
+    "backgroundColor": "#FDF8F0",
+    "backgroundColorTop": "#1F7A6B",
+    "backgroundColorBottom": "#FDF8F0"
+  }
 }
