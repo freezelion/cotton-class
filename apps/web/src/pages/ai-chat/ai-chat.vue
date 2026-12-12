@@ -312,6 +312,8 @@
             <text class="page-ai-chat__care-today">今天互动 {{ todayInteractions }} 次</text>
             <text class="page-ai-chat__care-count">{{ petShells }} 铃</text>
             <text class="page-ai-chat__care-hint" aria-live="polite">{{ careHint }}</text>
+            <!-- ★ S2：把原来只在 aria-label 里的手势写成可见文字（明示入口） -->
+            <text class="u-note page-ai-chat__care-tip">长按抚摸 · 6 小时一次</text>
           </view>
         </view>
 
@@ -435,7 +437,8 @@
 
 <script>
 import {
-  apiAgentConfirm, apiConfirmIntent, apiDraftIntent, apiGetPetState, apiMe, apiPetAction, apiTranscribeAudio,
+  apiAgentConfirm, apiConfirmIntent, apiDraftIntent, apiGetPetState, apiMe, apiPetAction,
+  apiTranscribeAudio,
 } from '../../api/index.js'
 import {
   feedHint, moodLabel as moodName, stageLabel as stageName, PET_BG, PET_BG_BANNER,
@@ -448,6 +451,8 @@ import {
   selectableMembers, memberSelected, toggleMember, memberHintText,
   roamSpot, roamDelay, travelMs, moveAction, restAction, facingOf, ocrNotice, degradedReply, replyText,
 } from '../../utils/ai-chat-logic.js'
+import { fallbackFor, feedbackKindFor, petActionHint } from '../../utils/pet-logic.js'
+import { createFeedbackSink } from '../../utils/pet-suggestions.js'
 import { chooseCompressedImageBase64 } from '../../utils/image.js'
 import { isRecording, startRecording, stopRecording } from '../../utils/recorder.js'
 import { auth, verifyPin } from '../../stores/auth.js'
@@ -658,6 +663,8 @@ export default {
     },
   },
   onLoad(options) {
+    // ★ S2 反馈语通道：预置文案先显示，/api/pet/say 回来后按 kind 替换（界面不等）
+    this._feedbackSink = createFeedbackSink((text, kind) => this.applyPetFeedback(text, kind))
     this.ttsOn = loadTtsSetting()      // ★ 记住上次的朗读开关
     this.voiceName = loadVoice()        // ★ 记住上次的音色
     const from = (options && options.from) || ''
@@ -749,7 +756,8 @@ export default {
     },
     applyPetData(data) {
       if (!data || typeof data !== 'object') return
-      const prevStage = this.petData && this.petData.stage
+      const prevData = this.petData
+      const prevStage = prevData && prevData.stage
       this.petData = Object.assign({}, this.petData, data)
       // 首帧只记基线：老用户回到页面不该因为「上次已经是棉云」而误弹庆祝。
       if (!this._stagePrimed) {
@@ -757,14 +765,34 @@ export default {
         return
       }
       const nextStage = data.stage || this.petData.stage
-      if (nextStage && prevStage && nextStage !== prevStage) this.celebrateStage(nextStage)
+      if (nextStage && prevStage && nextStage !== prevStage) {
+        this.celebrateStage(nextStage)   // 进阶反馈语在 celebrateStage 里发
+        return
+      }
+      // ★ S2：虚弱 / 重生按前后状态推断，预置文案先显示再让 LLM 替换
+      const kind = feedbackKindFor(prevData, data)
+      if (kind === 'weak' || kind === 'rebirth') {
+        this.careHint = fallbackFor(kind)
+        if (this._feedbackSink) this._feedbackSink.fire(kind, fallbackFor(kind))
+      }
+    },
+    /** 按 kind 把反馈文案写到对应位置（进阶写庆祝浮层，其余写养成面板提示）。 */
+    applyPetFeedback(text, kind) {
+      if (String(kind || '') === 'evolve' && this.stageCelebrate) {
+        this.stageCelebrate = Object.assign({}, this.stageCelebrate, { text: text })
+      } else {
+        this.careHint = text
+      }
     },
     /** S1 阶段进阶：沿用今天页庆祝浮层（样式/动画/2.2s 收回），文案 S2 再换成 LLM 生成。 */
     celebrateStage(stage) {
+      const fallback = '棉棉长大啦！现在是 ' + stageName(stage)
       this.stageCelebrate = {
         key: Date.now(),
-        text: '棉棉长大啦！现在是 ' + stageName(stage),
+        text: fallback,
       }
+      // ★ S2：先显示预置，LLM 回来后替换浮层文案（不许让界面等）
+      if (this._feedbackSink) this._feedbackSink.fire('evolve', fallback)
       if (this._stageTimer) clearTimeout(this._stageTimer)
       this._stageTimer = setTimeout(() => {
         this.stageCelebrate = null
@@ -888,14 +916,15 @@ export default {
       if (this.petting) return            // 请求进行中防连点
       this.petting = true
       this.petHop()
-      this.flashMood('wink', 900)
+      this.flashMood('happy', 1600)        // ★ S2：抚摸形象换成 happy
+      this.careHint = fallbackFor('pet')   // 预置文案立刻显示，不等 LLM
       return apiPetAction({ kind: 'pet' })
         .then((res) => {
           const data = res && res.data
           this.applyPetData(data)
-          this.careHint = data && data.gained > 0
-            ? '棉棉 +1 铃'
-            : ((data && data.message) || '棉棉很舒服')
+          // 给铃 +1 / 6 小时窗口原因先显示，随后 say 接口回来再替换成 LLM 文案
+          if (this._feedbackSink) this._feedbackSink.fire('pet', petActionHint(data))
+          else this.careHint = petActionHint(data)
           this.petHop()                    // 铃变化可见：数字 + 棉棉动一下
         })
         .catch(() => {
@@ -911,13 +940,17 @@ export default {
       }
       this.feeding = true
       this.flashMood('celebrate', 2000)
+      this.careHint = fallbackFor('feed')  // 预置文案立刻显示，不等 LLM
       return apiPetAction({ kind: 'feed' })
         .then((res) => {
           const data = res && res.data
           this.applyPetData(data)
           if (data && data.gained < 0) {
-            this.careHint = '棉棉吃饱了，-5 铃'
             this.petHop()
+            if (this._feedbackSink) this._feedbackSink.fire('feed', '棉棉吃饱了，-5 铃')
+            else this.careHint = '棉棉吃饱了，-5 铃'
+          } else if (this._feedbackSink) {
+            this._feedbackSink.fire('feed', (data && data.message) || fallbackFor('feed'))
           } else {
             this.careHint = (data && data.message) || ''
           }
@@ -2183,6 +2216,11 @@ export default {
   font-size: var(--cc-fs-note);
   color: var(--cc-text-2);
   word-break: break-word;
+}
+
+/* ★ S2：长按抚摸从 aria-label 变成可见文字（复用 u-note） */
+.page-ai-chat__care-tip {
+  margin-top: 2px;
 }
 
 .page-ai-chat__care-actions {
