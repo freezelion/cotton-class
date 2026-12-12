@@ -762,8 +762,9 @@ export default {
         this.pinPending = null
         this.pinInput = ''
         this.pushMessage('me', 'text', { text: '（已验 PIN）' })
-        // 带着新的 PIN 票重发刚才那句
-        await this.requestDraft({ text: pending.text }, pending.text)
+        // 带着新的 PIN 票**重发用户原话**（不是后端的提示语）
+        const again = pending.original || pending.text
+        await this.requestDraft({ text: again }, again)
       } catch (err) {
         this.pinError = (err && err.message) ? err.message : 'PIN 不对'
         this.pinInput = ''
@@ -828,7 +829,12 @@ export default {
           this.pushMessage('ai', 'text', { text: reply })
         // §18：写操作前必须先验 PIN（有票用票身份；没票弹窗）
         if (draft && draft.action === 'need_pin') {
-          this.pinPending = { pending: draft.pending, args: draft.pending_args || {}, text: draft.reply }
+          this.pinPending = {
+            pending: draft.pending,
+            args: draft.pending_args || {},
+            text: draft.reply,
+            original: originalText || '',      // ★ 重发要用**用户原话**，不是后端那句提示
+          }
           this.pinInput = ''
           this.pinError = ''
           return

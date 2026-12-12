@@ -342,6 +342,20 @@ CREATE TABLE IF NOT EXISTS agent_suggestion_weights (
     PRIMARY KEY (family_id, kind)
 );
 
+-- 家庭长期记忆（§19.3）：**只存稳定事实**，不存实时数据（课表/打卡/余额永远走工具查）
+CREATE TABLE IF NOT EXISTS agent_memory (
+    id          TEXT PRIMARY KEY,          -- uuid4 hex
+    family_id   TEXT NOT NULL,
+    kind        TEXT NOT NULL DEFAULT 'fact',   -- fact | preference
+    text        TEXT NOT NULL,            -- 一条事实（一行）
+    source      TEXT,                     -- 'user_explicit'（用户明说"记住…"）
+    created_by  TEXT,                     -- member_id（写入者的 PIN 身份）
+    created_at  TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+    updated_at  TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+CREATE INDEX IF NOT EXISTS idx_agent_memory_family ON agent_memory(family_id, created_at);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_agent_memory_uniq ON agent_memory(family_id, text);
+
 -- ── 用户级界面偏好（AI 个性化落地处）────────────────────────
 -- ⚠️ 只有「用户级」+「设备级」两层，**没有家庭级**（用户 2026-10-11 定）。
 -- 按 member_id 存（换人坐这台前就该换视图）；scope='device' 时 device_id 为共用
@@ -394,7 +408,7 @@ EXPECTED_TABLES = (
     "class_slot_skips", "app_settings", "ical_subscriptions",
     "agent_audit_log", "idempotency_keys",
     "agent_suggestions", "agent_suggestion_weights", "user_ui_prefs",
-    "ai_pet_state", "ai_pet_events",
+    "ai_pet_state", "ai_pet_events", "agent_memory",
 )
 
 # ── 幂等加列（老库升级用）──────────────────────────────

@@ -20,7 +20,7 @@ import urllib.error
 import urllib.request
 
 from .ui_prefs import ALLOWED as _UI_ALLOWED  # U3 白名单单一真相（纯常量，零 IO）
-from . import agent_context  # §17 家庭上下文 + 只读工具
+from . import agent_context, memory  # §17 上下文/工具 · §19.3 长期记忆
 
 # 模型调用硬超时（秒）——任务书 §0.3，绝不放宽。
 # ★ 2026-12-11 修正：原值 1.5 是为「LLM 没配」的假想场景设的（没配时根本不发网络）。
@@ -785,6 +785,14 @@ def call_llm_envelope(text, members, family_id=None, history=None):
         system += "\n".join("- %s：%s" % (t["name"], t["description"]) for t in manifest)
     if family_id:
         try:
+            mem_text = memory.as_prompt(family_id)
+        except Exception:
+            mem_text = ""
+        if mem_text:
+            system += ("\n\n# 这个家庭长期记忆（用户自己要求记住的）\n" + mem_text
+                       + "\n（记忆**可能过时**，具体安排仍以工具查到的为准）")
+    if family_id:
+        try:
             ctx_text = agent_context.build_context(family_id, members)
         except Exception:
             ctx_text = ""
@@ -919,6 +927,13 @@ AGENT_SYSTEM_PROMPT = (
     "# 需要工具时（查真实数据 / 执行操作）\n"
     "输出：{\"action\":\"tool\", \"tool\":\"工具名\", \"args\":{...}}\n"
     "可用工具：\n"
+    "# 长期记忆（§19.3）\n"
+    "- 用户明说「记住…」「以后都…」「别忘了…」⇒ 输出 "
+    "{\"action\":\"remember\", \"args\":{\"fact\":\"要记住的一句话\"}}\n"
+    "- 用户说「忘掉…」⇒ 输出 {\"action\":\"forget\", \"args\":{\"keyword\":\"关键词\"}}\n"
+    "- 记忆只存**稳定事实**（名字、偏好、常问的班）；"
+    "**不要**把课表/打卡/余额这类实时数据写进记忆（那些要用工具查）\n"
+    "- **绝不记**密码、验证码、身份证、银行卡、健康/病历内容\n"
     "# 写操作（会改家里的数据）\n"
     "- checkin：给课次打卡（绿档，直接执行）args: {session_id: 课次id, member_id?: 成员id}\n"
     "- update_class：改班级（黄档，先预览再确认）args: {class_id, 字段名: 新值}\n"
@@ -1058,7 +1073,8 @@ def _parse_llm_envelope(content):
     args = raw.get("args")
     if not isinstance(args, dict):
         args = {}
-    if action not in ("create_class", "reply", "tool", "need_pin"):
+    if action not in ("create_class", "reply", "tool", "need_pin",
+                      "remember", "forget"):
         # 说了要用工具但没写 action ⇒ 当工具调用处理
         if tool:
             action = "tool"
@@ -1124,6 +1140,13 @@ _REASK_WRITE = (
     "请重写：老实说这件事还没执行，并给用户一个**能真正完成它的下一步**"
     "（比如让他确认、或要 PIN、或让他去相应页面操作）。"
     "不许再说已经做了。只输出 {\"action\":\"reply\", \"reply\":\"...\"}。"
+)
+
+_REASK_MEMORY = (
+    "用户想让你记住一条内容，但你**不能记**：%s\n"
+    "请用你自己的家常话告诉他为什么不能记，并给个可行的替代"
+    "（比如换个说法、或这条不用记、你查一下就行）。"
+    "只输出 {\"action\":\"reply\", \"reply\":\"...\"}。"
 )
 
 _REASK_PROMPT = (
@@ -1220,6 +1243,38 @@ def build_draft(body, members, family_id=None, principal=None):
             break
         tool_name = str(envelope.get("tool") or "")
         tool_args = envelope.get("args") or {}
+        # ★ §19.3 长期记忆：记住 / 忘掉 —— 也要 PIN 身份 + 确认
+        if tool_name in ("remember", "forget"):
+            if not principal:
+                return reply_draft("要记住这件事得先确认是你 —— 请先输 PIN，再发一次。",
+                                   action="need_pin", pending=tool_name,
+                                   pending_args=tool_args)
+            try:
+                if tool_name == "remember":
+                    fact = memory.check_text(tool_args.get("fact"))
+                    dup = any(i["text"] == fact
+                              for i in memory.list_facts(family_id))
+                    if dup:
+                        return reply_draft("这条已经记着了。", action="done",
+                                           tier="green", pending=tool_name)
+                    return reply_draft("要记的是：%s —— 确认就存下来。" % fact,
+                                       action="confirm", tier="yellow",
+                                       pending=tool_name, pending_args=tool_args)
+                kw = str(tool_args.get("keyword") or "").strip()
+                if not kw:
+                    return reply_draft("要说忘掉哪一条。", action="reply")
+                return reply_draft("要忘掉跟「%s」有关的记忆 —— 确认就删。" % kw,
+                                   action="confirm", tier="yellow",
+                                   pending=tool_name, pending_args=tool_args)
+            except memory.MemoryError as err:
+                # 校验不通过 ⇒ **回喂模型自己解释**（话术不写死）
+                note = _REASK_MEMORY % err.message
+                re_envelope = call_llm_envelope(
+                    note, members, family_id=family_id,
+                    history=[{"role": "user", "content": note}])
+                if isinstance(re_envelope, dict) and re_envelope.get("action") == "reply":
+                    return reply_draft(str(re_envelope.get("reply") or "").strip())
+                return reply_draft(err.message)
         write_spec = agent_context.write_tool(tool_name)
         if write_spec:
             # ★ 写操作：**没有 Principal 就先要 PIN**（用户拍板），绝不代执行
