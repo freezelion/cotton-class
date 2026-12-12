@@ -212,28 +212,16 @@ def pet_birth_route(body: dict = Body(default=None), ctx=Depends(deps.current_fa
 # 请求体里的 member_id / family_id 一律不看。ApiError 放行给 app.py 的
 # 统一错误信封（400 + code + error），不吞。
 
-def _shop_member(conn, ctx):
-    """商店端点的当前成员：本家庭**插入序第一位**的在册成员（服务端定，请求体不看）。
-
-    不能用 auth.list_members 的「第一位」：注册同一事务里所有成员 created_at
-    相同（now_str 只有秒级），`(created_at, id)` 排序会落到 uuid 随机决胜，
-    「当前成员」会漂移。按 rowid（插入序）取才确定，与注册时 members 列表
-    顺序一致。同样绝不读请求体里的 member_id / family_id。
-    """
-    row = conn.execute(
-        "SELECT id FROM members WHERE family_id = ? AND archived_at IS NULL "
-        "ORDER BY rowid LIMIT 1", (str(ctx["family_id"]),)
-    ).fetchone()
-    return str(row["id"]) if row and row["id"] else ""
-
-
+# ★ 商店「插入序第一位」的旧成员口径已废弃（2026-12-13）：
+#   它与 state/action 的 owner 口径不一致 ⇒ 同一家庭「有铃却买不了」。
+#   五个商店端点统一走上面那一个 _member_of（owner）。
 @router.get("/api/pet/shop")
 def pet_shop_list(ctx=Depends(deps.current_family)):
     """本周上架商品（含 owned / equipped 标记）；文案缺图不报错。"""
     conn = None
     try:
         conn = db.connect()
-        member_id = _shop_member(conn, ctx)
+        member_id = _member_of(conn, ctx)
         if not member_id:
             return {"ok": True, "data": {"items": []}}
         items = pet_shop.list_items(ctx["family_id"], member_id, conn=conn)
@@ -265,7 +253,7 @@ def pet_shop_buy(body: dict = Body(default=None), ctx=Depends(deps.current_famil
     conn = None
     try:
         conn = db.connect()
-        member_id = _shop_member(conn, ctx)
+        member_id = _member_of(conn, ctx)
         if not member_id:
             raise ApiError(400, "E_MEMBER_NOT_FOUND", "还没有家庭成员")
         data = pet_shop.buy(ctx["family_id"], member_id, pet_id, item_id, conn=conn)
@@ -284,7 +272,7 @@ def pet_shop_equip(body: dict = Body(default=None), ctx=Depends(deps.current_fam
     conn = None
     try:
         conn = db.connect()
-        member_id = _shop_member(conn, ctx)
+        member_id = _member_of(conn, ctx)
         if not member_id:
             raise ApiError(400, "E_MEMBER_NOT_FOUND", "还没有家庭成员")
         data = pet_shop.equip(ctx["family_id"], member_id, pet_id, slot, item_id,
@@ -303,7 +291,7 @@ def pet_shop_unequip(body: dict = Body(default=None), ctx=Depends(deps.current_f
     conn = None
     try:
         conn = db.connect()
-        member_id = _shop_member(conn, ctx)
+        member_id = _member_of(conn, ctx)
         if not member_id:
             raise ApiError(400, "E_MEMBER_NOT_FOUND", "还没有家庭成员")
         data = pet_shop.unequip(ctx["family_id"], member_id, pet_id, slot, conn=conn)
@@ -318,7 +306,7 @@ def pet_shop_owned(ctx=Depends(deps.current_family)):
     conn = None
     try:
         conn = db.connect()
-        member_id = _shop_member(conn, ctx)
+        member_id = _member_of(conn, ctx)
         if not member_id:
             return {"ok": True, "data": {"items": []}}
         items = pet_shop.owned(ctx["family_id"], member_id, pet_id="main", conn=conn)
