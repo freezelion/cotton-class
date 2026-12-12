@@ -12,16 +12,31 @@
     </view>
 
     <view class="u-sheet__body">
-      <!-- 出席 -->
-      <text class="u-strong cc-session__section">打卡（点一下切换）</text>
+      <!--
+        ★ 出席（用户反馈 #5，2026-12-12）：
+        「我的建议不是增加文字，而是增加打卡的图示，颜色也做区分。
+          所有的打卡都统一，方便理解和定位。」
+        ⇒ 与今天页卡片**用同一套图示**（.u-checkin-mark / .u-checkin-chip）：
+          灰圈浅勾 = 未打卡，绿实心白勾 = 已打卡。语义靠形状+颜色，不靠文字。
+      -->
+      <text class="u-strong cc-session__section">打卡</text>
       <view class="cc-session__chips">
         <view
           v-for="member in students"
           :key="member.id"
-          class="u-chip"
-          :class="{ 'u-chip--on': attendedIds.indexOf(member.id) >= 0 }"
+          class="u-checkin-chip"
+          :class="{ 'u-checkin-chip--on': attendedIds.indexOf(member.id) >= 0 }"
+          role="button"
+          tabindex="0"
+          :aria-label="member.name + (attendedIds.indexOf(member.id) >= 0 ? ' 已打卡，点一下取消' : ' 未打卡，点一下打卡')"
           @click="toggle(member.id)"
-        >{{ member.name }}</view>
+        >
+          <view
+            class="u-checkin-mark"
+            :class="{ 'u-checkin-mark--on': attendedIds.indexOf(member.id) >= 0 }"
+          >✓</view>
+          <text>{{ member.name }}</text>
+        </view>
         <text v-if="!students.length" class="u-note">这个班还没有成员</text>
       </view>
       <text class="u-note cc-session__hint">已打卡 {{ attendedIds.length }} 人次</text>

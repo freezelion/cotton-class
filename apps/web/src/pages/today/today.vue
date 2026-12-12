@@ -118,6 +118,40 @@
         </view>
 
         <!--
+          ★ 用户反馈 #5/#4（2026-12-12）：「在今天页面，应该直接就可以打卡，不需要进入」
+          「打卡应该是一个仪式性的操作，现在不知道点击人名是打卡，很不明显」
+          ⇒ 卡片上直接列出**应到人**，点一下 = 打卡（不打开详情弹窗）。
+            图示统一用全局 .u-checkin-mark（灰=未打卡 / 绿实心=已打卡），
+            靠形状 + 颜色区分，不靠文字说明。
+        -->
+        <view v-if="item.students.length" class="page-today__checkin-row">
+          <view
+            v-for="m in item.students"
+            :key="m.id"
+            class="u-checkin-chip"
+            :class="{ 'u-checkin-chip--on': isAttended(item.session, m.id) }"
+            role="button"
+            tabindex="0"
+            :aria-label="m.name + (isAttended(item.session, m.id) ? ' 已打卡，点一下取消' : ' 未打卡，点一下打卡')"
+            @click.stop="toggleCheckin(item.session, m)"
+            @keydown="onCheckinKey(item.session, m, $event)"
+          >
+            <view
+              class="u-checkin-mark"
+              :class="{
+                'u-checkin-mark--on': isAttended(item.session, m.id),
+                'u-checkin-mark--stamp': stampingKey === item.session.id + ':' + m.id
+              }"
+            >✓</view>
+            <text class="page-today__checkin-name">{{ m.name }}</text>
+          </view>
+        </view>
+        <view v-if="isSessionDone(item.session)" class="page-today__done-badge">
+          <view class="u-checkin-mark u-checkin-mark--on">✓</view>
+          <text class="page-today__done-text">已打卡</text>
+        </view>
+
+        <!--
           Q9-1/Q9-2 收敛（Hermes 复核后改，2026-12-11）：
           原来卡片头点一下会「既展开细节层、又弹 session-dialog」＝一次点击两个动作（违反 Q9-2 的
           「同一动作只有一个入口」；也是用户反馈 #3「整体操作逻辑需要进一步优化」的点）。
@@ -128,6 +162,19 @@
         -->
       </view>
     </block>
+
+    <!--
+      ★ 打卡仪式感浮层（用户反馈 #5「打卡要有仪式感…多种随机特效动画」）：
+      打卡成功 ⇒ 飘出「棉铃 +1 + 随机鼓励语」，2.2s 自动收回。
+      特效类型随机（铃铛/星星/爱心），真语义靠颜色不靠 emoji。
+    -->
+    <view v-if="celebrate" class="page-today__celebrate u-glass" role="status" aria-live="polite">
+      <view class="page-today__celebrate-icon">{{ celebrateIcon }}</view>
+      <view class="page-today__celebrate-body">
+        <text class="page-today__celebrate-text">{{ celebrate.text }}</text>
+        <text class="page-today__celebrate-sub">{{ celebrate.memberName }} · 棉铃 +{{ celebrate.shells }}</text>
+      </view>
+    </view>
 
     <!-- Q9-2：三处共用的同一个课次详情（打卡入口只在详情里） -->
     <session-dialog
@@ -153,6 +200,7 @@
 
 <script>
 import {
+  apiAddAttendee, apiRemoveAttendee,
   apiListClasses, apiListSessions, apiMarkSuggestionShown, apiPetAction,
   apiRespondSuggestion,
 } from '../../api/index.js'
@@ -164,9 +212,11 @@ import {
 } from '../../utils/date.js'
 import { loadPrefs, prefsFor } from '../../utils/prefs.js'
 import { expectedStudents } from '../../utils/attendees.js'
+import { CHECKIN_WORDS, CHECKIN_FX_ICON, randomCheckinFx } from '../../utils/checkin-fx.js'
 import { isPendingSession } from '../../utils/ai-chat-logic.js'
 import { suggestionCardsForPage } from '../../utils/pet-logic.js'
 import { firstPendingSession, refreshTodayOverview } from '../../utils/today-overview.js'
+import { toast } from '../../utils/notify.js'
 import {
   ensureSuggestions, getSuggestionItems, markSuggestionHandled,
   petMixin, petState,
@@ -241,6 +291,12 @@ export default {
       suggestions: [],          // AI 建议卡；空数组 = 整段不渲染（行为不变）
       suggestionsFetched: false, // 建议只拉一次，不随 onShow 重复拉
       activeSession: null,      // Q9-2：课次详情弹窗
+      // ★ 打卡仪式感（用户反馈 #5）
+      celebrate: null,          // { key, memberName, text, shells }
+      celebrateFx: 'bell',      // 随机特效类型（铃铛/星星/爱心）
+      busyCheckin: false,       // 打卡请求进行中（防连点）
+      stampingKey: '',          // 正在盖章的 chip（做动画）
+      celebratingTimer: 0,
     }
   },
   onLoad() {
@@ -253,6 +309,10 @@ export default {
   computed: {
     members() {
       return auth.members || []
+    },
+    /** 庆祝浮层的图标（随机特效类型）。 */
+    celebrateIcon() {
+      return CHECKIN_FX_ICON[celebrateFx] || '🔔'
     },
     /** 没有任何班级 → 整页变首课向导。 */
     wizardMode() {
@@ -373,6 +433,94 @@ export default {
         this.suggestions = []
       }
     },
+    /** ★ 这节课这个人是否已打卡（口径与弹窗一致：session.attendees[].member_id）。 */
+    isAttended(session, memberId) {
+      if (!session) return false
+      const list = session.attendees || []
+      for (const a of list) {
+        if (a && a.member_id === memberId) return true
+      }
+      return false
+    },
+
+    /** 这节课是不是所有人都已打卡（用于「已打卡」徽标）。 */
+    isSessionDone(session) {
+      const students = expectedStudents(session)
+      if (!students.length) return false
+      return students.every((m) => this.isAttended(session, m.id))
+    },
+
+    /**
+     * ★ 卡片上直接打卡（用户反馈 #5/#4：今天页应该直接就能打卡，不需要进入）。
+     * · 乐观更新 + 失败回滚（点起来要跟手）
+     * · 打卡成功 ⇒ 上报 pet checkin（棉铃 +1）+ 仪式感浮层
+     * · 取消打卡 ⇒ 不给铃、不放特效
+     */
+    async toggleCheckin(session, member) {
+      if (!session || !member || this.busyCheckin) return
+      const wasOn = this.isAttended(session, member.id)
+      const key = session.id + ':' + member.id
+      this.busyCheckin = true
+      this.stampingKey = key
+      // 乐观更新：先改本地 session.attendees
+      const attendees = (session.attendees || []).slice()
+      if (wasOn) {
+        session.attendees = attendees.filter((a) => a && a.member_id !== member.id)
+      } else {
+        session.attendees = attendees.concat([{ member_id: member.id, at: '' }])
+      }
+      try {
+        if (wasOn) {
+          await apiRemoveAttendee(session.id, member.id)
+        } else {
+          await apiAddAttendee(session.id, member.id, {})
+        }
+        if (!wasOn) {
+          this.onCheckinDone(session, member)
+        }
+        await this.refreshSessions()
+      } catch (err) {
+        session.attendees = attendees   // 回滚
+        toast(err && err.message ? err.message : '打卡失败，请重试')
+      } finally {
+        this.busyCheckin = false
+        setTimeout(() => { if (this.stampingKey === key) this.stampingKey = '' }, 480)
+      }
+    },
+
+    onCheckinKey(session, member, event) {
+      if (!event) return
+      const k = event.key || event.keyCode
+      if (k === 'Enter' || k === ' ' || k === 13 || k === 32) {
+        if (event.preventDefault) event.preventDefault()
+        this.toggleCheckin(session, member)
+      }
+    },
+
+    /** 打卡成功：随机鼓励语 + 棉铃 +1 飘字（用户反馈 #5「打卡要有仪式感」）。 */
+    onCheckinDone(session, member) {
+      const words = CHECKIN_WORDS
+      const text = words[Math.floor(Math.random() * words.length)]
+      this.celebrateFx = randomCheckinFx()
+      // 棉铃 +1（服务端 checkin 动作，每天上限 3 次）
+      apiPetAction({ kind: 'checkin' }).catch(() => {})
+      this.celebrate = {
+        key: Date.now(),
+        memberName: member.name,
+        text: text,
+        shells: 1,
+      }
+      if (this.celebratingTimer) clearTimeout(this.celebratingTimer)
+      this.celebratingTimer = setTimeout(() => { this.celebrate = null }, 2200)
+    },
+
+    /** 只刷新课次（打卡后重拉，attendees 口径以服务端为准）。 */
+    async refreshSessions() {
+      const today = todayText()
+      const sessionRes = await apiListSessions({ from: today, to: today })
+      this.sessions = (sessionRes && sessionRes.sessions) || []
+    },
+
     /**
      * session-dialog 的 changed 事件：先照旧刷新课次（打卡逻辑一行不改），
      * 再按「打卡人数是否变多」判断是否真的打卡成功；只有新增打卡才上报一次 checkin。
@@ -742,5 +890,83 @@ function addMinutes(time, minutes) {
   flex-wrap: wrap;
   gap: var(--cc-s-2);
   margin-top: var(--cc-s-3);
+}
+</style>
+
+<style>
+/* ── ★ 打卡行（用户反馈 #5/#4：今天页直接打卡）──────────────────── */
+.page-today__checkin-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--cc-s-2);
+  margin-top: var(--cc-s-2);
+  padding-top: var(--cc-s-2);
+  border-top: 1px dashed var(--cc-line);
+}
+
+.page-today__checkin-name {
+  font-size: var(--cc-fs-sub);
+  color: inherit;
+}
+
+/* ── 已打卡徽标（整节课完成）── */
+.page-today__done-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--cc-s-1);
+  margin-top: var(--cc-s-2);
+  padding: 2px var(--cc-s-2) 2px 2px;
+  border-radius: var(--cc-r-pill);
+  background-color: var(--cc-primary-soft);
+}
+
+.page-today__done-text {
+  font-size: var(--cc-fs-note);
+  font-weight: 600;
+  color: var(--cc-primary-deep);
+}
+
+/* ── ★ 打卡仪式感浮层（棉铃 +1 + 鼓励语）──────────────────────── */
+.page-today__celebrate {
+  position: fixed;
+  left: 50%;
+  top: 96px;
+  transform: translateX(-50%);
+  z-index: 900;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--cc-s-2);
+  padding: var(--cc-s-2) var(--cc-s-3);
+  border-radius: var(--cc-r-lg);
+  border: 2px solid var(--cc-primary);
+  box-shadow: 0 8px 20px rgba(31, 122, 107, 0.22);
+  animation: cc-celebrate-in 260ms var(--cc-ease);
+}
+
+.page-today__celebrate-icon {
+  font-size: 26px;
+  line-height: 1;
+}
+
+.page-today__celebrate-body {
+  display: flex;
+  flex-direction: column;
+}
+
+.page-today__celebrate-text {
+  font-size: var(--cc-fs-body);
+  font-weight: 600;
+  color: var(--cc-primary-deep);
+}
+
+.page-today__celebrate-sub {
+  font-size: var(--cc-fs-note);
+  color: var(--cc-text-2);
+}
+
+@keyframes cc-celebrate-in {
+  0% { transform: translateX(-50%) translateY(14px) scale(0.9); opacity: 0; }
+  100% { transform: translateX(-50%) translateY(0) scale(1); opacity: 1; }
 }
 </style>
