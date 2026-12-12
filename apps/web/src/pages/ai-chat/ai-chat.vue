@@ -269,6 +269,16 @@
       <view v-if="pinPending" class="page-ai-chat__gate" role="dialog" aria-label="写操作前验证 PIN">
         <text class="page-ai-chat__gate-title">先确认是你本人</text>
         <text class="page-ai-chat__gate-desc">{{ pinPending.text }} —— 输入 PIN 后继续。</text>
+        <view v-if="pinMembers().length > 1" class="page-ai-chat__gate-members">
+          <view
+            v-for="m in pinMembers()"
+            :key="m.id"
+            class="page-ai-chat__gate-member"
+            :class="{ 'page-ai-chat__gate-member--on': m.id === pinMemberId }"
+            role="button"
+            @click="pickPinMember(m.id)"
+          >{{ m.name }}</view>
+        </view>
         <input class="page-ai-chat__gate-input" type="number" password
                :value="pinInput" placeholder="输入 4 位 PIN" @input="pinInput = $event.detail.value" />
         <text v-if="pinError" class="page-ai-chat__gate-error">{{ pinError }}</text>
@@ -318,6 +328,7 @@ export default {
       inputFocus: false,
       drafting: false,
       pinPending: null,        // §18：写操作前的 PIN 闸门
+      pinMemberId: '',         // 以谁的身份操作（PIN 的意义就是确定是谁）
       pinInput: '',
       pinError: '',
       pinBusy: false,
@@ -748,6 +759,20 @@ export default {
     },
 
     /* ── §18：写操作前的 PIN 闸门 ────────────────── */
+    /** 可用 PIN 的成员（没设 PIN 的成员不能用来证明身份）。 */
+    pinMembers() {
+      const list = (auth.members || []).filter((m) => m && m.has_default_pin)
+      return list.length ? list : (auth.members || [])
+    },
+    defaultPinMemberId() {
+      const cur = String(auth.currentMemberId || '')
+      if (cur && this.pinMembers().some((m) => m.id === cur)) return cur
+      const list = this.pinMembers()
+      return list.length ? list[0].id : ''
+    },
+    pickPinMember(id) {
+      this.pinMemberId = id
+    },
     async submitPin() {
       if (!this.pinPending || this.pinBusy) return
       const pin = String(this.pinInput || '').trim()
@@ -755,8 +780,8 @@ export default {
       this.pinBusy = true
       this.pinError = ''
       try {
-        const memberId = auth.currentMemberId || (auth.members && auth.members[0] && auth.members[0].id)
-        if (!memberId) { this.pinError = '先选一个家庭成员'; return }
+        const memberId = this.pinMemberId || this.defaultPinMemberId()
+        if (!memberId) { this.pinError = '这个家里还没有人设置 PIN，先在「我是谁」里设一个'; return }
         await verifyPin(memberId, pin)
         const pending = this.pinPending
         this.pinPending = null
@@ -835,6 +860,7 @@ export default {
           }
           this.pinInput = ''
           this.pinError = ''
+          this.pinMemberId = this.defaultPinMemberId()
           return
         }
         if (draft && draft.action === 'confirm') {
@@ -1612,6 +1638,29 @@ export default {
   background-color: var(--cc-bg);
   color: var(--cc-text);
   font-size: var(--cc-fs-body);
+}
+
+.page-ai-chat__gate-members {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--cc-s-2);
+  margin-bottom: 8px;
+}
+
+.page-ai-chat__gate-member {
+  min-height: 36px;
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  border-radius: var(--cc-r-sm);
+  background-color: var(--cc-surface-2);
+  color: var(--cc-text);
+  font-size: var(--cc-fs-body);
+}
+
+.page-ai-chat__gate-member--on {
+  background-color: var(--cc-primary);
+  color: #fff;
 }
 
 .page-ai-chat__gate-error {
