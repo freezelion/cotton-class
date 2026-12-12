@@ -28,19 +28,7 @@
         <image class="page-ai-chat__hero-char" :src="heroChar" mode="aspectFit" aria-hidden="true" />
       </view>
       <view class="u-hero__text">
-        <view class="page-ai-chat__title-row">
-          <text class="u-hero__title">AI 助手</text>
-          <!-- ★ 2026-12-12：TTS 开关（小喇叭），默认开、状态记住；点一下就关/开 -->
-          <view
-            class="page-ai-chat__speaker"
-            :class="{ 'page-ai-chat__speaker--off': !ttsOn }"
-            role="button"
-            tabindex="0"
-            :aria-label="ttsOn ? '🔊 朗读已开，点一下关闭' : '🔇 朗读已关，点一下打开'"
-            @click="toggleTts"
-            @keydown="onToolKey(toggleTts, $event)"
-          >{{ ttsOn ? '🔊' : '🔇' }}</view>
-        </view>
+        <text class="u-hero__title">AI 助手</text>
         <text class="u-hero__sub">棉棉帮你把一句话变成草案</text>
         <text v-if="context" class="page-ai-chat__context">{{ context }}</text>
       </view>
@@ -56,6 +44,19 @@
         </view>
         <text v-else class="page-ai-chat__bubble-top-text">{{ bubbleText }}</text>
       </view>
+      <!--
+        ★ 2026-12-12（用户原话「小喇叭设置应该放到最顶部 banner 的最右侧」）：
+        从标题行挪到 banner 右上角，和 × 同一排（喇叭在左、× 在右）。
+      -->
+      <view
+        class="page-ai-chat__speaker"
+        :class="{ 'page-ai-chat__speaker--off': !ttsOn }"
+        role="button"
+        tabindex="0"
+        :aria-label="ttsOn ? '🔊 朗读已开，点一下关闭' : '🔇 朗读已关，点一下打开'"
+        @click="toggleTts"
+        @keydown="onToolKey(toggleTts, $event)"
+      >{{ ttsOn ? '🔊' : '🔇' }}</view>
       <view
         class="page-ai-chat__close"
         role="button"
@@ -1261,15 +1262,18 @@ export default {
 }
 
 .page-ai-chat__speaker {
-  width: 34px;
-  height: 34px;
   display: flex;
+  flex: 0 0 var(--cc-tap-md);
   align-items: center;
   justify-content: center;
+  width: var(--cc-tap-md);
+  height: var(--cc-tap-md);
   border-radius: 50%;
-  background-color: rgba(255, 255, 255, 0.55);
-  font-size: 17px;
+  background-color: var(--cc-primary-soft);
+  font-size: var(--cc-fs-lead);
   line-height: 1;
+  position: relative;   /* ★ 同 ×：必须压过背景层（z 由 hero 内顺序决定） */
+  z-index: 2;
 }
 
 .page-ai-chat__speaker--off {
