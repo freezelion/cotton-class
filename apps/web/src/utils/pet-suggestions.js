@@ -12,7 +12,7 @@
  */
 
 import { reactive } from 'vue'
-import { apiListSuggestions, apiMarkSuggestionShown } from '../api/index.js'
+import { apiListSuggestions, apiMarkSuggestionShown, apiPetSay } from '../api/index.js'
 import { nowMs } from './date.js'
 import { readSessionToken } from './storage.js'
 import {
@@ -51,6 +51,7 @@ export const petState = reactive({
   fetched: false,   // 会话内只拉一次（四个页面共用）
   active: null,     // 当前展示的建议 {kind,text,also}
   bubble: '',       // 喂给组件 props.bubble；空 = 不显示
+  sayText: '',      // ★ LLM 招呼语缓存（一条一次用；切页重新拉）
   badge: 0,         // 剩余条数（不含当前这条）
   /** §0.5.2：四个 tab 页都冒泡；与今天页旧卡按 kind 互斥，不再整页关气泡。 */
   bubbleEnabled: true,
@@ -105,6 +106,19 @@ export function applyPetBubble(now) {
   if (petState.active) return
   const pick = pickSuggestion(petState.items, petState.state, at)
   petState.badge = Math.max(0, remainingCount() - 1)
+  // ★ 没有建议可冒时，用 LLM 招呼语兜底（同样 8s 自动收回、同样吃冷却）。
+  if (!pick && petState.sayText &&
+      at - (Number(petState.state.lastBubbleAt) || 0) >= SAY_GAP_MS) {
+    const saying = petState.sayText
+    petState.sayText = ''
+    petState.active = { kind: 'say', text: saying }
+    petState.bubble = saying
+    petState.state.lastBubbleAt = at
+    writePetState()
+    if (hideTimer) clearTimeout(hideTimer)
+    hideTimer = setTimeout(hidePetBubble, BUBBLE_AUTO_HIDE_MS)
+    return
+  }
   if (!pick) {
     petState.bubble = ''
     return
@@ -129,6 +143,7 @@ export function ensureSuggestions() {
   if (petState.sessionKey && petState.sessionKey !== key) {
     hidePetBubble()
     petState.items = []
+    petState.sayText = ''
     petState.badge = 0
     petState.fetched = false
     petState.mood = 'smile'
@@ -156,8 +171,31 @@ export function ensureSuggestions() {
 }
 
 /** 页面 onShow 钩子：先保证数据只取一次，再按节流规则决定是否冒气泡。 */
+/** 两条招呼之间的最短间隔：切 tab 很频繁，别变成轰炸。 */
+export const SAY_GAP_MS = 45000
+
+/**
+ * ★ 2026-12-12（用户原话「主界面的圆形形象，应该有随机的打招呼或者提醒
+ * 或者提醒点我进入对话等使用说明提示，通过LLM输出」）：
+ * 拉一条棉棉的招呼语。服务端**不阻塞**：池子有货立刻返回，缺货后台补。
+ */
+export function loadPetSaying() {
+  if (!readSessionToken()) return Promise.resolve()
+  return apiPetSay()
+    .then((res) => {
+      const t = String((res && res.text) || '').trim()
+      if (t) petState.sayText = t
+    })
+    .catch(() => {
+      // 招呼语失败：静默，主链路零感知
+    })
+}
+
 export function loadPetBubble() {
-  return ensureSuggestions().then(() => applyPetBubble(nowMs()))
+  // 建议气泡优先；建议没有时由招呼语兜底（applyPetBubble 内部按序取）
+  return ensureSuggestions()
+    .then(() => loadPetSaying())
+    .then(() => applyPetBubble(nowMs()))
 }
 
 /**

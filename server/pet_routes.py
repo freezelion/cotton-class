@@ -13,7 +13,7 @@ import time
 
 from fastapi import APIRouter, Body, Depends
 
-from . import db, deps, pet
+from . import agent_guard, auth, db, deps, pet, pet_say
 
 _LOG = logging.getLogger(__name__)
 
@@ -52,6 +52,28 @@ def pet_state(ctx=Depends(deps.current_family)):
         return {"ok": True, "data": pet.default_state()}
     finally:
         _close(conn)
+
+
+@router.get("/api/pet/say")
+def pet_say_line(ctx=Depends(deps.current_family)):
+    """棉棉随手说一句话（用户 2026-12-12：主界面圆形形象要有随机提示）。
+
+    · **立刻**返回缓存里的一条（首屏不等模型）
+    · 缓存空/过期 ⇒ **后台**线程去生成一批，不阻塞本次请求
+    · 没配模型/生成失败 ⇒ 空字符串（前端不显示气泡），绝不硬编
+    """
+    members = auth.list_members(ctx["family_id"])
+    try:
+        out = pet_say.ensure(ctx["family_id"], members)
+    except Exception:
+        return {"ok": True, "text": "", "stale": False, "pool": 0}
+    if out.get("stale"):
+        try:
+            pet_say.ensure_background(ctx["family_id"], members)
+        except Exception:
+            pass
+    return {"ok": True, "text": out.get("text") or "",
+            "stale": bool(out.get("stale")), "pool": int(out.get("pool") or 0)}
 
 
 @router.post("/api/pet/action")
