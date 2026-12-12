@@ -397,12 +397,25 @@
 
           <view v-if="shopOpen" class="page-ai-chat__shop-list">
             <view
+              v-if="shopBanner"
+              class="page-ai-chat__shop-season"
+              role="note"
+              aria-label="节日限定商品上架提示"
+            >{{ shopBanner }}</view>
+            <view
               v-for="item in shopItems"
               :key="item.id"
               class="page-ai-chat__shop-item"
             >
               <view class="page-ai-chat__shop-info">
-                <text class="page-ai-chat__shop-name">{{ item.name }}</text>
+                <view class="page-ai-chat__shop-name-row">
+                  <text class="page-ai-chat__shop-name">{{ item.name }}</text>
+                  <text
+                    v-if="seasonBadgeOf(item)"
+                    class="page-ai-chat__shop-flag"
+                    aria-hidden="true"
+                  >{{ seasonBadgeOf(item) }}</text>
+                </view>
                 <text class="page-ai-chat__shop-meta">🔔 {{ item.price }} · {{ rarityLabel(item.rarity) }}</text>
                 <text class="page-ai-chat__shop-desc">{{ item.desc }}</text>
                 <text
@@ -553,7 +566,7 @@ import {
   roamSpot, roamDelay, travelMs, moveAction, restAction, facingOf, ocrNotice, degradedReply, replyText,
 } from '../../utils/ai-chat-logic.js'
 import { fallbackFor, feedbackKindFor, petActionHint, equippedLayers, shopButton, shopItemImage,
-  birthButton, hungerHint, petChips } from '../../utils/pet-logic.js'
+  birthButton, hungerHint, petChips, seasonBadge, seasonBanner } from '../../utils/pet-logic.js'
 import { PET_ITEM_SLOTS } from '../../constants/pet-assets.js'
 import { createFeedbackSink } from '../../utils/pet-suggestions.js'
 import { chooseCompressedImageBase64 } from '../../utils/image.js'
@@ -609,6 +622,7 @@ export default {
       shopOpen: false,        // 养成面板内展开（不新开页面）
       shopItems: [],          // 本周上架（含 owned / equipped 标记）
       shopBusy: '',           // 正在操作的商品 id（防重复点击）
+      shopSeason: null,       // 当前节日窗口（后端按真实日期给，横幅用）
       // ── 生宝宝 / 多只切换（S4）──
       currentPetId: 'main',   // 当前宠物：所有操作（喂/摸/看状态）都作用于它
       birthing: false,        // 生宝宝请求进行中（防连点）
@@ -780,6 +794,10 @@ export default {
           return { id: layer.id, slot: layer.slot, image: shopItemImage(item, PET_ITEM_SLOTS) }
         })
         .filter((layer) => layer.image)
+    },
+    /** ★ S5 节日横幅：`🎄 圣诞限定上架中（还剩 N 天）`，N 按真实日期算；无节日 → ''。 */
+    shopBanner() {
+      return seasonBanner(this.shopSeason)
     },
     canFeed() {
       return this.petData.can_feed === true && !this.feeding
@@ -1163,8 +1181,14 @@ export default {
         .then((res) => {
           const items = res && res.data && res.data.items
           this.shopItems = Array.isArray(items) ? items : []
+          const season = res && res.data && res.data.season
+          this.shopSeason = season && season.tag ? season : null
         })
         .catch(() => {})
+    },
+    /** 模板壳：节日商品徽标（emoji，非节日返回空不渲染）。 */
+    seasonBadgeOf(item) {
+      return seasonBadge(item)
     },
     toggleShop() {
       this.shopOpen = !this.shopOpen
@@ -2599,6 +2623,15 @@ export default {
   margin-top: var(--cc-s-2);
 }
 
+/* ★ S5 节日横幅：商店顶部一行「🎄 圣诞限定上架中（还剩 N 天）」 */
+.page-ai-chat__shop-season {
+  padding: var(--cc-s-2) var(--cc-s-3);
+  border-radius: var(--cc-r-sm);
+  background: var(--cc-neutral);
+  font-size: var(--cc-fs-note);
+  color: var(--cc-text);
+}
+
 .page-ai-chat__shop-item {
   display: flex;
   align-items: center;
@@ -2619,6 +2652,19 @@ export default {
   font-size: var(--cc-fs-body);
   font-weight: 700;
   color: var(--cc-text);
+}
+
+/* ★ S5 节日商品徽标（emoji）+ 稀有度标签同行展示 */
+.page-ai-chat__shop-name-row {
+  display: flex;
+  align-items: center;
+  gap: var(--cc-s-1, 4px);
+  min-width: 0;
+}
+
+.page-ai-chat__shop-flag {
+  font-size: var(--cc-fs-note);
+  flex: none;
 }
 
 .page-ai-chat__shop-meta {
