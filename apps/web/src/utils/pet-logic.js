@@ -26,8 +26,8 @@ export const SAY_FALLBACK = {
   pet: '棉棉好舒服',
   feed: '棉棉吃饱了',
   evolve: '棉棉长大啦',
-  weak: '棉棉有点没力气了',
-  rebirth: '棉棉又回来啦',
+  weak: '棉棉有点没力气了，喂喂它吧',
+  rebirth: '棉棉睡着了，醒来又是小小的棉苗啦',
   daily: '今天也要加油呀',
 }
 
@@ -70,6 +70,8 @@ export function feedbackKindFor(prev, next) {
   const p = prev && typeof prev === 'object' ? prev : {}
   const n = next && typeof next === 'object' ? next : {}
   if (p.generation && n.generation && Number(n.generation) > Number(p.generation)) return 'rebirth'
+  // ★ S4：hunger_state 转弱也要给「虚弱」反馈（mood hungry 只是当天没喂，口径不同）
+  if (n.hunger_state === 'weak' && p.hunger_state !== 'weak') return 'weak'
   if (p.stage && n.stage && p.stage !== n.stage) return 'evolve'
   if (n.mood === 'hungry' && p.mood !== 'hungry') return 'weak'
   return ''
@@ -248,4 +250,64 @@ export function equippedLayers(items) {
     .map((item) => ({ id: String(item.id || ''), slot: String(item.equipped || '') }))
     .filter((layer) => layer.id && layer.slot)
   return worn.sort((a, b) => (a.slot === 'bg' ? -1 : 0) - (b.slot === 'bg' ? -1 : 0))
+}
+
+/* ── S4 生宝宝 / 虚弱 / 多只切换（纯函数，node --test 可跑）──────────── */
+
+/** 生宝宝消耗（与后端 pet_birth.BIRTH_COST 同一口径，只读不改铃）。 */
+export const BIRTH_COST = 30
+/** 虚弱提示（用户拍板的预置文案，不新做素材、不吓唬人）。 */
+export const WEAK_HINT = '棉棉有点没力气了，喂喂它吧'
+/** 重生提示（温柔不吓唬）。 */
+export const REBIRTH_TEXT = '棉棉睡着了，醒来又是小小的棉苗啦'
+
+/** 主角是否成熟（≥ 棉花糖 candy / royal / starN 都算）。 */
+export function isMatureStage(stage) {
+  const key = String(stage || '')
+  return key === 'candy' || key === 'royal' || /^star\d+$/.test(key)
+}
+
+/** 虚弱时面板常驻提示；不虚弱返回空串（调用方据此不渲染）。 */
+export function hungerHint(state) {
+  return state && state.hunger_state === 'weak' ? WEAK_HINT : ''
+}
+
+/**
+ * 生宝宝按钮：{ label, disabled, note }。
+ *   · 主角未成熟 → 置灰 + 成长提示；
+ *   · 铃不够 → 置灰 +「还差 N 铃」；
+ *   · 都满足 → 可点（-30 铃）。
+ */
+export function birthButton(state) {
+  const s = state && typeof state === 'object' ? state : {}
+  const shells = Math.max(0, Number(s.shells) || 0)
+  if (!isMatureStage(s.stage)) {
+    return { label: '生个小宝宝', disabled: true, note: '棉棉长到棉花糖才能生宝宝' }
+  }
+  if (shells < BIRTH_COST) {
+    return { label: '生个小宝宝', disabled: true, note: '还差 ' + (BIRTH_COST - shells) + ' 铃' }
+  }
+  return { label: '生个小宝宝（-' + BIRTH_COST + ' 铃）', disabled: false, note: '' }
+}
+
+/** 宠物名字：库里有名字用名字，没有回落「棉棉」。 */
+export function petChipName(pet) {
+  return String((pet && pet.name) || '').trim() || '棉棉'
+}
+
+/**
+ * 多只切换列表（养成面板并排头像）：只留结构合法的行，数字夹紧、weak 归一。
+ * 脏输入回落空数组；单只时调用方不渲染切换条。
+ */
+export function petChips(pets) {
+  return (Array.isArray(pets) ? pets : [])
+    .filter((p) => p && typeof p === 'object' && p.pet_id)
+    .map((p) => ({
+      pet_id: String(p.pet_id),
+      name: petChipName(p),
+      stage: String(p.stage || 'sprout'),
+      shells: Math.max(0, Number(p.shells) || 0),
+      weak: p.hunger_state === 'weak',
+      generation: Math.max(1, Number(p.generation) || 1),
+    }))
 }

@@ -167,9 +167,11 @@ export const apiRespondSuggestion = (body) => post('/api/suggestions/respond', b
 /* ── AI 宠物养成（P2）─────────────────────────────────
    ⚠️ 故障静默由调用方 catch 保证：三个接口失败都不弹错、不转圈、不打断对话。 */
 /** 首屏一次拿全：阶段 / 棉铃 / 情绪 / 可喂 / 互动天数。 */
-export const apiGetPetState = () => get('/api/pet/state')
-/** 一次互动：pet / feed（也用于 open_chat / confirm / checkin 上报）。 */
+export const apiGetPetState = (query) => get('/api/pet/state', query || {})
+/** 一次互动：pet / feed（也用于 open_chat / confirm / checkin 上报）。S4 起可带 pet_id 作用到宝宝。 */
 export const apiPetAction = (body) => post('/api/pet/action', body)
+/** ★ S4 生宝宝：主角 ≥ 棉花糖 + 30 铃；不满足后端 400 带错误码。 */
+export const apiPetBirth = (body) => post('/api/pet/birth', body)
 /** ★ 2026-12-12：棉棉随机招呼语（打招呼/轻提醒/引导点开对话，LLM 批量生成+服务端缓存）。
  *  ★ S2-3：传 kind 时走反馈语通道（pet/feed/evolve/weak/rebirth/daily），
  *  返回 {ok,data:{text,personality}}；不传仍是旧通道 {ok,text,stale,pool}。 */
