@@ -28,6 +28,18 @@
       </view>
     </view>
 
+    <!-- ★ S2 明示入口：长按抚摸（复用全局 u-note，不新造视觉） -->
+    <text class="u-note cc-pet__tip">长按抚摸</text>
+
+    <!-- ★ S2 抚摸即时反馈：沿用今天页 page-today__celebrate 的浮层样式 -->
+    <view v-if="careFeedback" class="cc-pet__toast u-glass" role="status" aria-live="polite">
+      <view class="cc-pet__toast-icon">✨</view>
+      <view class="cc-pet__toast-body">
+        <text class="cc-pet__toast-text">{{ careFeedback }}</text>
+        <text class="cc-pet__toast-sub">{{ careFeedbackSub }}</text>
+      </view>
+    </view>
+
     <!-- 棉棉本体：60×60 圆形命中区；呼吸只动 transform；长按 400ms → pet，短按 → open -->
     <view
       class="cc-pet__body"
@@ -67,7 +79,10 @@
 
 <script>
 import { nowMs } from '../../utils/date.js'
-import { bubbleText, resolvePress } from '../../utils/pet-logic.js'
+import { apiPetAction, apiPetSay } from '../../api/index.js'
+import {
+  bubbleText, fallbackFor, feedbackText, petActionHint, petActionReason, resolvePress,
+} from '../../utils/pet-logic.js'
 /* ★ 2026-12-11 分层改造：mood→形象图 与背景层路径统一取自 utils/pet-care.js
    （全站唯一真相；旧 cotton_mascot_*.webp 是角色+场景焊死的合并图，已弃用） */
 import { PET_BG, moodImage, moodLabel as petMoodLabel } from '../../utils/pet-care.js'
@@ -91,11 +106,17 @@ export default {
       bubbleClosing: false,
       // 眨眼：用现成的 wink 图，不花钱不占素材
       blinking: false,
+      // ★ S2 抚摸即时反馈
+      careFeedback: '',
+      careFeedbackSub: '',
+      feedbackMood: '',      // 反馈期间覆盖父组件 mood，保证显示 happy 形象
     }
   },
   computed: {
     /** 形象层：按 mood 切换的表情图（分层后与背景层互相独立）。 */
     charSrc() {
+      // ★ S2：抚摸反馈期间优先显示 pet_char_happy.webp（复用 MOOD_IMAGE.happy）
+      if (this.feedbackMood) return moodImage(this.feedbackMood)
       // 待机眨眼：只在「开心」时短暂换成眨眼形象图（其它表情是语义状态，不该被覆盖）
       if (this.blinking && (this.mood === 'smile' || this.mood === 'happy')) return moodImage('wink')
       return moodImage(this.mood)
@@ -139,13 +160,16 @@ export default {
     if (this._hopTimer) clearTimeout(this._hopTimer)
     if (this._blinkTimer) clearTimeout(this._blinkTimer)
     if (this._blinkOffTimer) clearTimeout(this._blinkOffTimer)
+    if (this._feedbackTimer) clearTimeout(this._feedbackTimer)
     this._petTimer = 0
     this._bubbleTimer = 0
     this._hopTimer = 0
     this._blinkTimer = 0
     this._blinkOffTimer = 0
+    this._feedbackTimer = 0
   },
   mounted() {
+    this._petSeq = 0
     this.startBlinkLoop()
   },
   methods: {
@@ -190,6 +214,7 @@ export default {
         this._petTimer = 0
         this.hop()
         this.$emit('pet')
+        this.onPetted()   // ★ S2：主界面长按也记一次抚摸 + 即时反馈
       }, 400)
     },
     onPressEnd() {
@@ -209,6 +234,42 @@ export default {
         clearTimeout(this._petTimer)
         this._petTimer = 0
       }
+    },
+    /**
+     * ★ S2 主界面抚摸：立刻显示预置文案 + happy 形象（不等 LLM），
+     * 再依次用 /api/pet/action 的结果（棉铃 +1 / 6 小时窗口说明）和
+     * /api/pet/say?kind=pet 的 LLM 文案替换。接口都 fire-and-forget，失败静默。
+     */
+    onPetted() {
+      const my = ++this._petSeq
+      this.feedbackMood = 'happy'
+      this.careFeedbackSub = '长按抚摸 · 6 小时一次'
+      this.showCareFeedback(fallbackFor('pet'))
+      apiPetAction({ kind: 'pet' })
+        .then((res) => {
+          if (my !== this._petSeq) return
+          const data = res && res.data
+          this.careFeedbackSub = petActionReason(data) || '长按抚摸 · 6 小时一次'
+          this.showCareFeedback(petActionHint(data))
+        })
+        .catch(() => {})
+      apiPetSay('pet')
+        .then((res) => {
+          if (my !== this._petSeq) return
+          const t = feedbackText('pet', res && res.data && res.data.text)
+          if (t) this.showCareFeedback(t)
+        })
+        .catch(() => {})
+    },
+    /** 浮层显示 2.2s（沿用今天页庆祝浮层时长），期间形象锁定 happy。 */
+    showCareFeedback(text) {
+      this.careFeedback = String(text || '')
+      if (this._feedbackTimer) clearTimeout(this._feedbackTimer)
+      this._feedbackTimer = setTimeout(() => {
+        this.careFeedback = ''
+        this.feedbackMood = ''
+        this._feedbackTimer = 0
+      }, 2200)
     },
     /** 抚摸/打招呼的一次性轻跳（A3/A6 的 P0 降级）：只动 transform。 */
     hop() {
@@ -446,10 +507,64 @@ export default {
   pointer-events: auto;
 }
 
+/* ── ★ S2 明示入口：长按抚摸（复用 u-note 字号/颜色，不新造视觉）── */
+.cc-pet__tip {
+  position: absolute;
+  right: 0;
+  bottom: -16px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* ── ★ S2 抚摸反馈浮层：照搬今天页 page-today__celebrate 的形状/动画 ── */
+.cc-pet__toast {
+  position: fixed;
+  left: 50%;
+  top: 96px;
+  transform: translateX(-50%);
+  z-index: 900;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--cc-s-2);
+  padding: var(--cc-s-2) var(--cc-s-3);
+  border-radius: var(--cc-r-lg);
+  border: 2px solid var(--cc-primary);
+  box-shadow: 0 8px 20px rgba(31, 122, 107, 0.22);
+  animation: cc-celebrate-in 260ms var(--cc-ease);
+}
+
+.cc-pet__toast-icon {
+  font-size: 26px;
+  line-height: 1;
+}
+
+.cc-pet__toast-body {
+  display: flex;
+  flex-direction: column;
+}
+
+.cc-pet__toast-text {
+  font-size: var(--cc-fs-body);
+  font-weight: 600;
+  color: var(--cc-primary-deep);
+}
+
+.cc-pet__toast-sub {
+  font-size: var(--cc-fs-note);
+  color: var(--cc-text-2);
+}
+
+@keyframes cc-celebrate-in {
+  0% { transform: translateX(-50%) translateY(14px) scale(0.9); opacity: 0; }
+  100% { transform: translateX(-50%) translateY(0) scale(1); opacity: 1; }
+}
+
 /* 尊重系统减弱动效：全部关掉，只保留换图（情绪仍可读） */
 @media (prefers-reduced-motion: reduce) {
   .cc-pet__body,
   .cc-pet__bubble-card,
+  .cc-pet__toast,
   .cc-pet__layer--bg,
   .cc-pet__layer--char {
     animation: none !important;
