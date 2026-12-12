@@ -32,9 +32,12 @@ import {
   petChips,
   pickSuggestion,
   resolvePress,
+  seasonBadge,
+  seasonBanner,
   shopButton,
   shopItemImage,
   suggestionCardsForPage,
+  todayISO,
 } from '../src/utils/pet-logic.js'
 import {
   MOOD_IMAGE,
@@ -310,6 +313,44 @@ test('商店按钮：余额不足置灰并带「还差 N 铃」，已拥有分�
   const bare = shopButton({ id: 'a', owned: true, equipped: '', price: 5 }, 9)
   assert.equal(bare.label, '穿上')
   assert.equal(shopButton(null, 9).disabled, true)
+})
+
+// ── S5 节日限定：徽标 / 横幅（真实日期，不写死）────────────────
+
+test('节日徽标：season_tag 命中节日给 emoji，非节日/脏输入给空串', () => {
+  assert.equal(seasonBadge({ id: 'a', season_tag: 'christmas' }), '🎄')
+  assert.equal(seasonBadge({ id: 'a', season_tag: 'spring_festival' }), '🧨')
+  assert.equal(seasonBadge({ id: 'a', season_tag: 'winter' }), '')
+  assert.equal(seasonBadge({ id: 'a' }), '')
+  assert.equal(seasonBadge(null), '')
+})
+
+test('节日横幅：`🎄 圣诞限定上架中（还剩 N 天）`，N 按真实日期算（含今天）', () => {
+  const season = { tag: 'christmas', name: '圣诞', emoji: '🎄',
+    start: '2026-12-20', end: '2026-12-26' }
+  // 倒计时用真实日历差：12/25 → 还剩 2 天（25、26 共两天）
+  assert.equal(seasonBanner(season, '2026-12-25'),
+    '🎄 圣诞限定上架中（还剩 2 天）')
+  assert.equal(seasonBanner(season, '2026-12-26'),
+    '🎄 圣诞限定上架中（还剩 1 天）')
+  // 窗口外 / 脏数据 → 不显示
+  assert.equal(seasonBanner(season, '2026-12-27'), '')
+  assert.equal(seasonBanner(season, '2026-12-19'), '')
+  assert.equal(seasonBanner(null, '2026-12-25'), '')
+  assert.equal(seasonBanner({ tag: 'christmas' }, '2026-12-25'), '')
+  assert.equal(seasonBanner(season, 'not-a-date'), '')
+})
+
+test('节日横幅：跨年窗口（元旦 12-28~1-3）在 1 月初照常显示', () => {
+  const season = { tag: 'new_year', name: '元旦', emoji: '🧧',
+    start: '2026-12-28', end: '2027-01-03' }
+  assert.equal(seasonBanner(season, '2027-01-02'),
+    '🧧 元旦限定上架中（还剩 2 天）')
+})
+
+test('todayISO：本地时区今天，格式 YYYY-MM-DD', () => {
+  assert.match(todayISO(), /^\d{4}-\d{2}-\d{2}$/)
+  assert.equal(todayISO(new Date(2026, 11, 25, 23, 59)), '2026-12-25')
 })
 
 test('叠图分层：只取穿戴中的件，bg 槽排最底（背景垫底，配件在上）', () => {

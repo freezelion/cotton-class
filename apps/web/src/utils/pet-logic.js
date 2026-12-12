@@ -252,6 +252,51 @@ export function equippedLayers(items) {
   return worn.sort((a, b) => (a.slot === 'bg' ? -1 : 0) - (b.slot === 'bg' ? -1 : 0))
 }
 
+/* ── S5 节日限定：徽标 / 顶部横幅 / 本地今天（纯函数，node --test 可跑）── */
+
+/** 节日 tag → 徽标 emoji（与后端 pet_lunar.FESTIVALS 同一口径）。 */
+const SEASON_EMOJI = {
+  christmas: '🎄', new_year: '🧧', spring_festival: '🧨',
+  lantern: '🏮', dragon_boat: '🚣', mid_autumn: '🌕',
+}
+
+/** 本地时区的今天（ISO 串，不用 UTC——晚上八点后 UTC 会掉一天）。 */
+export function todayISO(now) {
+  const d = now ? new Date(now) : new Date()
+  const pad = (n) => String(n).padStart(2, '0')
+  return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate())
+}
+
+/** 'YYYY-MM-DD' → 本地 Date；脏输入 → null（调用方不渲染）。 */
+function parseISODate(text) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(text || ''))
+  return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : null
+}
+
+/** 节日商品徽标：season_tag 命中节日 → emoji；否则 ''（不显示）。 */
+export function seasonBadge(item) {
+  const tag = String((item && item.season_tag) || '').trim()
+  return SEASON_EMOJI[tag] || ''
+}
+
+/**
+ * 商店顶部节日横幅：`🎄 圣诞限定上架中（还剩 N 天）`。
+ * N 按真实日期算（结束日含今天）；窗口外 / 脏数据返回 ''（不显示横幅）。
+ */
+export function seasonBanner(season, today) {
+  if (!season || typeof season !== 'object') return ''
+  const emoji = SEASON_EMOJI[String(season.tag || '').trim()] || ''
+  const name = String(season.name || '').trim()
+  const start = parseISODate(season.start)
+  const end = parseISODate(season.end)
+  const day = parseISODate(String(today === undefined ? todayISO() : today || ''))
+  if (!emoji || !name || !end || !day) return ''
+  if (start && day < start) return ''
+  if (day > end) return ''
+  const days = Math.round((end.getTime() - day.getTime()) / 86400000) + 1
+  return emoji + ' ' + name + '限定上架中（还剩 ' + days + ' 天）'
+}
+
 /* ── S4 生宝宝 / 虚弱 / 多只切换（纯函数，node --test 可跑）──────────── */
 
 /** 生宝宝消耗（与后端 pet_birth.BIRTH_COST 同一口径，只读不改铃）。 */
