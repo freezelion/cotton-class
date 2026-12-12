@@ -17,7 +17,7 @@ from . import agent_guard, db
 _LOG = logging.getLogger(__name__)
 
 SCOPE = "user"                      # 与 user_ui_prefs 同一口径：每成员一只
-INTERACT_KINDS = frozenset({"open_chat", "confirm", "checkin", "pet", "feed"})
+INTERACT_KINDS = frozenset({"open_chat", "confirm", "checkin", "uncheckin", "pet", "feed"})
 SHELL_KINDS = frozenset({"open_chat", "confirm", "checkin", "pet"})
 
 FEED_COST = 5                       # 喂养消耗 5 铃
@@ -32,6 +32,7 @@ _MESSAGES = {
     "pet": "棉棉很舒服",
     "open_chat": "今天来过啦",
     "checkin": "打卡成功，棉棉 +1 铃",
+    "uncheckin": "取消打卡，棉铃 -1",
     "confirm": "安排好了，棉棉 +1 铃",
     "feed": "棉棉吃饱了",
 }
@@ -66,8 +67,11 @@ def count_interact_days(conn, member_id) -> int:
     """互动天数 = 有互动记录的自然日去重计数（不是次数累加）。"""
     try:
         row = conn.execute(
+            # ★ 冲正行（dedup_key 前缀 undo:）不算互动：昨天打卡、今天撤销，
+            #   不该给今天凭空 +1 互动天（会虚增阶段）
             "SELECT COUNT(DISTINCT substr(created_at, 1, 10)) AS n "
-            "FROM ai_pet_events WHERE member_id = ?", (str(member_id),)
+            "FROM ai_pet_events WHERE member_id = ? "
+            "AND COALESCE(dedup_key, '') NOT LIKE 'undo:%'", (str(member_id),)
         ).fetchone()
         return max(0, int(row["n"] or 0)) if row else 0
     except Exception:
@@ -186,15 +190,77 @@ def _upsert_state(conn, member_id, *, shells_delta, ts, last_fed=None, last_pet=
     )
 
 
-def _checkin_dedup(conn, member_id, day):
-    """打卡槽位：每自然日 1..3，第 4 次起 amount=0（不给铃也不记流水）。"""
-    row = conn.execute(
-        "SELECT COUNT(DISTINCT dedup_key) AS n FROM ai_pet_events "
-        "WHERE member_id = ? AND kind = 'checkin' AND substr(created_at, 1, 10) = ?",
+def _today_checkin_keys(conn, member_id, day):
+    """今天所有**给铃**行的 dedup_key（排除 undo: 冲正行）。"""
+    rows = conn.execute(
+        "SELECT dedup_key FROM ai_pet_events "
+        "WHERE member_id = ? AND kind = 'checkin' AND substr(created_at, 1, 10) = ? "
+        "AND amount > 0 AND COALESCE(dedup_key, '') NOT LIKE 'undo:%'",
         (str(member_id), day),
-    ).fetchone()
-    slot = max(0, int(row["n"] or 0)) + 1 if row else 1
-    return "checkin:%s:%d" % (day, slot), 1 if slot <= CHECKIN_DAILY_LIMIT else 0
+    ).fetchall()
+    return [str(r[0] or "") for r in rows if r[0]]
+
+
+def _reversed_keys(conn, member_id):
+    """已被冲正的原 key 集合（冲正行 dedup = undo:<原key>）。"""
+    rows = conn.execute(
+        "SELECT dedup_key FROM ai_pet_events "
+        "WHERE member_id = ? AND kind = 'checkin' AND amount < 0 "
+        "AND dedup_key LIKE 'undo:%'",
+        (str(member_id),),
+    ).fetchall()
+    return {str(r[0])[5:] for r in rows if r[0]}
+
+
+def _checkin_dedup(conn, member_id, day):
+    """打卡给铃的键与数额。
+
+    ★ 2026-12-12 加冲正后重写（否则「取消→再打卡」会两头坏）：
+      · **索引单调递增**（取今天已用过的最大槽位 +1），不复用被冲正腾出的编号——
+        编号一复用，幂等闸门会把「重新打卡」当成同一笔而吞掉，白打不给铃；
+      · **上限按净得数判**（今天已给铃且未被冲正的笔数），
+        所以「打了又取消」会把名额还回来，但反复打/撤刷不出超过 3 颗。
+    """
+    keys = _today_checkin_keys(conn, member_id, day)
+    reversed_set = _reversed_keys(conn, member_id)
+    used = set()
+    net = 0
+    for k in keys:
+        parts = k.split(":")
+        if len(parts) >= 3:
+            try:
+                used.add(int(parts[2]))
+            except ValueError:
+                pass
+        if k not in reversed_set:
+            net += 1
+    slot = (max(used) + 1) if used else 1
+    amount = 1 if net < CHECKIN_DAILY_LIMIT else 0
+    return "checkin:%s:%d" % (day, slot), amount
+
+
+def _find_reversible_checkin(conn, member_id):
+    """找**最近一笔还没被冲正**的打卡给铃流水，返回它的 dedup_key（没有则 None）。
+
+    ⚠️ 台账里 checkin 只记「哪天第几槽」，不记具体课次/成员（既有设计，不改口径），
+      所以撤销时冲的是「最近那笔还没退的」——
+      总数一定对（退一次 = 少一颗），只是退到哪一行按时间倒序取。
+    """
+    try:
+        row = conn.execute(
+            "SELECT e.dedup_key AS k FROM ai_pet_events e "
+            "WHERE e.member_id = ? AND e.kind = 'checkin' AND e.amount > 0 "
+            "AND COALESCE(e.dedup_key, '') NOT LIKE 'undo:%' "
+            "AND NOT EXISTS (SELECT 1 FROM ai_pet_events u "
+            "                WHERE u.member_id = e.member_id AND u.kind = 'checkin' "
+            "                  AND u.amount < 0 AND u.dedup_key = 'undo:' || e.dedup_key) "
+            "ORDER BY e.created_at DESC LIMIT 1",
+            (str(member_id),),
+        ).fetchone()
+        return str(row["k"]) if row and row["k"] else None
+    except Exception:
+        _LOG.debug("查找可冲正打卡失败", exc_info=True)
+        return None
 
 
 def perform_action(conn, family_id, member_id, kind, dedup_key=None, now=None) -> dict:
@@ -225,6 +291,20 @@ def perform_action(conn, family_id, member_id, kind, dedup_key=None, now=None) -
         dedup = "open_chat:%s" % day                    # 每自然日只给一次
     elif name == "checkin":
         dedup, amount = _checkin_dedup(conn, member_id, day)
+        if amount == 0:
+            # ★ 奖励已满这一次**不进幂等闸门**：否则它占掉的槽位键会在
+            #   「取消一次后再打」时被当成重复而吞掉（白打不给铃）
+            return dict(before, gained=0, message="今天打卡奖励已经拿满啦",
+                        stage_changed=False, replay=False)
+    elif name == "uncheckin":
+        # ★ 取消打卡 ⇒ 冲正（用户 2026-12-12：「我取消打卡居然没有减棉铃」）
+        #   没有可退的（从没打过卡 / 已退过）→ amount=0，什么都不写
+        orig = _find_reversible_checkin(conn, member_id)
+        if not orig:
+            return dict(before, gained=0, message="没有需要退回的打卡奖励",
+                        stage_changed=False, replay=False)
+        dedup = "undo:%s" % orig
+        amount = -1
     else:  # confirm：每条草案一次，前端带草案幂等键；没带才退化成随机键
         amount = 1
         dedup = str(dedup_key or "") or ("confirm:%s" % uuid.uuid4().hex)
@@ -237,11 +317,14 @@ def perform_action(conn, family_id, member_id, kind, dedup_key=None, now=None) -
             _, replay = agent_guard.idempotent(
                 conn, family_id, gate_key, "pet_" + name, {"kind": name})
             if not replay and amount != 0:
+                # 表 CHECK 只认这几种 kind ⇒ 冲正行写成 kind='checkin' + 负数，
+                # 由 dedup_key 的 undo: 前缀标识；台账两条都在，可审计（不静默改历史行）
+                row_kind = "checkin" if name == "uncheckin" else name
                 conn.execute(
                     "INSERT INTO ai_pet_events "
                     "(id, member_id, kind, amount, dedup_key, created_at) "
                     "VALUES (?,?,?,?,?,?)",
-                    (uuid.uuid4().hex, str(member_id), name, amount, dedup, ts),
+                    (uuid.uuid4().hex, str(member_id), row_kind, amount, dedup, ts),
                 )
                 _upsert_state(
                     conn, member_id, shells_delta=amount, ts=ts,
@@ -260,6 +343,8 @@ def perform_action(conn, family_id, member_id, kind, dedup_key=None, now=None) -
         message = "棉棉吃饱了，-5 铃"
     if name == "checkin" and amount == 0:
         message = "今天打卡奖励已经拿满啦"
+    if name == "uncheckin" and replay:
+        message = "这笔打卡之前已经退过了"
     return dict(
         after,
         gained=0 if (replay or amount == 0) else amount,
