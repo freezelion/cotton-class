@@ -22,6 +22,12 @@ import {
   resolvePress,
   suggestionCardsForPage,
 } from '../src/utils/pet-logic.js'
+import {
+  MOOD_IMAGE,
+  stageImage,
+  stageLabel,
+  stageProgressText,
+} from '../src/utils/pet-care.js'
 
 const IMPORTANT = ['sessions_low', 'missed_streak']
 
@@ -139,4 +145,32 @@ test('气泡与今天页旧卡按 kind 互斥，且已消费的不再渲染', ()
   // 双方都无 → 两条都显示；脏输入不抛
   assert.equal(suggestionCardsForPage(items, '', []).length, 2)
   assert.deepEqual(suggestionCardsForPage(null, null, null), [])
+})
+
+// ── S1 成长值：进度文案 / 棉星阶段名 / 阶段图回落 ────────────────
+test('stageProgressText：阶段名 + 10 格进度条 + 天数/门槛', () => {
+  assert.equal(
+    stageProgressText({
+      stage: 'cloud', stage_name: '棉云', days: 12, next_threshold: 18, percent: 60,
+    }),
+    '棉云 ▓▓▓▓▓▓░░░░ 12/18 天',
+  )
+  assert.ok(stageProgressText(null).length > 0)   // 脏输入不抛、有非空文案
+  assert.equal(
+    stageProgressText({ stage: 'star1', stage_name: '棉星 1 阶', days: 90, next_threshold: null }),
+    '已是最高阶 🌟',
+  )
+})
+
+test('stageLabel：棉星 N 阶（含多位数）与普通阶段名', () => {
+  assert.equal(stageLabel('star3'), '棉星 3 阶')
+  assert.equal(stageLabel('star1'), '棉星 1 阶')
+  assert.equal(stageLabel('cloud'), '棉云')
+})
+
+test('stageImage：清单为空时回落 mood 图且结果非空', () => {
+  const img = stageImage('cloud', 'happy')
+  assert.ok(img)                              // 关键断言：不空、不裂图
+  assert.equal(img, MOOD_IMAGE.happy)
+  assert.ok(stageImage('__none__', '__none__')) // 未知 stage/mood 也一定有回落
 })

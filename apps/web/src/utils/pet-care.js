@@ -3,12 +3,18 @@
  *
  * 无 uni / 无 Vue / 无网络：可以直接用 node --test 跑（tools/pet-care.test.mjs）。
  * 图片复用 P0 已有的四张棉棉素材，零新素材；情绪到图片是多对一（饿与困都用 sleep）。
+ * S1 起新增 stageImage（阶段图 + 回落）与 stageProgressText（进度条文案）。
  */
+import { hasStageImage } from '../constants/pet-assets.js'
 
 export const STAGE_LABEL = {
   sprout: '棉苗',
   puff: '棉朵',
   ball: '棉球',
+  cloud: '棉云',
+  fluff: '棉絮',
+  candy: '棉花糖',
+  royal: '棉绒王',
 }
 
 export const MOOD_LABEL = {
@@ -53,7 +59,9 @@ export const MOOD_IMAGE = {
 }
 
 export function stageLabel(stage) {
-  return STAGE_LABEL[String(stage || '')] || STAGE_LABEL.sprout
+  const key = String(stage || '')
+  if (/^star\d+$/.test(key)) return '棉星 ' + key.slice(4) + ' 阶'
+  return STAGE_LABEL[key] || STAGE_LABEL.sprout
 }
 
 export function moodLabel(mood) {
@@ -62,6 +70,32 @@ export function moodLabel(mood) {
 
 export function moodImage(mood) {
   return MOOD_IMAGE[String(mood || '')] || MOOD_IMAGE.smile
+}
+
+/**
+ * 形象两级映射：阶段图优先，未命中静态清单 ⇒ 回落 MOOD_IMAGE（不裂图）。
+ * 命名约定 pet_stage_<stage>_<mood>.webp；清单在 src/constants/pet-assets.js。
+ */
+export function stageImage(stage, mood) {
+  const key = String(mood || '')
+  if (hasStageImage(stage, key)) {
+    return '/static/cotton/pet_stage_' + String(stage || '') + '_' + key + '.webp'
+  }
+  return moodImage(key)
+}
+
+/** 进度条文案（纯函数，便于单测）：棉云 ▓▓▓▓▓░░░░░ 12/18 天。 */
+export function stageProgressText(progress) {
+  const p = progress && typeof progress === 'object' ? progress : {}
+  const name = p.stage_name || stageLabel(p.stage)
+  const next = p.next_threshold
+  if (next === null || next === undefined) return '已是最高阶 🌟'
+  const days = Math.max(0, Number(p.days) || 0)
+  const target = Math.max(days, Number(next) || 0)
+  const pct = Math.max(0, Math.min(100, Number(p.percent) || 0))
+  const filled = Math.max(0, Math.min(10, Math.round(pct * 10 / 100)))
+  return name + ' ' + '▓'.repeat(filled) + '░'.repeat(10 - filled) +
+    ' ' + days + '/' + target + ' 天'
 }
 
 /**
