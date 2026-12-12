@@ -127,6 +127,50 @@ SEED_ITEMS = (
         "desc": "剪得歪歪扭扭，棉棉坚持说这叫艺术。",
         "image": "", "season_tag": "spring_festival",
     },
+    # ── 节日限定补三套（2026-12-13 用户拍板「都做」）：元宵 / 端午 / 中秋 ──
+    #    tag 对齐 server/pet_lunar.FESTIVAL_TAGS：lantern / dragon_boat / mid_autumn
+    {
+        "id": "seed_hat_yuanxiao", "kind": "char", "slot": "hat",
+        "name": "元宵小灯束", "price": 18, "rarity": "rare",
+        "desc": "提着它去猜灯谜，棉棉一次也没猜中过。",
+        "image": "/static/cotton/pet_item_yuanxiao_lantern.webp",
+        "season_tag": "lantern",
+    },
+    {
+        "id": "seed_bg_yuanxiao", "kind": "bg", "slot": "bg",
+        "name": "满堂灯笼夜", "price": 20, "rarity": "rare",
+        "desc": "整屋灯笼，棉棉说走哪儿都像在办喜事。",
+        "image": "/static/cotton/pet_item_yuanxiao_lantern_bg.webp",
+        "season_tag": "lantern",
+    },
+    {
+        "id": "seed_hat_zongzi", "kind": "char", "slot": "hat",
+        "name": "粽叶小帽", "price": 22, "rarity": "rare",
+        "desc": "叶子的味道能留三天，棉棉说这是它身上最贵的气味。",
+        "image": "/static/cotton/pet_item_duanwu_zongzi.webp",
+        "season_tag": "dragon_boat",
+    },
+    {
+        "id": "seed_bg_duanwu", "kind": "bg", "slot": "bg",
+        "name": "端午龙舟水岸", "price": 24, "rarity": "epic",
+        "desc": "它在船上晕船，你在岸上喊加油。",
+        "image": "/static/cotton/pet_item_duanwu_sachet_bg.webp",
+        "season_tag": "dragon_boat",
+    },
+    {
+        "id": "seed_hat_mooncake", "kind": "char", "slot": "hat",
+        "name": "月饼小帽", "price": 26, "rarity": "epic",
+        "desc": "中秋的月亮被它戴歪了，全家人假装没看见。",
+        "image": "/static/cotton/pet_item_zhongqiu_mooncake.webp",
+        "season_tag": "mid_autumn",
+    },
+    {
+        "id": "seed_bg_midautumn", "kind": "bg", "slot": "bg",
+        "name": "月下桂花窗", "price": 28, "rarity": "epic",
+        "desc": "月光洒一地，棉棉说这是它收到过最安静的礼物。",
+        "image": "/static/cotton/pet_item_zhongqiu_moon_bg.webp",
+        "season_tag": "mid_autumn",
+    },
 )
 
 
