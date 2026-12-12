@@ -11,9 +11,11 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 import {
+  BIRTH_COST,
   BUBBLE_INTERVAL_MS,
   DISMISSED_LIMIT,
   addDismissed,
+  birthButton,
   bubbleReady,
   bubbleText,
   defaultPetState,
@@ -21,10 +23,13 @@ import {
   feedbackKindFor,
   feedbackText,
   fallbackFor,
+  hungerHint,
+  isMatureStage,
   mergeFeedback,
   normalizePetState,
   petActionHint,
   petActionReason,
+  petChips,
   pickSuggestion,
   resolvePress,
   shopButton,
@@ -215,6 +220,69 @@ test('反馈类型推断：进阶 / 虚弱 / 重生按前后状态判定', () =>
   assert.equal(feedbackKindFor({ mood: 'smile' }, { mood: 'hungry' }), 'weak')
   assert.equal(feedbackKindFor({ generation: 1 }, { generation: 2 }), 'rebirth')
   assert.equal(feedbackKindFor({ stage: 'sprout' }, { stage: 'sprout' }), '')
+})
+
+// ── S4 生宝宝 / 虚弱 / 多只切换：纯函数 ─────────────────────
+test('S4 虚弱：hunger_state=weak 给常驻提示，不虚弱/脏输入给空串', () => {
+  assert.equal(hungerHint({ hunger_state: 'weak' }), '棉棉有点没力气了，喂喂它吧')
+  assert.equal(hungerHint({ hunger_state: 'ok' }), '')
+  assert.equal(hungerHint(null), '')
+  assert.equal(hungerHint({}), '')
+})
+
+test('S4 生宝宝按钮：未成熟置灰、铃不够置灰带还差N铃、成熟够铃可点', () => {
+  const young = birthButton({ stage: 'cloud', shells: 99 })
+  assert.equal(young.disabled, true)
+  assert.ok(/棉花糖/.test(young.note))
+  const poor = birthButton({ stage: 'candy', shells: 12 })
+  assert.equal(poor.disabled, true)
+  assert.ok(/还差 18 铃/.test(poor.note))
+  const ok = birthButton({ stage: 'royal', shells: BIRTH_COST })
+  assert.equal(ok.disabled, false)
+  assert.ok(ok.label.includes('-30 铃'))
+  const star = birthButton({ stage: 'star2', shells: 50 })
+  assert.equal(star.disabled, false)
+  assert.equal(birthButton(null).disabled, true)
+  assert.equal(birthButton({ shells: 99 }).disabled, true)   // 没阶段 = 未成熟
+})
+
+test('S4 成熟判定：candy / royal / starN 算成熟，其余不算', () => {
+  for (const stage of ['candy', 'royal', 'star1', 'star3']) {
+    assert.equal(isMatureStage(stage), true, stage)
+  }
+  for (const stage of ['sprout', 'puff', 'ball', 'cloud', 'fluff', '', 'candyx']) {
+    assert.equal(isMatureStage(stage), false, stage)
+  }
+})
+
+test('S4 多只切换列表：脏输入回落空数组、字段归一、weak 归一', () => {
+  assert.deepEqual(petChips(null), [])
+  assert.deepEqual(petChips([{}, 42]), [])
+  const chips = petChips([
+    { pet_id: 'main', name: '', stage: 'candy', shells: 30, hunger_state: 'ok', generation: 1 },
+    { pet_id: 'baby-abc', name: '棉棉宝宝', stage: 'sprout', shells: -3, hunger_state: 'weak' },
+  ])
+  assert.equal(chips.length, 2)
+  assert.deepEqual(chips[0], {
+    pet_id: 'main', name: '棉棉', stage: 'candy', shells: 30, weak: false, generation: 1,
+  })
+  assert.equal(chips[1].shells, 0)          // 负数夹紧
+  assert.equal(chips[1].weak, true)
+})
+
+test('S4 反馈语：虚弱 / 重生用拍板文案（温柔不吓唬）', () => {
+  assert.equal(fallbackFor('weak'), '棉棉有点没力气了，喂喂它吧')
+  assert.equal(fallbackFor('rebirth'), '棉棉睡着了，醒来又是小小的棉苗啦')
+})
+
+test('S4 反馈类型：hunger_state 转弱也算 weak（不只看 mood）', () => {
+  assert.equal(feedbackKindFor({ hunger_state: 'ok' }, { hunger_state: 'weak' }), 'weak')
+  assert.equal(feedbackKindFor({ hunger_state: 'weak' }, { hunger_state: 'weak' }), '')
+  // 重生优先于进阶：generation 变了就不再报 evolve
+  assert.equal(
+    feedbackKindFor({ stage: 'candy', generation: 1 }, { stage: 'sprout', generation: 2 }),
+    'rebirth',
+  )
 })
 
 // ── S3 棉铃商店：纯函数（素材回落 / 按钮状态 / 叠图分层）────────

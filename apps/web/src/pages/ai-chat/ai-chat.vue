@@ -266,6 +266,31 @@
       </view>
 
       <view v-if="careOpen" class="page-ai-chat__care-body">
+        <!-- ★ S4 多只一起养：并排头像切换，点谁就把当前宠物切到谁；单只不渲染 -->
+        <view v-if="petChipsList.length > 1" class="page-ai-chat__pets" aria-label="切换棉棉">
+          <view
+            v-for="p in petChipsList"
+            :key="p.pet_id"
+            class="page-ai-chat__pet-chip"
+            :class="{ 'page-ai-chat__pet-chip--on': p.pet_id === currentPetId }"
+            role="button"
+            tabindex="0"
+            :aria-pressed="p.pet_id === currentPetId ? 'true' : 'false'"
+            :aria-label="'切换到 ' + p.name + '，' + p.shells + ' 铃' + (p.weak ? '，有点没力气' : '')"
+            @click="switchPet(p.pet_id)"
+            @keydown="onToolKey(() => switchPet(p.pet_id), $event)"
+          >
+            <image
+              class="page-ai-chat__pet-chip-img"
+              :src="stageImage(p.stage, p.weak ? 'sad' : 'smile')"
+              mode="aspectFit"
+              alt=""
+              aria-hidden="true"
+            />
+            <text class="page-ai-chat__pet-chip-name">{{ p.name }}</text>
+          </view>
+        </view>
+
         <view class="page-ai-chat__care-pet">
           <!-- 可点元素一律 view：长按 400ms 抚摸，键盘 Enter/Space 同样可抚摸 -->
           <view
@@ -322,6 +347,8 @@
             <text class="page-ai-chat__care-today">今天互动 {{ todayInteractions }} 次</text>
             <text class="page-ai-chat__care-count">{{ petShells }} 铃</text>
             <text class="page-ai-chat__care-hint" aria-live="polite">{{ careHint }}</text>
+            <!-- ★ S4 虚弱态常驻提示（配合 sad 形象，不吓唬人） -->
+            <text v-if="weakHint" class="page-ai-chat__care-weak" aria-live="polite">{{ weakHint }}</text>
             <!-- ★ S2：把原来只在 aria-label 里的手势写成可见文字（明示入口） -->
             <text class="u-note page-ai-chat__care-tip">长按抚摸 · 6 小时一次</text>
           </view>
@@ -339,6 +366,18 @@
             @keydown="onFeedKey"
           >{{ feeding ? '喂养中…' : '喂养（-5 铃）' }}</view>
           <text v-if="!canFeed" class="page-ai-chat__care-no">{{ feedHintText }}</text>
+          <!-- ★ S4 生宝宝入口：主角 ≥ 棉花糖才可点；铃不够置灰 +「还差 N 铃」 -->
+          <view
+            class="page-ai-chat__care-feed page-ai-chat__care-birth"
+            :class="{ 'page-ai-chat__care-feed--off': birthBtn.disabled }"
+            role="button"
+            tabindex="0"
+            :aria-disabled="birthBtn.disabled ? 'true' : 'false'"
+            :aria-label="'生个小宝宝，消耗 30 铃' + (birthBtn.note ? '，' + birthBtn.note : '')"
+            @click="onBirth"
+            @keydown="onToolKey(onBirth, $event)"
+          >{{ birthing ? '生宝宝中…' : birthBtn.label }}</view>
+          <text v-if="birthBtn.note" class="page-ai-chat__care-no">{{ birthBtn.note }}</text>
         </view>
 
         <!-- ── ★ S3 棉铃商店：养成面板内展开，不新开页面 ── -->
@@ -499,7 +538,7 @@
 <script>
 import {
   apiAgentConfirm, apiConfirmIntent, apiDraftIntent, apiGetPetState, apiMe, apiPetAction,
-  apiPetShopBuy, apiPetShopEquip, apiPetShopUnequip, apiGetPetShop,
+  apiPetBirth, apiPetShopBuy, apiPetShopEquip, apiPetShopUnequip, apiGetPetShop,
   apiTranscribeAudio,
 } from '../../api/index.js'
 import {
@@ -513,7 +552,8 @@ import {
   selectableMembers, memberSelected, toggleMember, memberHintText,
   roamSpot, roamDelay, travelMs, moveAction, restAction, facingOf, ocrNotice, degradedReply, replyText,
 } from '../../utils/ai-chat-logic.js'
-import { fallbackFor, feedbackKindFor, petActionHint, equippedLayers, shopButton, shopItemImage } from '../../utils/pet-logic.js'
+import { fallbackFor, feedbackKindFor, petActionHint, equippedLayers, shopButton, shopItemImage,
+  birthButton, hungerHint, petChips } from '../../utils/pet-logic.js'
 import { PET_ITEM_SLOTS } from '../../constants/pet-assets.js'
 import { createFeedbackSink } from '../../utils/pet-suggestions.js'
 import { chooseCompressedImageBase64 } from '../../utils/image.js'
@@ -569,6 +609,9 @@ export default {
       shopOpen: false,        // 养成面板内展开（不新开页面）
       shopItems: [],          // 本周上架（含 owned / equipped 标记）
       shopBusy: '',           // 正在操作的商品 id（防重复点击）
+      // ── 生宝宝 / 多只切换（S4）──
+      currentPetId: 'main',   // 当前宠物：所有操作（喂/摸/看状态）都作用于它
+      birthing: false,        // 生宝宝请求进行中（防连点）
     }
   },
   computed: {
@@ -690,7 +733,24 @@ export default {
       return moodName(this.tmpMood || this.petData.mood)
     },
     careImage() {
-      return stageImage(this.petData.stage, this.tmpMood || this.petData.mood)
+      const mood = this.tmpMood || this.petData.mood
+      // ★ S4 虚弱态：换 sad 形象（复用现有 mood 图，不新素材）；一次性表情优先
+      if (!this.tmpMood && this.petData.hunger_state === 'weak') {
+        return stageImage(this.petData.stage, 'sad')
+      }
+      return stageImage(this.petData.stage, mood)
+    },
+    /** ★ S4 多只切换列表（脏数据在 petChips 里归一）。 */
+    petChipsList() {
+      return petChips(this.petData && this.petData.pets)
+    },
+    /** ★ S4 虚弱态常驻提示（不虚弱 = 空串不渲染）。 */
+    weakHint() {
+      return hungerHint(this.petData)
+    },
+    /** ★ S4 生宝宝按钮：未成熟/铃不够置灰并带原因。 */
+    birthBtn() {
+      return birthButton(this.petData)
     },
     /** S1 成长数据全部来自 /api/pet/state，这里只读不另算（不新建事实源）。 */
     growthText() {
@@ -875,11 +935,45 @@ export default {
         this._stageTimer = 0
       }, 2200)
     },
-    /** 静默读状态：失败保持上一次值，不弹错、不转圈。 */
+    /** 静默读状态：失败保持上一次值，不弹错、不转圈。★ S4：读当前宠物。 */
     loadPetState() {
-      return apiGetPetState()
+      return apiGetPetState({ pet_id: this.currentPetId })
         .then((res) => this.applyPetData(res && res.data))
         .catch(() => {})
+    },
+    /** ★ S4 切换当前宠物：点头像切谁，喂/摸/生宝宝都作用于它。 */
+    switchPet(petId) {
+      const pid = String(petId || 'main')
+      if (!pid || pid === this.currentPetId) return
+      this.currentPetId = pid
+      // 换宠物重置基线：不让上一只的阶段/代数在这里误触发进阶/重生浮层
+      this._stagePrimed = false
+      this.careHint = ''
+      this.loadPetState()
+    },
+    /** ★ S4 生宝宝：30 铃；不满足条件置灰但点了必须给原因（不许没反应）。 */
+    onBirth() {
+      if (this.birthing) return
+      if (this.birthBtn.disabled) {
+        this.careHint = this.birthBtn.note || '还不能生宝宝'
+        return
+      }
+      this.birthing = true
+      this.careHint = '棉棉在准备迎接宝宝…'
+      return apiPetBirth({ pet_id: this.currentPetId })
+        .then((res) => {
+          const data = res && res.data ? res.data : {}
+          if (data.shells !== undefined && data.shells !== null) {
+            this.applyPetData({ shells: data.shells })   // 铃数字立刻可见
+          }
+          this.careHint = String(data.message || '棉棉宝宝出生啦')
+          return this.loadPetState()                     // 宝宝出现在切换条里
+        })
+        .catch((err) => {
+          // 后端 error 原文（如「还差 N 铃」）直接进面板提示，不弹 toast
+          this.careHint = (err && err.message) || '没生出来，歇会儿再试'
+        })
+        .finally(() => { this.birthing = false })
     },
     /** 家庭成员名单：草案卡上做成员 chip 直选（家长不是上课对象，后端过滤）。 */
     loadFamilyMembers() {
@@ -935,9 +1029,11 @@ export default {
       card.draft = Object.assign({}, draft, { enrolledIds: next })
       card.error = ''
     },
-    /** 静默上报互动：confirm 带草案幂等键，避免重试重复给铃。 */
+    /** 静默上报互动：confirm 带草案幂等键，避免重试重复给铃。★ S4：作用于当前宠物。 */
     reportInteraction(kind, dedupKey) {
-      const body = dedupKey ? { kind: kind, dedup_key: dedupKey } : { kind: kind }
+      const body = dedupKey
+        ? { kind: kind, dedup_key: dedupKey, pet_id: this.currentPetId }
+        : { kind: kind, pet_id: this.currentPetId }
       return apiPetAction(body)
         .then((res) => {
           this.applyPetData(res && res.data)
@@ -998,7 +1094,7 @@ export default {
       this.petHop()
       this.flashMood('happy', 1600)        // ★ S2：抚摸形象换成 happy
       this.careHint = fallbackFor('pet')   // 预置文案立刻显示，不等 LLM
-      return apiPetAction({ kind: 'pet' })
+      return apiPetAction({ kind: 'pet', pet_id: this.currentPetId })
         .then((res) => {
           const data = res && res.data
           this.applyPetData(data)
@@ -1021,7 +1117,7 @@ export default {
       this.feeding = true
       this.flashMood('celebrate', 2000)
       this.careHint = fallbackFor('feed')  // 预置文案立刻显示，不等 LLM
-      return apiPetAction({ kind: 'feed' })
+      return apiPetAction({ kind: 'feed', pet_id: this.currentPetId })
         .then((res) => {
           const data = res && res.data
           this.applyPetData(data)
@@ -2414,9 +2510,62 @@ export default {
   color: var(--cc-text-2);
 }
 
+/* ── ★ S4 虚弱态常驻提示：跟 care-hint 同字号，但用警示色（温和、不吓唬） ── */
+.page-ai-chat__care-weak {
+  font-size: var(--cc-fs-note);
+  font-weight: 600;
+  color: var(--cc-warn, #b4632a);
+  word-break: break-word;
+}
+
+/* ── ★ S4 多只切换：并排小头像，点谁切谁（单只时整条不渲染） ── */
+.page-ai-chat__pets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--cc-s-2);
+  margin-bottom: var(--cc-s-3);
+}
+
+.page-ai-chat__pet-chip {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 56px;
+  padding: var(--cc-s-1) var(--cc-s-2);
+  border: 1px solid var(--cc-line);
+  border-radius: var(--cc-r-sm);
+  cursor: pointer;
+}
+
+.page-ai-chat__pet-chip--on {
+  border-color: var(--cc-primary);
+  background-color: var(--cc-primary-soft);
+}
+
+.page-ai-chat__pet-chip-img {
+  width: 40px;
+  height: 40px;
+}
+
+.page-ai-chat__pet-chip-name {
+  max-width: 72px;
+  font-size: var(--cc-fs-badge);
+  color: var(--cc-text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.page-ai-chat__pet-chip:focus-visible {
+  outline: 2px solid var(--cc-primary);
+  outline-offset: 2px;
+}
+
 .page-ai-chat__care-head:focus-visible,
 .page-ai-chat__care-tap:focus-visible,
-.page-ai-chat__care-feed:focus-visible {
+.page-ai-chat__care-feed:focus-visible,
+.page-ai-chat__pet-chip:focus-visible {
   outline: 2px solid var(--cc-primary);
   outline-offset: 2px;
 }
