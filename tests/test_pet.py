@@ -306,3 +306,55 @@ def test_route_swallows_internal_exception(monkeypatch, client, register, login)
     resp = client.post("/api/pet/action", json={"kind": "feed"}, headers=headers)
     assert resp.status_code == 200
     assert resp.json()["data"] == pet.default_state()
+
+
+# ── ★ 2026-12-12 用户反馈：「我取消打卡居然没有减棉铃」──────────────
+def _act(client, headers, kind):
+    return client.post("/api/pet/action", json={"kind": kind}, headers=headers).json()["data"]
+
+
+def _shells(client, headers):
+    return client.get("/api/pet/state", headers=headers).json()["data"]["shells"]
+
+
+def test_uncheckin_returns_the_bell(client, register, login):
+    """打卡给 1 铃，取消打卡必须退回 1 铃（净变化 = 0）。"""
+    register()
+    headers = auth_headers(login())
+    assert _act(client, headers, "checkin")["gained"] == 1
+    mid = _shells(client, headers)
+    assert _act(client, headers, "uncheckin")["gained"] == -1
+    assert _shells(client, headers) == mid - 1
+
+
+def test_uncheckin_twice_only_reverses_once(client, register, login):
+    """退过就不能再退（没有可冲正的行时不再扣第二次）。"""
+    register(); headers = auth_headers(login())
+    _act(client, headers, "checkin")
+    assert _act(client, headers, "uncheckin")["gained"] == -1
+    assert _act(client, headers, "uncheckin")["gained"] == 0
+
+
+def test_uncheckin_without_checkin_is_silent(client, register, login):
+    """从没打过卡就点取消 ⇒ 不扣成负数、不写流水。"""
+    register(); headers = auth_headers(login())
+    assert _act(client, headers, "uncheckin")["gained"] == 0
+    assert _shells(client, headers) == 0
+
+
+def test_recheckin_after_cancel_still_earns(client, register, login):
+    """★ 取消后再打一次必须还能拿铃（槽位编号不能复用，否则幂等闸门会吞掉）。"""
+    register(); headers = auth_headers(login())
+    assert _act(client, headers, "checkin")["gained"] == 1
+    assert _act(client, headers, "uncheckin")["gained"] == -1
+    assert _act(client, headers, "checkin")["gained"] == 1
+
+
+def test_cancel_frees_the_daily_slot(client, register, login):
+    """上限按**净得数**算：打 3 次退 1 次 ⇒ 还能再打 1 次；刷打刷撤拿不到第 4 颗。"""
+    register(); headers = auth_headers(login())
+    gains = [_act(client, headers, "checkin")["gained"] for _ in range(4)]
+    assert gains == [1, 1, 1, 0]
+    _act(client, headers, "uncheckin")
+    assert _act(client, headers, "checkin")["gained"] == 1
+    assert _act(client, headers, "checkin")["gained"] == 0
