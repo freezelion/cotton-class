@@ -24,10 +24,42 @@
         tabindex="0"
         :aria-label="ttsOn ? '🔊 朗读已开，点一下关闭' : '🔇 朗读已关，点一下打开'"
         @click="toggleTts"
+        @longpress="openVoicePanel"
         @keydown="onToolKey(toggleTts, $event)"
       >{{ ttsOn ? '🔊' : '🔇' }}</view>
     </view>
     <!-- #endif -->
+
+    <!--
+      ★ 2026-12-12 用户原话「语音虽然是女生但是有些成熟，有其他选择吗？」：
+      **长按喇叭**打开音色选择（列出系统里的中文音色，可试听，选中即记忆）。
+      点一下喇叭仍是开/关；不与既有手势冲突。
+    -->
+    <view v-if="showVoicePanel" class="page-ai-chat__voice-mask" @click="showVoicePanel = false">
+      <view class="page-ai-chat__voice-panel" @click.stop>
+        <text class="page-ai-chat__voice-title">选一个声音</text>
+        <text class="page-ai-chat__voice-hint">长按喇叭可以再打开这里；点一条试听</text>
+        <scroll-view scroll-y class="page-ai-chat__voice-list">
+          <view
+            v-for="v in voices"
+            :key="v.uri"
+            class="page-ai-chat__voice-item"
+            :class="{ 'page-ai-chat__voice-item--on': v.name === voiceName }"
+            role="button"
+            tabindex="0"
+            @click="pickVoice(v)"
+            @keydown="onToolKey(pickVoice, $event, v)"
+          >
+            <text class="page-ai-chat__voice-name">{{ v.name }}</text>
+            <text class="page-ai-chat__voice-lang">{{ v.lang }}</text>
+          </view>
+          <text v-if="!voices.length" class="page-ai-chat__voice-empty">
+            这台设备没有可用的中文语音
+          </text>
+        </scroll-view>
+        <view class="page-ai-chat__voice-close" role="button" tabindex="0" @click="showVoicePanel = false">知道了</view>
+      </view>
+    </view>
 
     <!-- ── 头部：棉棉 + AI 助手 + 退出 ─────────────────────── -->
     <view class="u-hero page-ai-chat__hero">
@@ -60,7 +92,6 @@
         <!-- #ifndef H5 -->
         <text class="u-hero__title">AI 助手</text>
         <!-- #endif -->
-        <text class="u-hero__sub">棉棉帮你把一句话变成草案</text>
         <text v-if="context" class="page-ai-chat__context">{{ context }}</text>
       </view>
       <!--
@@ -77,7 +108,11 @@
         <view class="page-ai-chat__thinking" :class="'page-ai-chat__thinking--' + thinkingStyle">
           <text class="page-ai-chat__thinking-text">{{ thinkingText }}</text>
         </view>
-        <view class="page-ai-chat__think-tail" aria-hidden="true"></view>
+        <view
+          class="page-ai-chat__think-tail"
+          :class="'page-ai-chat__think-tail--' + tailSide"
+          aria-hidden="true"
+        ></view>
       </view>
       <!--
         ★ 2026-12-12（用户原话「小喇叭放到顶部=最顶部的绿色区域」）：
@@ -376,7 +411,7 @@ import {
 import { chooseCompressedImageBase64 } from '../../utils/image.js'
 import { isRecording, startRecording, stopRecording } from '../../utils/recorder.js'
 import { auth, verifyPin } from '../../stores/auth.js'
-import { speak, stopSpeaking, isSpeaking, saveTtsSetting, loadTtsSetting } from '../../utils/tts.js'
+import { speak, stopSpeaking, isSpeaking, saveTtsSetting, loadTtsSetting, listVoices, loadVoice, saveVoice } from '../../utils/tts.js'
 
 export default {
   name: 'AiChat',
@@ -388,7 +423,11 @@ export default {
       drafting: false,
       thinking: false,         // ★ 等待时的思考状态
       thinkingStyle: 'dots',   // 多套思考动画（dots / wave / paws）
+      thinkingIdx: 0,          // ★ 等待语随机索引（computed 有缓存 ⇒ 提前抽好）
       ttsOn: true,             // ★ 朗读开关（默认开，状态记在本地）
+      voiceName: '',           // ★ 选中的音色（记本地）
+      voices: [],              // ★ 系统可用的中文音色
+      showVoicePanel: false,   // 音色选择面板
       pinPending: null,        // §18：写操作前的 PIN 闸门
       pinMemberId: '',         // 以谁的身份操作（PIN 的意义就是确定是谁）
       pinInput: '',
@@ -448,25 +487,52 @@ export default {
       return list
     },
 
-    /**
-     * 思考气泡**跟着棉棉走**：与角色同一 left 坐标（角色宽 76px，取中心）、
-     * 同一 transition-duration/linear ⇒ 角色挪、气泡挪，不会脱节。
-     * 左右夹在 16–62% 防气泡探出 banner（短文本半宽约 60px）。
-     */
-    thinkBubbleStyle() {
-      const x = Math.min(Math.max(Number(this.roamX) || 12, 16), 62)
-      return 'left: calc(' + x + '% + 38px); transition-duration: ' +
-        (Number(this.roamDur) || 900) + 'ms;'
+    /** 尾巴靠哪边：气泡甩到左边 ⇒ 尾巴在右下（朝角色）。 */
+    tailSide() {
+      return (Number(this.roamX) || 12) > 50 ? 'right' : 'left'
     },
 
-    /** 思考动画文案（几套轮换，减少等待枯燥）。 */
+    /**
+     * 思考气泡**贴在棉棉侧上方**（用户 2026-12-12：「在侧面或者斜上方显示是不是更加符合卡通形象」）。
+     * · 锚点 = 角色中心（roamX% + 角色半宽 38px）
+     * · 偏移：角色偏右 → 气泡在**右上**；偏左 → **左上**（别探出屏幕）
+     * · 尾巴在气泡下缘**朝向角色**的那一侧（右下 / 左下）
+     * · transition 与角色同步（left+top 同源、同 duration、linear）⇒ 真的贴着走
+     */
+    thinkBubbleStyle() {
+      const x = Number(this.roamX) || 12
+      const dur = Number(this.roamDur) || 900
+      const anchor = 'calc(' + x + '% + 38px)'
+      // 角色在右半边就把气泡甩到左边，避免出界
+      const toLeft = x > 50
+      const dx = toLeft ? -78 : 78        // 相对角色中心的水平偏移
+      const dy = -14                      // 斜上方：气泡底比角色顶高一点
+      return 'left: calc(' + anchor + ' + ' + dx + 'px); top: calc(' + dy + 'px);' +
+        ' transition-duration: ' + dur + 'ms;'
+    },
+
+    /**
+     * 思考动画文案：**多套随机**（用户 2026-12-12：「等待语要丰富一些」）。
+     * ⚠️ computed 有缓存 ⇒ 随机结果**不能**在这里算，改为 startThinking 时抽好存 data。
+     */
     thinkingText() {
       const map = {
-        dots: '棉棉正在想…',
-        wave: '让我看看…',
-        paws: '小爪子扒拉中…',
+        dots: [
+          '棉棉正在想…', '让我想想…', '在理一理思路…', '稍等一下下…', '我在认真想哦…',
+          '脑袋转呀转…', '让我捋一捋…', '马上就好…', '认真想一下…', '别催我嘛…',
+        ],
+        wave: [
+          '让我看看…', '嗯…我想想看…', '别急，我琢磨琢磨…', '马上就好啦…', '这就来看…',
+          '我瞅瞅看…', '等我想想…', '待会儿告诉你…', '咕…想一下…', '正在看呢…',
+        ],
+        paws: [
+          '小爪子扒拉中…', '翻翻小本本…', '唔…在找线索…', '蹬蹬腿，找找看…', '等我扒拉出答案…',
+          '爪子动一动…', '翻个页看看…', '一边扒拉一边想…', '找找在哪儿…', '马上就扒拉好…',
+        ],
       }
-      return map[this.thinkingStyle] || map.dots
+      const arr = map[this.thinkingStyle] || map.dots
+      const idx = Number(this.thinkingIdx) || 0
+      return arr[idx % arr.length]
     },
 
 
@@ -522,6 +588,7 @@ export default {
   },
   onLoad(options) {
     this.ttsOn = loadTtsSetting()      // ★ 记住上次的朗读开关
+    this.voiceName = loadVoice()        // ★ 记住上次的音色
     const from = (options && options.from) || ''
     if (from === 'classes') {
       this.context = '来自班级页 · 说一句或拍张课表'
@@ -855,10 +922,35 @@ export default {
       if (!this.ttsOn) stopSpeaking()
     },
 
+    /** 长按喇叭 → 打开音色面板（列出系统中文音色）。 */
+    openVoicePanel() {
+      this.voices = listVoices()
+      this.voiceName = loadVoice()
+      this.showVoicePanel = true
+      // Chrome 首次 getVoices() 可能为空，voiceschanged 之后才有 → 补一次
+      if (!this.voices.length && typeof window !== 'undefined' &&
+          window.speechSynthesis && typeof window.speechSynthesis.addEventListener === 'function') {
+        const once = () => {
+          window.speechSynthesis.removeEventListener('voiceschanged', once)
+          this.voices = listVoices()
+        }
+        window.speechSynthesis.addEventListener('voiceschanged', once)
+      }
+    },
+
+    /** 选音色：试听一下并记住（下次朗读就用它）。 */
+    pickVoice(v) {
+      if (!v) return
+      this.voiceName = v.name
+      saveVoice(v.name)
+      speak('你好，我是棉棉', { voice: v.name })
+    },
+
     /** 开始思考：多套动画随机挑一套（减少等待枯燥）。 */
     startThinking() {
       const styles = ['dots', 'wave', 'paws']
       this.thinkingStyle = styles[Math.floor(Math.random() * styles.length)]
+      this.thinkingIdx = Math.floor(Math.random() * 30)   // ★ 每条等待语都换一句
       this.thinking = true
     },
 
@@ -992,7 +1084,7 @@ export default {
         }
         // ★ §15 LLM 优先：模型回话（action=reply）⇒ 直接显示它的话，不出草案卡
         const reply = replyText(draft)
-        if (reply && this.ttsOn) { speak(reply) }   // ★ 自动朗读
+        if (reply && this.ttsOn) { speak(reply, { voice: this.voiceName }) }   // ★ 自动朗读（用选中的音色）
         if (reply) {
           this.pushMessage('ai', 'text', { text: reply })
           return
@@ -1311,30 +1403,126 @@ export default {
   position: absolute;
   top: 12px;
   z-index: 3;
-  transform: translateX(-50%);
+  transform: translateX(-50%);   /* ★ left 给的是气泡**中心**（与角色中心同一坐标系） */
   background-color: #fffdf7;
   border: 3px solid var(--cc-primary-deep);
   border-radius: 16px;
   padding: 3px 12px 5px;
   box-shadow: 0 3px 0 rgba(31, 122, 107, 0.22);
-  transition-property: left;
+  transition-property: left, top;
   transition-timing-function: linear;
   pointer-events: none;
-  max-width: 70%;
+  max-width: 62%;
+  white-space: nowrap;
 }
 
+/* 尾巴在气泡下缘、**朝角色那一侧**（CSS 变量由 JS 决定左右） */
 .page-ai-chat__think-tail {
   position: absolute;
-  left: 50%;
   bottom: -9px;
   width: 13px;
   height: 13px;
-  margin-left: -7px;
   background-color: #fffdf7;
   border-right: 3px solid var(--cc-primary-deep);
   border-bottom: 3px solid var(--cc-primary-deep);
   border-bottom-right-radius: 4px;
   transform: rotate(45deg);
+}
+
+.page-ai-chat__think-tail--left {
+  left: 16px;
+}
+
+.page-ai-chat__think-tail--right {
+  right: 16px;
+}
+
+/* ── 音色选择面板（长按喇叭打开）───────────────────────────── */
+.page-ai-chat__voice-mask {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  z-index: 30;
+  background-color: rgba(0, 0, 0, 0.35);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.page-ai-chat__voice-panel {
+  width: 100%;
+  max-width: 520px;
+  box-sizing: border-box;
+  padding: var(--cc-s-3);
+  border-top-left-radius: 20px;
+  border-top-right-radius: 20px;
+  background-color: #fffdf7;
+  padding-bottom: calc(var(--cc-s-3) + env(safe-area-inset-bottom));
+}
+
+.page-ai-chat__voice-title {
+  display: block;
+  font-size: var(--cc-fs-lead);
+  font-weight: 600;
+  color: var(--cc-text);
+}
+
+.page-ai-chat__voice-hint {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--cc-fs-sm);
+  color: var(--cc-text-muted);
+}
+
+.page-ai-chat__voice-list {
+  max-height: 46vh;
+  margin-top: var(--cc-s-2);
+}
+
+.page-ai-chat__voice-item {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--cc-tap-md);
+  padding: var(--cc-s-2);
+  border-bottom: 1px solid rgba(31, 122, 107, 0.14);
+}
+
+.page-ai-chat__voice-item--on {
+  background-color: var(--cc-primary-soft);
+}
+
+.page-ai-chat__voice-name {
+  font-size: var(--cc-fs-body);
+  color: var(--cc-text);
+}
+
+.page-ai-chat__voice-lang {
+  font-size: var(--cc-fs-sm);
+  color: var(--cc-text-muted);
+}
+
+.page-ai-chat__voice-empty {
+  display: block;
+  padding: var(--cc-s-3) 0;
+  font-size: var(--cc-fs-body);
+  color: var(--cc-text-muted);
+  text-align: center;
+}
+
+.page-ai-chat__voice-close {
+  margin-top: var(--cc-s-2);
+  min-height: var(--cc-tap-md);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--cc-r-md);
+  background-color: var(--cc-primary);
+  color: #fff;
+  font-size: var(--cc-fs-body);
 }
 
 .page-ai-chat__speaker {
