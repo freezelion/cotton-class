@@ -496,9 +496,11 @@ export default {
       return list
     },
 
-    /** 尾巴靠哪边：气泡甩到左边 ⇒ 尾巴在右下（朝角色）。 */
+    /** 尾巴靠哪边：气泡甩到左边 ⇒ 尾巴在右下（朝角色）。与 thinkBubbleStyle 同口径。 */
     tailSide() {
-      return (Number(this.roamX) || 12) > 50 ? 'right' : 'left'
+      const HERO_W = 390
+      const petCx = ((Number(this.roamX) || 12) / 100) * HERO_W + 38
+      return petCx > HERO_W / 2 ? 'right' : 'left'
     },
 
     /**
@@ -509,14 +511,25 @@ export default {
      * · transition 与角色同步（left+top 同源、同 duration、linear）⇒ 真的贴着走
      */
     thinkBubbleStyle() {
-      const x = Number(this.roamX) || 12
       const dur = Number(this.roamDur) || 900
-      const anchor = 'calc(' + x + '% + 38px)'
-      // 角色在右半边就把气泡甩到左边，避免出界
-      const toLeft = x > 50
-      const dx = toLeft ? -78 : 78        // 相对角色中心的水平偏移
-      const dy = -14                      // 斜上方：气泡底比角色顶高一点
-      return 'left: calc(' + anchor + ' + ' + dx + 'px); top: calc(' + dy + 'px);' +
+      const rawX = Number(this.roamX) || 12
+      const HERO_W = 390            // hero 宽 ≈ 屏宽（H5 手机）
+      const PET_HALF = 38          // 角色半宽
+      // 角色中心（px）
+      const petCx = (rawX / 100) * HERO_W + PET_HALF
+      // 角色在右半边 ⇒ 气泡甩到左边（尾巴朝右下）
+      const toLeft = petCx > HERO_W / 2
+      const side = toLeft ? -84 : 84
+      // 气泡中心夹在 [118, 屏宽-118]：气泡半宽最大 ≈120 ⇒ 不出屏
+      const cx = Math.min(Math.max(petCx + side, 118), HERO_W - 118)
+      // ★ 纵向（**hero 内坐标**，hero 顶 = 页面绿条底 44）：
+      //   绿条 ⇒ top ≥ 12（否则钻到绿条底下看不见）
+      //   角色顶（hero 内约 55，气泡高 38）⇒ top ≤ 17 才不遮头顶
+      //   ⇒ 取 14：气泡 [44+14 .. 44+14+38] = [58..96]？实测角色顶 87 ⇒ 气泡底 96 会压 9px
+      //   ⇒ 实测校准：hero 顶 32、气泡 top 需 ≥ 44（绿条底）⇒ hero 内 12；
+      //     角色顶 87 ⇒ 气泡底 ≤ 87 ⇒ top ≤ 49 视口 = hero 内 17。取 hero 内 14。
+      const dy = 14
+      return 'left: ' + Math.round(cx) + 'px; top: ' + dy + 'px;' +
         ' transition-duration: ' + dur + 'ms;'
     },
 
@@ -1215,7 +1228,9 @@ export default {
      ⇒ 背景图**铺满整条 title**（静止，不跟着角色跑）；角色**单独在条上左右活动**。 ── */
 .page-ai-chat__hero {
   position: relative;
-  min-height: 132px;         /* title 条高度：给角色一条横向跑道 */
+  min-height: 156px;         /* title 条高度：给角色一条横向跑道
+                                ★ 加高到 156：绿条(44) + 思考气泡(38+间距) + 角色(98) 才排得下，
+                                  否则气泡必然压住角色头顶（用户「气泡太高了，看不见了」） */
   padding-right: 44px;       /* 给 × 退出按钮留位 */
   overflow: hidden;           /* 背景与角色都不许溢出条 */
   border-radius: var(--cc-r-lg);
@@ -1422,7 +1437,7 @@ export default {
 /* top:12 ⇒ 气泡下沿轻搭在角色头顶（尾巴指向头），不再整块压住角色 */
 .page-ai-chat__think-bubble {
   position: absolute;
-  top: 12px;
+  top: 19px;
   z-index: 3;
   transform: translateX(-50%);   /* ★ left 给的是气泡**中心**（与角色中心同一坐标系） */
   background-color: #fffdf7;
@@ -1433,8 +1448,11 @@ export default {
   transition-property: left, top;
   transition-timing-function: linear;
   pointer-events: none;
-  max-width: 62%;
+  /* ★ 不换行：被压窄会竖排成一条（用户「太高了」）⇒ 给足最小宽度并 nowrap */
   white-space: nowrap;
+  max-width: none;
+  min-width: 92px;
+  max-width: min(62vw, 240px);
 }
 
 /* 尾巴在气泡下缘、**朝角色那一侧**（CSS 变量由 JS 决定左右） */
@@ -1577,6 +1595,7 @@ export default {
 .page-ai-chat__thinking-text {
   font-size: var(--cc-fs-body);
   color: var(--cc-text-muted);
+  white-space: nowrap;      /* ★ 不许换行：换行会让气泡高出一截（用户「太高了」） */
 }
 
 .page-ai-chat__thinking::after {
