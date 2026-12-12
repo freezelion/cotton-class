@@ -1,4 +1,4 @@
-"""宠物养成路由（116 / P2）：state / action / events 三个端点。
+"""宠物养成路由（116 / P2）：state / action / events + 棉铃商店（S3）五个端点。
 
 硬约束（任务书 §1.2 / §2.2）：
   1. `ctx=Depends(deps.current_family)` 必须带；三个端点都不进 PUBLIC_API_PATHS，
@@ -13,7 +13,8 @@ import time
 
 from fastapi import APIRouter, Body, Depends
 
-from . import agent_guard, auth, db, deps, pet, pet_persona, pet_say
+from . import agent_guard, auth, db, deps, pet, pet_persona, pet_say, pet_shop
+from .helpers import ApiError
 
 _LOG = logging.getLogger(__name__)
 
