@@ -1110,7 +1110,10 @@ export default {
       if (this.petting) return            // 请求进行中防连点
       this.petting = true
       this.petHop()
-      this.flashMood('happy', 1600)        // ★ S2：抚摸形象换成 happy
+      this.flashMood('surprise', 1600)     // ★ 2026-12-13：抚摸换 surprise（受宠若惊）
+                                          //   原来用 happy，但 happy 是「今日有互动」的常态表情，
+                                          //   摸一下和没摸长得一样 ⇒ 抚摸的即时反馈看不出来。
+                                          //   surprise 专门表示「刚被碰到」。
       this.careHint = fallbackFor('pet')   // 预置文案立刻显示，不等 LLM
       return apiPetAction({ kind: 'pet', pet_id: this.currentPetId })
         .then((res) => {

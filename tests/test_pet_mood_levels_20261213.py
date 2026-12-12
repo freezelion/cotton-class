@@ -43,6 +43,27 @@ def test_mood_surprise_right_after_petting(db_env):
         conn.close()
 
 
+def test_pet_action_writes_event_even_when_shells_dedup(db_env):
+    """★ 抚摸在 6 小时窗内不给铃，但**每次都写事件** ⇒ 情绪能变 surprise。
+
+    这是 2026-12-13 线上实测发现的问题：原来 replay 时整条事件不写，
+    摸完服务端情绪还是老的，用户看不到「摸过了」。
+    """
+    now = time.time()
+    conn = db.connect()
+    try:
+        pet.perform_action(conn, "fam", "m-pet2", "pet", now=now)
+        assert pet.mood_of(conn, "m-pet2", now) == "surprise"
+        # 同一窗口再摸：铃不给（shells 仍 1），但事件照写 ⇒ 情绪仍是 surprise
+        pet.perform_action(conn, "fam", "m-pet2", "pet", now=now + 60)
+        state = pet.state_data(conn, "m-pet2", now + 60)
+        assert state["shells"] == 1
+        assert state["today_interactions"] == 1     # 次数按 dedup 去重
+        assert pet.mood_of(conn, "m-pet2", now + 60) == "surprise"
+    finally:
+        conn.close()
+
+
 def test_mood_wink_after_three_interactions_today(db_env):
     """今日互动 ≥3 次 ⇒ wink；只有 1 次 ⇒ happy。"""
     now = time.time()

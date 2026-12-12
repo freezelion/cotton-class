@@ -129,8 +129,15 @@ def test_mood_priority(db_env):
         conn.close()
 
 
-# ── 6. 给铃去重：同一 dedup_key 连打 5 次只计一次 ──────
+# ── 6. 给铃去重：同一 dedup_key 连打 5 次只给一次铃 ──────
 def test_same_dedup_key_counts_once(db_env):
+    """同一 6 小时窗口连摸 5 次：**铃只给 1 次**（不刷铃）。
+
+    ★ 2026-12-13 事件行数从 1 变成 5：现在每次抚摸都写一行事件（amount=0），
+      这样服务端情绪能感知「刚被摸过」（surprise）。
+      不变的契约：① 铃只给一次 ② 互动**次数**按 dedup 去重后仍是 1。
+      事件行数变多 = 时间线更完整，不是刷铃。
+    """
     now = time.time()
     conn = db.connect()
     try:
@@ -138,11 +145,16 @@ def test_same_dedup_key_counts_once(db_env):
             result = pet.perform_action(conn, "fam", "m-pet", "pet", now=now)
         assert result["gained"] == 0            # 后 4 次是回放，不再给铃
         state = pet.state_data(conn, "m-pet", now)
-        assert state["shells"] == 1
+        assert state["shells"] == 1             # ★ 铃只给一次（真契约）
+        assert state["today_interactions"] == 1  # ★ 互动次数按 dedup 去重后仍是 1
         rows = conn.execute(
             "SELECT COUNT(*) AS n FROM ai_pet_events "
+            "WHERE member_id = 'm-pet' AND kind = 'pet' AND amount > 0").fetchone()
+        assert rows["n"] == 1                   # ★ 给铃的行只有 1 条
+        allrows = conn.execute(
+            "SELECT COUNT(*) AS n FROM ai_pet_events "
             "WHERE member_id = 'm-pet' AND kind = 'pet'").fetchone()
-        assert rows["n"] == 1
+        assert allrows["n"] == 5                # 时间线：5 次触摸都有行
     finally:
         conn.close()
 
