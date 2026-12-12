@@ -335,6 +335,76 @@ def create_manual_session(family_id, class_id, plan_date, plan_time, note=None,
     return get_session(family_id, session_id)
 
 
+ONEOFF_NOTE_PREFIX = "临时课专用班"     # 标记「为一次临时课自动建的班」，不排课
+
+
+def create_oneoff_session(family_id, class_name, plan_date, plan_time,
+                          duration_min=None, member_ids=None, note=None):
+    """为**不在任何班级里的临时课**（如「临时数学辅导」）一次事务建好：
+    一个不排课的班级 + 一节临时课（用户反馈 #6，方案 2）。
+
+    · 班级 `weekday_mask=0`（排课生成器不碰）、`mode='unlimited'`（不消耗课时额度）
+    · 成员全员 `enrolled_student_ids = 上课人`，所以 create_manual_session 的
+      E_NOT_ENROLLED 校验自然通过（复用既有实现，不另写一套）
+    · note 带固定前缀 ⇒ 班级列表能看出这是临时课自动建的，不误当正式班
+    · 班级与课次**同一事务**：任一步失败整体回滚，不留空班
+
+    返回 (class_id, session dict)。
+    """
+    import json as _json
+
+    raw_name = str(class_name or "").strip()
+    if not raw_name or len(raw_name) > 40:
+        raise ApiError(400, "E_BAD_CLASS_NAME", "课程名要写 1–40 个字")
+    name = raw_name if raw_name.startswith(ONEOFF_NOTE_PREFIX) \
+        else ("%s（临时）" % raw_name)
+    day_text = helpers.require_date(plan_date, "上课日期").isoformat()
+    time_text = helpers.require_time(plan_time, "上课时间")
+    ids = helpers.id_list(member_ids)
+    duration = None
+    try:
+        duration = int(duration_min) if duration_min not in (None, "") else None
+    except (TypeError, ValueError):
+        duration = None
+    duration = duration or 90
+
+    conn = db.connect()
+    try:
+        with db.transaction(conn):
+            # 成员必须属于本家庭（复用 classes 的校验口径）
+            for mid in ids:
+                row = conn.execute(
+                    "SELECT id FROM members WHERE id = ? AND family_id = ?",
+                    (mid, family_id)).fetchone()
+                if not row:
+                    raise ApiError(400, "E_NOT_ENROLLED", "成员不属于本家庭：%s" % mid)
+            enrolled_json = _json.dumps(ids, ensure_ascii=False)
+            now = db.now_str()
+            cursor = conn.execute(
+                "INSERT INTO classes (family_id, name, mode, weekday_mask, start_time, "
+                "  duration_min, enrolled_student_ids, default_attendee_ids, "
+                "  start_date, note, created_at, updated_at) "
+                "VALUES (?,?,'unlimited',0,?,?,?,?,?,?,?,?)",
+                (family_id, name, time_text, duration, enrolled_json, enrolled_json,
+                 day_text, ONEOFF_NOTE_PREFIX, now, now))
+            class_id = cursor.lastrowid
+            conn.execute(
+                "INSERT INTO class_sessions "
+                "(class_id, family_id, plan_date, plan_time, duration_min, note, source) "
+                "VALUES (?,?,?,?,?,?,'manual')",
+                (class_id, family_id, day_text, time_text, duration, note))
+            session_id = conn.execute(
+                "SELECT last_insert_rowid()").fetchone()[0]
+            for mid in ids:
+                conn.execute(
+                    "INSERT OR IGNORE INTO session_attendees "
+                    "(session_id, family_id, member_id) VALUES (?,?,?)",
+                    (session_id, family_id, mid))
+    finally:
+        conn.close()
+    return class_id, get_session(family_id, session_id)
+
+
 def delete_manual_session(family_id, session_id):
     """删除**临时课**（只允许 `source='manual'`）。
 
@@ -491,7 +561,16 @@ def api_create_session(body: dict = Body(default=None),
     """
     body = body or {}
     if body.get("class_id") in (None, ""):
-        raise ApiError(400, "E_NO_CLASS", "缺少 class_id")
+        # ★ 用户反馈 #6（方案 2）：带 class_name ⇒ 为这次课自动建一个不排课的班
+        class_name = str(body.get("class_name") or "").strip()
+        if not class_name:
+            raise ApiError(400, "E_NO_CLASS", "缺少 class_id 或 class_name")
+        _, item = create_oneoff_session(
+            ctx["family_id"], class_name,
+            body.get("plan_date"), body.get("plan_time"),
+            duration_min=body.get("duration_min"),
+            member_ids=body.get("member_ids"), note=body.get("note"))
+        return {"ok": True, "session": item}
     try:
         class_id = int(body["class_id"])
     except (TypeError, ValueError):

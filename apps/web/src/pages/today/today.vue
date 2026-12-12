@@ -188,7 +188,7 @@
         <text class="u-note">临时课也算课时，加完马上出现在今天的列表里。</text>
       </view>
       <view class="u-sheet__body">
-        <quick-session :classes="classes" @done="onQuickDone" />
+        <quick-session :classes="classes" :members="members" @done="onQuickDone" />
       </view>
     </view>
   </view>

@@ -11,9 +11,28 @@
           class="cc-quick-session__picker"
           @change="onClassChange"
         >
-          <view class="u-field__value">{{ selectedClass ? selectedClass.name : '请选择班级' }}</view>
+          <view class="u-field__value">{{ selectedClass ? selectedClass.name : '请选择班级 / 新课名' }}</view>
         </picker>
-        <text v-else class="u-field__value">{{ selectedClass ? selectedClass.name : '' }}</text>
+        <text v-else-if="lockedClass" class="u-field__value">{{ selectedClass ? selectedClass.name : '' }}</text>
+      </view>
+    </view>
+
+    <!--
+      ★ 用户反馈 #6（方案 2）：临时课可以不在现有班级里（比如「临时数学辅导」）。
+      ⚠️ 这里**不用 v-if 切模式**：
+        uni-app 编译器会把模板里直接引用的 data 字段误绑到 props（e.xxx），
+        v-if 永远读不到 ⇒ 改成两个字段常驻、填了新课名就优先用它（互斥在 submit 里判）。
+    -->
+    <view class="u-field">
+      <text class="u-field__label">或者：新课名（不在班里的课）</text>
+      <view class="u-field__control">
+        <input
+          class="u-input"
+          placeholder="填了就忽略上面的班级，比如：临时数学辅导"
+          placeholder-class="u-field__value--placeholder"
+          maxlength="40"
+          :value="form.newClassName"
+          @input="onNewClassName" aria-label="新课程名"/>
       </view>
     </view>
 
@@ -93,6 +112,8 @@ export default {
   props: {
     /** 可选班级列表（/api/classes 返回的班级对象，含 enrolled_students）。 */
     classes: { type: Array, default: () => [] },
+    /** 家庭成员（选「＋ 新课名」时作为上课人候选）。 */
+    members: { type: Array, default: () => [] },
     /** 预选班级 id：班级页详情里固定到当前班，今天页不传则由用户选。 */
     classId: { type: [Number, String], default: null },
   },
@@ -102,6 +123,7 @@ export default {
       saving: false,
       form: {
         classId: '',
+        newClassName: '',   // 新课名（真值在 form 里，避免编译器误判为 props）
         planDate: todayText(),
         planTime: '16:00',
         durationMin: 90,
@@ -128,6 +150,7 @@ export default {
     },
     /** 「谁来上」候选 = 所选班级的成员（后端只认本班成员，不会误加外人）。 */
     attendeeOptions() {
+      if (String(this.form.newClassName || "").trim()) return this.members.slice()
       return this.selectedClass ? (this.selectedClass.enrolled_students || []) : []
     },
   },
@@ -144,6 +167,10 @@ export default {
       // 换班后原先选的人可能不属于新班 → 清空，避免后端 E_NOT_ENROLLED
       this.form.attendeeIds = []
     },
+    onNewClassName(event) {
+      this.form.newClassName = event.detail.value || ''
+    },
+
     onClassChange(event) {
       const cls = this.classes[Number(event.detail.value)]
       if (!cls) return
@@ -174,8 +201,19 @@ export default {
       this.form.attendeeIds = ids
     },
     async submit() {
-      if (!this.form.classId) {
-        toast('先选一个班吧')
+      const newName = String(this.form.newClassName || '').trim()
+      if (newName) {
+        const name = newName
+        if (!name) {
+          toast('给这门课起个名字吧')
+          return
+        }
+        if (!this.form.attendeeIds.length) {
+          toast('选一下谁来上')
+          return
+        }
+      } else if (!this.form.classId) {
+        toast('先选一个班，或填一个新的课程名')
         return
       }
       if (!this.form.planDate || !this.form.planTime) {
@@ -189,7 +227,15 @@ export default {
       }
       this.saving = true
       try {
-        await apiCreateSession({
+        await apiCreateSession(newName ? {
+          // ★ 不在班里的课：后端一次事务建一次性班 + 课
+          class_name: newName,
+          plan_date: this.form.planDate,
+          plan_time: this.form.planTime,
+          duration_min: duration,
+          member_ids: this.form.attendeeIds,
+          note: this.form.note,
+        } : {
           class_id: this.form.classId,
           plan_date: this.form.planDate,
           plan_time: this.form.planTime,
@@ -201,6 +247,7 @@ export default {
         })
         this.form.note = ''
         this.form.attendeeIds = []
+        this.form.newClassName = '' 
         this.$emit('done')
       } catch (err) {
         toast(err && err.message ? err.message : '补录失败，请重试')

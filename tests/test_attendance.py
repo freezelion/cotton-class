@@ -182,3 +182,33 @@ def test_enrolled_fallback_is_last_resort(make_family):
     item = _create(fam)
     session = _first_session(fam, item["id"])
     assert session["default_attendee_ids"] == fam["member_ids"]
+
+
+# ── ★ 2026-12-12 反馈 #6：临时课可以不在现有班级里 ────────────
+def test_oneoff_session_creates_unscheduled_class(make_family):
+    """带 class_name 建课 ⇒ 自动建一个 weekday_mask=0（不排课）的班 + 一节 manual 课。"""
+    f = make_family()
+    client, headers, member_id = f["client"], f["headers"], f["member_ids"][0]
+
+    out = client.post("/api/sessions", headers=headers, json={
+        "class_name": "临时数学辅导",
+        "plan_date": "2026-12-12", "plan_time": "19:00",
+        "duration_min": 60, "member_ids": [member_id],
+    }).json()
+    assert out.get("ok"), out
+    session = out["session"]
+    assert "临时数学辅导" in session["class_name"]
+    assert session["source"] == "manual"
+
+    cls = client.get("/api/classes/%s" % session["class_id"], headers=headers).json()["class"]
+    assert cls["weekday_mask"] == 0          # 不排课 ⇒ 不会每周自动生出课
+    assert cls["mode"] == "unlimited"
+    assert member_id in cls["enrolled_student_ids"]
+
+
+def test_oneoff_requires_member_or_class(make_family):
+    """既没 class_id 也没 class_name ⇒ 仍报 E_NO_CLASS（向前兼容）。"""
+    f = make_family()
+    out = f["client"].post("/api/sessions", headers=f["headers"], json={
+        "plan_date": "2026-12-12", "plan_time": "19:00"}).json()
+    assert out.get("code") == "E_NO_CLASS"
