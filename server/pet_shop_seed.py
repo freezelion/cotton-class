@@ -88,6 +88,45 @@ SEED_ITEMS = (
         "desc": "把银河搬进小窗，棉棉说数星星数到第 9 颗就睡着了。",
         "image": "", "season_tag": "",
     },
+    # ── 节日限定 6 件（S5）：season_tag 命中 pet_lunar.FESTIVAL_TAGS ⇒
+    #    节日窗口内插队上架（不受每周轮换限制），平时**不进**轮换池。
+    #    定价拍板：15~50 铃（上限 50），比日常件贵。
+    {
+        "id": "seed_hat_christmas", "kind": "char", "slot": "hat",
+        "name": "圣诞绒绒帽", "price": 18, "rarity": "rare",
+        "desc": "帽尖的铃铛会响，棉棉走到哪儿响到哪儿。",
+        "image": "", "season_tag": "christmas",
+    },
+    {
+        "id": "seed_bg_snowscape", "kind": "bg", "slot": "bg",
+        "name": "窗台小雪景", "price": 15, "rarity": "uncommon",
+        "desc": "雪永远不化，棉棉说这样堆雪人都不用戴手套。",
+        "image": "", "season_tag": "christmas",
+    },
+    {
+        "id": "seed_hand_fu", "kind": "char", "slot": "hand",
+        "name": "福字小挂件", "price": 15, "rarity": "uncommon",
+        "desc": "倒着挂才是福到，棉棉研究了一下午该挂哪边。",
+        "image": "", "season_tag": "new_year",
+    },
+    {
+        "id": "seed_bg_red_carpet", "kind": "bg", "slot": "bg",
+        "name": "新年小红毯", "price": 20, "rarity": "rare",
+        "desc": "踩上去自带出场音乐，棉棉天天在里面走台步。",
+        "image": "", "season_tag": "new_year",
+    },
+    {
+        "id": "seed_hat_lantern", "kind": "char", "slot": "hat",
+        "name": "小灯笼发箍", "price": 25, "rarity": "epic",
+        "desc": "头上一盏灯，棉棉说晚上写作业能省台灯。",
+        "image": "", "season_tag": "spring_festival",
+    },
+    {
+        "id": "seed_bg_paper_cut", "kind": "bg", "slot": "bg",
+        "name": "手工窗花", "price": 30, "rarity": "epic",
+        "desc": "剪得歪歪扭扭，棉棉坚持说这叫艺术。",
+        "image": "", "season_tag": "spring_festival",
+    },
 )
 
 
@@ -95,6 +134,12 @@ def by_kind(kind):
     """按 kind 取种子（char / bg）；其它 kind 返回空列表。"""
     key = str(kind or "")
     return [dict(item) for item in SEED_ITEMS if item["kind"] == key]
+
+
+def by_tag(tag):
+    """按 season_tag 取种子（节日限定用）；空 tag / 没有命中 → 空列表。"""
+    key = str(tag or "")
+    return [dict(item) for item in SEED_ITEMS if item["season_tag"] == key]
 
 
 def find(item_id):

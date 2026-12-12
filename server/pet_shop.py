@@ -16,17 +16,19 @@ import re
 import threading
 import uuid
 
-from . import agent_guard, db, intent, pet, pet_shop_seed
+from . import agent_guard, db, intent, pet, pet_lunar, pet_shop_seed
 
 _LOG = logging.getLogger(__name__)
 
 SCOPE = "user"                       # 与 ai_pet_state 同一口径
 BATCH_PER_KIND = 3                   # 每周每类上架 3 件（3 配件 + 3 背景）
 MIN_POOL_PER_KIND = 6                # 池子不足这个数 ⇒ 用种子补齐
+MAX_BATCH = 12                       # 单批上限 = 轮换 6–8 件 + 节日插队 ≤ 4 件
+SEASONAL_MAX = 4                     # 节日窗口内最多插队件数（任务书 §2.2）
 COPY_PROMPT = (
     "你是「棉花·辅导班管理」App 里棉棉的装饰商店文案助手。\n"
-    "给下面每个商品写 ①一个短短的商品名（≤12 字）②一句吐槽式描述（≤24 字，"
-    "口语、像小伙伴说话、不许客服腔、不许 emoji、不许编造具体课程安排）。\n"
+    "给下面每个商品写 ①一个短短的商品名（≤6 字）②一句吐槽式描述（≤20 字，"
+    "口语、像小伙伴说话、不许客服腔、不许 emoji、不许编造价格、不许编造具体课程安排）。\n"
     "严格返回 JSON，不要 markdown 围栏："
     '{"items":[{"id":"原样带回商品 id","name":"新名字","desc":"一句话"}]}\n'
 )
@@ -115,8 +117,8 @@ def generate_copy(items):
             if not isinstance(row, dict):
                 continue
             item_id = str(row.get("id") or "")
-            name = _clean_copy(row.get("name"), 12)
-            desc = _clean_copy(row.get("desc"), 24)
+            name = _clean_copy(row.get("name"), 6)
+            desc = _clean_copy(row.get("desc"), 20)
             if item_id and name and desc:
                 out[item_id] = (name, desc)
         return out
@@ -230,14 +232,49 @@ def _active_db_items(conn, today):
 
 
 def _pool(conn, today, copy_map):
-    """返回 {kind: [item,...]}：优先 DB 活动行，不足补种子。"""
+    """返回 {kind: [item,...]}：优先 DB 活动行，不足补种子。
+
+    节日商品（season_tag 命中 pet_lunar.FESTIVAL_TAGS）**不进**轮换池——
+    它们走 `_seasonal_batch` 插队，平时不占每周 6–8 件的名额。
+    """
     rows = _active_db_items(conn, today)
+    rows = [r for r in rows
+            if str(r["season_tag"] or "") not in pet_lunar.FESTIVAL_TAGS]
     char_db = [_db_item(r, copy_map) for r in rows if str(r["kind"] or "") == "char"]
     bg_db = [_db_item(r, copy_map) for r in rows if str(r["kind"] or "") in ("bg", "effect")]
+    seed_char = [it for it in pet_shop_seed.by_kind("char")
+                 if it["season_tag"] not in pet_lunar.FESTIVAL_TAGS]
+    seed_bg = [it for it in pet_shop_seed.by_kind("bg")
+               if it["season_tag"] not in pet_lunar.FESTIVAL_TAGS]
     return {
-        "char": _group_with_seed(char_db, pet_shop_seed.by_kind("char")),
-        "bg": _group_with_seed(bg_db, pet_shop_seed.by_kind("bg")),
+        "char": _group_with_seed(char_db, seed_char),
+        "bg": _group_with_seed(bg_db, seed_bg),
     }
+
+
+def _seasonal_batch(conn, now_date, copy_map):
+    """节日窗口内的插队商品（不受每周轮换限制，最多 SEASONAL_MAX 件）。
+
+    · 窗口来自 pet_lunar（公历固定 + 农历表推）；表缺年份 ⇒ 该节日静默不插；
+    · 候选 = DB 活动行（节日 tag）+ 种子节日件，按窗口内标签过滤、去重；
+    · 只读，不触网；出错降级为空批（商店照常卖轮换件）。
+    """
+    try:
+        windows = {w["tag"]: w for w in pet_lunar.festival_windows(now_date)}
+    except Exception:
+        _LOG.debug("节日窗口计算失败，本批不插队", exc_info=True)
+        return []
+    candidates = [_db_item(r, copy_map) for r in _active_db_items(conn, now_date.isoformat())]
+    for tag in windows:
+        candidates.extend(pet_shop_seed.by_tag(tag))
+    out, seen = [], set()
+    for item in candidates:
+        tag = str(item.get("season_tag") or "")
+        if tag not in windows or item["id"] in seen:
+            continue
+        seen.add(item["id"])
+        out.append(item)
+    return out[:SEASONAL_MAX]
 
 
 # ── 对外主入口 ─────────────────────────────────────────
@@ -246,10 +283,14 @@ def list_items(family_id, member_id, now=None, conn=None):
     own = conn is None
     conn = conn or db.connect()
     try:
-        today = _as_date(now).isoformat()
+        now_date = _as_date(now)
+        today = now_date.isoformat()
         copy_map = _copy_map(conn)
         pools = _pool(conn, today, copy_map)
-        batch = _rotate(pools["char"], week_key(now)) + _rotate(pools["bg"], week_key(now))
+        week = week_key(now_date)
+        batch = _rotate(pools["char"], week) + _rotate(pools["bg"], week)
+        # 节日限定插队（不受每周轮换限制）；总批封顶 MAX_BATCH
+        batch = (batch + _seasonal_batch(conn, now_date, copy_map))[:MAX_BATCH]
         owned_ids = _owned_ids(conn, member_id, "main")
         equipped = _equipped_map(conn, member_id, "main")
         out = []
@@ -262,6 +303,15 @@ def list_items(family_id, member_id, now=None, conn=None):
     finally:
         if own:
             conn.close()
+
+
+def active_festival(now=None):
+    """今天命中的节日窗口（前端顶部横幅用）：{tag,name,emoji,start,end} | None。"""
+    try:
+        return pet_lunar.active_festival(_as_date(now))
+    except Exception:
+        _LOG.debug("节日窗口读取失败，横幅降级为无节日", exc_info=True)
+        return None
 
 
 def get_item(item_id, conn=None):

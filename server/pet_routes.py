@@ -242,7 +242,13 @@ def pet_shop_list(ctx=Depends(deps.current_family)):
             pet_shop.ensure_copy_background(items)
         except Exception:
             pass
-        return {"ok": True, "data": {"items": items}}
+        # 当前节日窗口（前端顶部横幅用；没有 → null）
+        season = None
+        try:
+            season = pet_shop.active_festival()
+        except Exception:
+            season = None
+        return {"ok": True, "data": {"items": items, "season": season}}
     except Exception:
         _LOG.debug("商店列表读取失败，回落空列表", exc_info=True)
         return {"ok": True, "data": {"items": []}}
