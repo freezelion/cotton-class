@@ -74,14 +74,19 @@ def _pool(family_id, conn=None):
             c.close()
 
 
-def _clean(text):
-    """去掉标点/换行，截到 18 字；不合格返回 ''。"""
+def _clean(text, max_len=None):
+    """去掉标点/换行，截到 max_len 字（默认 18）；不合格返回 ''。
+
+    ★ 2026-12-12：max_len 可选，反馈语（pet_persona）复用同一个清洗口径，
+      默认参数不变 ⇒ 既有招呼语行为零变化。
+    """
+    limit = MAX_LEN if max_len is None else max_len
     t = re.sub(r"[\s\u3000]+", "", str(text or ""))
     t = t.strip("，。！？、,.!?~～…-—·「」\"'()（）")
     if not t:
         return ""
     chars = list(t)
-    if len(chars) > MAX_LEN:
+    if len(chars) > limit:
         return ""
     return t
 
