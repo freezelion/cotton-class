@@ -17,6 +17,7 @@ import {
   bubbleReady,
   bubbleText,
   defaultPetState,
+  equippedLayers,
   feedbackKindFor,
   feedbackText,
   fallbackFor,
@@ -26,6 +27,8 @@ import {
   petActionReason,
   pickSuggestion,
   resolvePress,
+  shopButton,
+  shopItemImage,
   suggestionCardsForPage,
 } from '../src/utils/pet-logic.js'
 import {
@@ -174,10 +177,13 @@ test('stageLabel：棉星 N 阶（含多位数）与普通阶段名', () => {
   assert.equal(stageLabel('cloud'), '棉云')
 })
 
-test('stageImage：清单为空时回落 mood 图且结果非空', () => {
+test('stageImage：清单命中的 (stage,mood) 给阶段图，未命中回落 mood 图且结果非空', () => {
+  // ★ 2026-12-12 装机 8 阶段 × 4 表情素材后：cloud/happy 已有阶段图（陈旧断言修正）
+  assert.equal(stageImage('cloud', 'happy'),
+    '/static/cotton/pet_stage_cloud_happy.webp')
   const img = stageImage('cloud', 'happy')
   assert.ok(img)                              // 关键断言：不空、不裂图
-  assert.equal(img, MOOD_IMAGE.happy)
+  assert.equal(stageImage('__none__', 'happy'), MOOD_IMAGE.happy) // 未知 stage 回落
   assert.ok(stageImage('__none__', '__none__')) // 未知 stage/mood 也一定有回落
 })
 
@@ -209,4 +215,42 @@ test('反馈类型推断：进阶 / 虚弱 / 重生按前后状态判定', () =>
   assert.equal(feedbackKindFor({ mood: 'smile' }, { mood: 'hungry' }), 'weak')
   assert.equal(feedbackKindFor({ generation: 1 }, { generation: 2 }), 'rebirth')
   assert.equal(feedbackKindFor({ stage: 'sprout' }, { stage: 'sprout' }), '')
+})
+
+// ── S3 棉铃商店：纯函数（素材回落 / 按钮状态 / 叠图分层）────────
+const SLOTS = { hat_crown: 'hat', snow_ground: 'bg', scarf_red: 'scarf' }
+
+test('商店素材：image 优先，seed_ 前缀剥离后命中清单才给路径，否则空串不裂图', () => {
+  assert.equal(shopItemImage({ image: '/static/cotton/x.webp' }, SLOTS),
+    '/static/cotton/x.webp')
+  assert.equal(shopItemImage({ id: 'seed_hat_crown', image: '' }, SLOTS),
+    '/static/cotton/pet_item_hat_crown.webp')
+  assert.equal(shopItemImage({ id: 'seed_hat_beret', image: '' }, SLOTS), '')
+  assert.equal(shopItemImage(null, SLOTS), '')
+  assert.equal(shopItemImage({ id: 'seed_hat_crown' }, null), '')
+})
+
+test('商店按钮：余额不足置灰并带「还差 N 铃」，已拥有分穿上/脱下', () => {
+  const poor = shopButton({ id: 'a', owned: false, equipped: '', price: 5 }, 2)
+  assert.equal(poor.disabled, true)
+  assert.ok(/还差 3 铃/.test(poor.note))
+  const rich = shopButton({ id: 'a', owned: false, equipped: '', price: 5 }, 9)
+  assert.equal(rich.disabled, false)
+  assert.equal(rich.label, '买')
+  const worn = shopButton({ id: 'a', owned: true, equipped: 'hat', price: 5 }, 9)
+  assert.equal(worn.label, '脱下')
+  const bare = shopButton({ id: 'a', owned: true, equipped: '', price: 5 }, 9)
+  assert.equal(bare.label, '穿上')
+  assert.equal(shopButton(null, 9).disabled, true)
+})
+
+test('叠图分层：只取穿戴中的件，bg 槽排最底（背景垫底，配件在上）', () => {
+  const layers = equippedLayers([
+    { id: 'seed_hat_crown', equipped: 'hat', slot: 'hat' },
+    { id: 'seed_bg_meadow', equipped: 'bg', slot: 'bg' },
+    { id: 'seed_scarf_mint', equipped: '', slot: 'scarf' },
+  ])
+  assert.deepEqual(layers.map((x) => x.slot), ['bg', 'hat'])
+  assert.deepEqual(layers.map((x) => x.id), ['seed_bg_meadow', 'seed_hat_crown'])
+  assert.deepEqual(equippedLayers(null), [])
 })
