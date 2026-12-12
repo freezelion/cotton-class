@@ -19,7 +19,7 @@ import re
 from fastapi import APIRouter, Body, Depends, Request
 from starlette.concurrency import run_in_threadpool
 
-from . import agent_context, agent_guard, asr, auth, classes, db, deps, intent, principal
+from . import agent_context, agent_guard, asr, auth, classes, db, deps, intent, memory, principal
 from .helpers import ApiError
 from .intent import build_draft
 
@@ -137,7 +137,8 @@ def agent_confirm(request: Request, body: dict = Body(default=None),
         raise ApiError(401, "E_PIN_REQUIRED", "写操作前请先输 PIN 确认身份")
     tool = str(body.get("action") or "").strip()
     spec = agent_context.write_tool(tool)
-    if not spec or spec["tier"] == "green":
+    is_memory = tool in ("remember", "forget")
+    if not is_memory and (not spec or spec["tier"] == "green"):
         raise ApiError(400, "E_ACTION_NOT_SUPPORTED", "这个动作不能走确认执行")
     key = str(body.get("idempotency_key") or "").strip()
     if not key:
@@ -168,10 +169,23 @@ def agent_confirm(request: Request, body: dict = Body(default=None),
                 _conn.close()
         return {"ok": True, "result": cached, "replay": True}
 
-    ok, result = agent_context.run_write_tool(
-        tool, body.get("args") or {}, ctx["family_id"], who)
-    if not ok:
-        raise ApiError(400, "E_WRITE_FAILED", result)
+    args = body.get("args") or {}
+    if is_memory:
+        try:
+            if tool == "remember":
+                result = "记住了：%s" % memory.add_fact(
+                    ctx["family_id"], args.get("fact"), actor_id=who["member_id"])["text"]
+            else:
+                n = memory.forget(ctx["family_id"], args.get("keyword"))
+                result = "已忘掉 %d 条" % n
+        except memory.MemoryError as err:
+            raise ApiError(400, err.code, err.message)
+        ok = True
+    else:
+        ok, result = agent_context.run_write_tool(
+            tool, args, ctx["family_id"], who)
+        if not ok:
+            raise ApiError(400, "E_WRITE_FAILED", result)
     if conn is not None:
         try:
             conn.execute(
@@ -184,6 +198,17 @@ def agent_confirm(request: Request, body: dict = Body(default=None),
     _write_audit(ctx, who, channel="agent_confirm", action=tool,
                  preview=body, affected=1, confirmed=True)
     return {"ok": True, "result": result, "replay": False}
+
+
+@router.get("/api/agent/memory")
+def agent_memory_list(ctx=Depends(deps.current_family)):
+    """这个家庭记了什么（只读；前端「你记得我什么」用）。"""
+    try:
+        items = memory.list_facts(ctx["family_id"])
+    except Exception:
+        items = []
+    return {"ok": True, "items": items, "used_chars": sum(
+        len(i["text"]) + 1 for i in items), "max_chars": memory.MAX_CHARS}
 
 
 @router.post("/api/intent/confirm")
