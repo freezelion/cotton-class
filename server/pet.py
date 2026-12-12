@@ -12,7 +12,7 @@ import logging
 import time
 import uuid
 
-from . import agent_guard, db, pet_stages
+from . import agent_guard, db, pet_persona, pet_stages
 
 _LOG = logging.getLogger(__name__)
 
@@ -87,6 +87,8 @@ def default_state() -> dict:
         "stage": "sprout",
         "shells": 0,
         "mood": "smile",
+        # S2：性格只影响说话风格（不参与任何数值），生成时确定性分配
+        "personality": pet_persona.assign_personality("__default__"),
         "can_feed": False,
         "last_fed_at": None,
         "last_pet_at": None,
@@ -200,6 +202,8 @@ def state_data(conn, member_id, now=None, pet_id="main") -> dict:
         "stage": stage_of(days),
         "shells": shells,
         "mood": mood_of(conn, member_id, at, pet_id),
+        # S2：性格来自库（老库 NULL 时按 id 确定性回算，不写库）
+        "personality": pet_persona.personality_of(conn, member_id, pet_id),
         "can_feed": shells >= FEED_COST and fed_today < FEED_DAILY_LIMIT,
         "last_fed_at": str(row["last_fed_at"]) if row and row["last_fed_at"] else None,
         "last_pet_at": str(row["last_pet_at"]) if row and row["last_pet_at"] else None,
@@ -217,17 +221,22 @@ def _upsert_state(conn, member_id, *, shells_delta, ts, last_fed=None, last_pet=
     fed_today = _feed_count_today(conn, member_id, today, pet_id)
     conn.execute(
         "INSERT INTO ai_pet_state "
-        "(member_id, pet_id, scope, stage, shells, feed_count, last_fed_at, last_pet_at, "
-        " interact_days, reserved_exchange_json, updated_at) "
-        "VALUES (?,?,?,?,?,?,?,?,?,?,?) "
+        "(member_id, pet_id, scope, stage, personality, shells, feed_count, last_fed_at, "
+        " last_pet_at, interact_days, reserved_exchange_json, updated_at) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?) "
         "ON CONFLICT(member_id, pet_id, scope) DO UPDATE SET "
-        "stage = excluded.stage, shells = MAX(0, ai_pet_state.shells + excluded.shells), "
+        "stage = excluded.stage, "
+        # 老库 personality 为 NULL 时确定性回填；已有性格不覆盖（换性格会前后矛盾）
+        "personality = COALESCE(ai_pet_state.personality, excluded.personality), "
+        "shells = MAX(0, ai_pet_state.shells + excluded.shells), "
         "feed_count = excluded.feed_count, "
         "last_fed_at = COALESCE(excluded.last_fed_at, ai_pet_state.last_fed_at), "
         "last_pet_at = COALESCE(excluded.last_pet_at, ai_pet_state.last_pet_at), "
         "interact_days = excluded.interact_days, updated_at = excluded.updated_at",
-        (str(member_id), str(pet_id), SCOPE, stage_of(days), shells_delta, fed_today,
-         last_fed, last_pet, days, db.json_dumps({"pending": 0, "history": []}), ts),
+        (str(member_id), str(pet_id), SCOPE, stage_of(days),
+         pet_persona.assign_personality(member_id, pet_id),
+         shells_delta, fed_today, last_fed, last_pet, days,
+         db.json_dumps({"pending": 0, "history": []}), ts),
     )
 
 
@@ -384,7 +393,8 @@ def perform_action(conn, family_id, member_id, kind, dedup_key=None, now=None,
     after = state_data(conn, member_id, at, pet_id)
     message = _MESSAGES.get(name, "")
     if name == "pet" and (replay or amount == 0):
-        message = "棉棉很舒服"
+        # ★ S2：6 小时窗口内再摸也要有反馈**并说明原因**（不许点了没反应）
+        message = "棉棉刚摸过，歇会儿（6 小时内再摸不再给铃）"
     if name == "feed" and amount < 0:
         message = "棉棉吃饱了，-5 铃"
     if name == "checkin" and amount == 0:

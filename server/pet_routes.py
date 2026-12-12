@@ -13,7 +13,7 @@ import time
 
 from fastapi import APIRouter, Body, Depends
 
-from . import agent_guard, auth, db, deps, pet, pet_say
+from . import agent_guard, auth, db, deps, pet, pet_persona, pet_say
 
 _LOG = logging.getLogger(__name__)
 
@@ -55,14 +55,38 @@ def pet_state(ctx=Depends(deps.current_family)):
 
 
 @router.get("/api/pet/say")
-def pet_say_line(ctx=Depends(deps.current_family)):
-    """棉棉随手说一句话（用户 2026-12-12：主界面圆形形象要有随机提示）。
+def pet_say_line(kind: str = "", ctx=Depends(deps.current_family)):
+    """棉棉说一句话。
 
-    · **立刻**返回缓存里的一条（首屏不等模型）
-    · 缓存空/过期 ⇒ **后台**线程去生成一批，不阻塞本次请求
-    · 没配模型/生成失败 ⇒ 空字符串（前端不显示气泡），绝不硬编
+    · **不带 kind**（旧通道）：主界面随机招呼语，返回扁平 {ok,text,stale,pool}，行为零变化。
+    · **带 kind**（pet/feed/evolve/weak/rebirth/daily）：反馈语，返回
+      `{ok:true,data:{text,personality}}`；只读池 + 后台补货，LLM 不可达给预置文案。
     """
+    kind = str(kind or "").strip().lower()
     members = auth.list_members(ctx["family_id"])
+    if kind in pet_persona.SUPPORTED_KINDS:
+        conn = None
+        personality = ""
+        try:
+            conn = db.connect()
+            member_id = _member_of(conn, ctx)
+            personality = (pet_persona.personality_of(conn, member_id) if member_id
+                           else pet_persona.assign_personality(ctx["family_id"]))
+            facts = pet_persona._facts(conn, ctx["family_id"], members, member_id)
+            out = pet_persona.ensure(ctx["family_id"], members, kind, personality, facts)
+            return {"ok": True, "data": {
+                "text": out.get("text") or "", "personality": out.get("personality") or personality,
+            }}
+        except Exception:
+            _LOG.debug("反馈语读取失败，回落预置文案", exc_info=True)
+            return {"ok": True, "data": {
+                "text": pet_persona._pick_fallback(kind),
+                "personality": personality or pet_persona.assign_personality(ctx["family_id"]),
+            }}
+        finally:
+            _close(conn)
+
+    # ── 旧通道（无 kind）：招呼语，保持原响应形状与语义 ──
     try:
         out = pet_say.ensure(ctx["family_id"], members)
     except Exception:
