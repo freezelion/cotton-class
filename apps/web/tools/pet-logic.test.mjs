@@ -17,7 +17,13 @@ import {
   bubbleReady,
   bubbleText,
   defaultPetState,
+  feedbackKindFor,
+  feedbackText,
+  fallbackFor,
+  mergeFeedback,
   normalizePetState,
+  petActionHint,
+  petActionReason,
   pickSuggestion,
   resolvePress,
   suggestionCardsForPage,
@@ -173,4 +179,34 @@ test('stageImage：清单为空时回落 mood 图且结果非空', () => {
   assert.ok(img)                              // 关键断言：不空、不裂图
   assert.equal(img, MOOD_IMAGE.happy)
   assert.ok(stageImage('__none__', '__none__')) // 未知 stage/mood 也一定有回落
+})
+
+// ── S2 智能化反馈：兜底 / LLM 回来后替换（纯函数）────────────────
+test('反馈文案兜底：LLM 没回来先显示预置，绝不空白', () => {
+  assert.equal(fallbackFor('pet'), '棉棉好舒服')
+  assert.equal(feedbackText('pet', ''), '棉棉好舒服')
+  assert.equal(feedbackText('feed', null), '棉棉吃饱了')
+  assert.equal(feedbackText('__unknown__', undefined), '棉棉好舒服')
+})
+
+test('反馈文案替换：服务端有文案就覆盖预置，脏输入保留原样', () => {
+  assert.equal(feedbackText('pet', '  棉棉好舒服呀  '), '棉棉好舒服呀')
+  assert.equal(mergeFeedback('pet', '棉棉好舒服', 'LLM 写的第一句'), 'LLM 写的第一句')
+  assert.equal(mergeFeedback('pet', '棉棉好舒服', '  '), '棉棉好舒服')
+  assert.equal(mergeFeedback('feed', '', null), '棉棉吃饱了')
+})
+
+test('抚摸反馈：给铃 +1，6 小时窗口回放有说明，不许点了没反应', () => {
+  assert.equal(petActionHint({ gained: 1, replay: false }), '棉铃 +1')
+  assert.equal(petActionHint({ gained: 0, replay: true }), '棉棉刚摸过，歇会儿')
+  assert.equal(petActionReason({ gained: 0, replay: true }), '6 小时内再摸不再给铃')
+  assert.ok(petActionHint(null))              // 脏输入也非空
+  assert.equal(petActionHint({ gained: 0, replay: false, message: '棉棉很舒服' }), '棉棉很舒服')
+})
+
+test('反馈类型推断：进阶 / 虚弱 / 重生按前后状态判定', () => {
+  assert.equal(feedbackKindFor({ stage: 'sprout' }, { stage: 'puff' }), 'evolve')
+  assert.equal(feedbackKindFor({ mood: 'smile' }, { mood: 'hungry' }), 'weak')
+  assert.equal(feedbackKindFor({ generation: 1 }, { generation: 2 }), 'rebirth')
+  assert.equal(feedbackKindFor({ stage: 'sprout' }, { stage: 'sprout' }), '')
 })

@@ -19,6 +19,62 @@ export const PET_PRESS_MS = 400
 /** 默认「仅重要」——与 116 设计 Q5 拍板一致；后端默认也只启用这两类。 */
 export const IMPORTANT_KINDS = ['sessions_low', 'missed_streak']
 
+/* ── S2 智能化反馈：文案兜底 / 后台替换的纯判据 ─────────────────
+   无 uni / 无 Vue / 无网络：node --test 直接跑。
+   ★ 界面不许等 LLM：先显示预置文案，/api/pet/say 回来后再替换。 */
+export const SAY_FALLBACK = {
+  pet: '棉棉好舒服',
+  feed: '棉棉吃饱了',
+  evolve: '棉棉长大啦',
+  weak: '棉棉有点没力气了',
+  rebirth: '棉棉又回来啦',
+  daily: '今天也要加油呀',
+}
+
+/** 预置文案（kind 不认时回落 pet，绝不空串）。 */
+export function fallbackFor(kind) {
+  return SAY_FALLBACK[String(kind || '')] || SAY_FALLBACK.pet
+}
+
+/** 服务端文案优先；没回来/空串 ⇒ 预置，界面不等、绝不空白。 */
+export function feedbackText(kind, serverText) {
+  const t = String(serverText == null ? '' : serverText).trim()
+  return t || fallbackFor(kind)
+}
+
+/** LLM 回来后替换：非空才覆盖当前预置文案，脏输入保留原样。 */
+export function mergeFeedback(kind, current, serverText) {
+  const t = String(serverText == null ? '' : serverText).trim()
+  return t || String(current || '').trim() || fallbackFor(kind)
+}
+
+/** 抚摸结果：给铃显示 +1；6 小时窗口回放显示「歇会儿」+ 原因（不许点了没反应）。 */
+export function petActionHint(data) {
+  const d = data && typeof data === 'object' ? data : {}
+  const gained = Number(d.gained) || 0
+  if (gained > 0) return '棉铃 +1'
+  if (d.replay === true) return '棉棉刚摸过，歇会儿'
+  return String(d.message || '').trim() || fallbackFor('pet')
+}
+
+/** 抚摸浮层的小字：说明为什么这次给/不给铃。 */
+export function petActionReason(data) {
+  const d = data && typeof data === 'object' ? data : {}
+  if (d.replay === true) return '6 小时内再摸不再给铃'
+  if (Number(d.gained) > 0) return '棉铃 +1 已到账'
+  return ''
+}
+
+/** 由前后状态推断该用哪类反馈语（进阶 / 虚弱 / 重生）；没有则返回空串。 */
+export function feedbackKindFor(prev, next) {
+  const p = prev && typeof prev === 'object' ? prev : {}
+  const n = next && typeof next === 'object' ? next : {}
+  if (p.generation && n.generation && Number(n.generation) > Number(p.generation)) return 'rebirth'
+  if (p.stage && n.stage && p.stage !== n.stage) return 'evolve'
+  if (n.mood === 'hungry' && p.mood !== 'hungry') return 'weak'
+  return ''
+}
+
 export function defaultPetState() {
   return { dismissed: [], lastBubbleAt: 0, mode: 'important' }
 }

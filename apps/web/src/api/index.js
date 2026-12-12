@@ -170,8 +170,10 @@ export const apiRespondSuggestion = (body) => post('/api/suggestions/respond', b
 export const apiGetPetState = () => get('/api/pet/state')
 /** 一次互动：pet / feed（也用于 open_chat / confirm / checkin 上报）。 */
 export const apiPetAction = (body) => post('/api/pet/action', body)
-/** ★ 2026-12-12：棉棉随机招呼语（打招呼/轻提醒/引导点开对话，LLM 批量生成+服务端缓存）。 */
-export const apiPetSay = () => get('/api/pet/say', {}, { timeout: 10000 })
+/** ★ 2026-12-12：棉棉随机招呼语（打招呼/轻提醒/引导点开对话，LLM 批量生成+服务端缓存）。
+ *  ★ S2-3：传 kind 时走反馈语通道（pet/feed/evolve/weak/rebirth/daily），
+ *  返回 {ok,data:{text,personality}}；不传仍是旧通道 {ok,text,stale,pool}。 */
+export const apiPetSay = (kind) => get('/api/pet/say', kind ? { kind } : {}, { timeout: 10000 })
 /** 互动流水（养成面板暂不展开，接口先接通）。 */
 export const apiListPetEvents = (query) => get('/api/pet/events', query)
 
