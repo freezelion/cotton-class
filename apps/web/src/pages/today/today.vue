@@ -146,10 +146,6 @@
             <text class="page-today__checkin-name">{{ m.name }}</text>
           </view>
         </view>
-        <view v-if="isSessionDone(item.session)" class="page-today__done-badge">
-          <view class="u-checkin-mark u-checkin-mark--on">✓</view>
-          <text class="page-today__done-text">已打卡</text>
-        </view>
 
         <!--
           Q9-1/Q9-2 收敛（Hermes 复核后改，2026-12-11）：
@@ -310,9 +306,12 @@ export default {
     members() {
       return auth.members || []
     },
-    /** 庆祝浮层的图标（随机特效类型）。 */
+    /** 庆祝浮层的图标（随机特效类型）。
+     *  ⚠️ 必须写 `this.celebrateFx`：漏掉 this. 时 celebrateFx 是**自由标识符**，
+     *  computed 一求值就抛 ReferenceError → 整个今天页当次渲染被 Vue 吞成注释节点
+     *  （页面直接白屏）。2026-12-12 上线后即因此 bug 回修。 */
     celebrateIcon() {
-      return CHECKIN_FX_ICON[celebrateFx] || '🔔'
+      return CHECKIN_FX_ICON[this.celebrateFx] || '🔔'
     },
     /** 没有任何班级 → 整页变首课向导。 */
     wizardMode() {
@@ -443,13 +442,6 @@ export default {
       return false
     },
 
-    /** 这节课是不是所有人都已打卡（用于「已打卡」徽标）。 */
-    isSessionDone(session) {
-      const students = expectedStudents(session)
-      if (!students.length) return false
-      return students.every((m) => this.isAttended(session, m.id))
-    },
-
     /**
      * ★ 卡片上直接打卡（用户反馈 #5/#4：今天页应该直接就能打卡，不需要进入）。
      * · 乐观更新 + 失败回滚（点起来要跟手）
@@ -477,6 +469,11 @@ export default {
         }
         if (!wasOn) {
           this.onCheckinDone(session, member)
+        } else {
+          // ★ 用户 2026-12-12：「我取消打卡居然没有减棉铃」⇒ 冲正退回那颗铃
+          const res = await apiPetAction({ kind: 'uncheckin' })
+          const lost = (res && res.data && res.data.gained) || 0
+          toast(lost < 0 ? '已取消打卡，棉铃 -1' : '已取消打卡')
         }
         await this.refreshSessions()
       } catch (err) {
@@ -523,8 +520,8 @@ export default {
 
     /**
      * session-dialog 的 changed 事件：先照旧刷新课次（打卡逻辑一行不改），
-     * 再按「打卡人数是否变多」判断是否真的打卡成功；只有新增打卡才上报一次 checkin。
-     * 取消打卡 / 删临时课也会触发 changed，但人数不增，不给铃。
+     * 再按「打卡人数变化」上报：多了 = checkin（+1 铃），
+     * 少了 = uncheckin（冲正退铃，用户 2026-12-12 反馈）；删临时课同理。
      */
     async onSessionChanged() {
       const before = this.sessions.reduce(
@@ -532,7 +529,14 @@ export default {
       await this.load()
       const after = this.sessions.reduce(
         (n, session) => n + ((session.attendees || []).length), 0)
-      if (after > before) apiPetAction({ kind: 'checkin' }).catch(() => {})
+      if (after > before) {
+        apiPetAction({ kind: 'checkin' }).catch(() => {})
+      } else if (after < before) {
+        // ★ 弹窗里取消打卡也要退铃：退几次 = 少了几个人次（服务端有幂等，不会重扣）
+        for (let i = 0; i < Math.min(before - after, 3); i += 1) {
+          apiPetAction({ kind: 'uncheckin' }).catch(() => {})
+        }
+      }
     },
     /** 「知道了」/「去看」：先本地移除这张卡（不刷新整页），再静默上报。 */
     respondSuggestion(card, action) {
@@ -907,23 +911,6 @@ function addMinutes(time, minutes) {
 .page-today__checkin-name {
   font-size: var(--cc-fs-sub);
   color: inherit;
-}
-
-/* ── 已打卡徽标（整节课完成）── */
-.page-today__done-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--cc-s-1);
-  margin-top: var(--cc-s-2);
-  padding: 2px var(--cc-s-2) 2px 2px;
-  border-radius: var(--cc-r-pill);
-  background-color: var(--cc-primary-soft);
-}
-
-.page-today__done-text {
-  font-size: var(--cc-fs-note);
-  font-weight: 600;
-  color: var(--cc-primary-deep);
 }
 
 /* ── ★ 打卡仪式感浮层（棉铃 +1 + 鼓励语）──────────────────────── */
