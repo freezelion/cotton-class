@@ -366,7 +366,9 @@ export default {
   padding: var(--cc-s-2) var(--cc-s-3);
   border: 1px solid var(--cc-line);
   border-radius: var(--cc-r-md);
-  background-color: var(--cc-surface);
+  /* ★ 磨砂玻璃（2026-12-12）：棉棉气泡浮在彩色背景上，玻璃质感最出效果；
+     不支持 backdrop-filter 时退回实色（见下面的 @supports） */
+  background-color: rgba(255, 253, 247, 0.92);
   box-shadow: var(--cc-shadow-card);
   transform-origin: right center;
   animation: cc-pet-bubble-in 220ms var(--cc-ease) both;
@@ -454,3 +456,12 @@ export default {
   }
 }
 </style>
+
+/* ★ 磨砂玻璃：棉棉气泡（浮在草地/天空背景上） */
+@supports ((backdrop-filter: blur(14px)) or (-webkit-backdrop-filter: blur(14px))) {
+  .cc-pet__bubble-card {
+    background-color: rgba(255, 253, 247, 0.66);
+    backdrop-filter: blur(14px) saturate(1.25);
+    -webkit-backdrop-filter: blur(14px) saturate(1.25);
+  }
+}

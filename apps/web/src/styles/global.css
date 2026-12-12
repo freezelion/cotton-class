@@ -422,7 +422,9 @@ view, text, button, input, textarea, scroll-view {
   max-height: 86vh;
   display: flex;
   flex-direction: column;
-  background-color: var(--cc-surface);
+  /* ★ iOS 磨砂玻璃（2026-12-12）：浮在内容之上的面板用玻璃质感，
+     不支持 backdrop-filter 时自动退回实色（.u-glass 的 @supports 分支） */
+  background-color: rgba(255, 253, 247, 0.92);
   border-radius: var(--cc-r-xl) var(--cc-r-xl) 0 0;
   box-shadow: var(--cc-shadow-sheet);
   overflow: hidden;
@@ -550,4 +552,97 @@ view, text, button, input, textarea, scroll-view {
 .u-col {
   flex: 1;
   min-width: 0;
+}
+
+/* ============================================================
+   ★ 统一打卡图示（用户反馈 #5，2026-12-12）
+   「我的建议不是增加文字，而是增加打卡的图示，颜色也做区分。
+     所有的打卡都统一，方便理解和定位。」
+   ⇒ 一处定义、全站复用：今天页卡片 / 课次弹窗 / 日历课次都用同一套图示。
+   语义靠**形状 + 颜色**，不靠文字：
+     未打卡 = 灰底浅勾（弱存在感）
+     已打卡 = 主色绿实心 + 白勾 + 光晕（强存在感）
+   ============================================================ */
+.u-checkin-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background-color: var(--cc-surface-sunken);
+  border: 1.5px solid var(--cc-line-border);
+  color: var(--cc-text-faint);
+  font-size: 12px;
+  line-height: 1;
+  font-weight: 700;
+}
+
+.u-checkin-mark--on {
+  background-color: var(--cc-primary);
+  border-color: var(--cc-primary-deep);
+  color: #fff;
+  box-shadow: 0 0 0 3px var(--cc-primary-soft);
+}
+
+/* 打卡瞬间：盖章动画（scale 一下 + 光晕扩散） */
+.u-checkin-mark--stamp {
+  animation: cc-checkin-stamp 420ms var(--cc-ease);
+}
+
+@keyframes cc-checkin-stamp {
+  0% { transform: scale(0.4); opacity: 0.2; }
+  55% { transform: scale(1.25); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+/* 打卡 chip：名字 + 统一图示；颜色随状态区分 */
+.u-checkin-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--cc-s-1);
+  min-height: 36px;
+  padding: 0 var(--cc-s-2) 0 var(--cc-s-1);
+  border-radius: var(--cc-r-pill);
+  background-color: var(--cc-surface-sunken);
+  border: 1px solid var(--cc-line-muted);
+  color: var(--cc-text-2);
+  font-size: var(--cc-fs-sub);
+}
+
+.u-checkin-chip--on {
+  background-color: var(--cc-primary-soft);
+  border-color: var(--cc-primary-line);
+  color: var(--cc-primary-deep);
+  font-weight: 600;
+}
+
+/* ============================================================
+   ★ iOS 磨砂玻璃（用户 2026-12-12 问「整体界面是不是用 iPhone 那种磨砂玻璃更美观」）
+   做法与取舍：
+     · 渐进增强：@supports 才开 blur，不支持（老微信/部分安卓）自动退回实色半透明
+     · 只给**浮在图片/彩色区上**的面用（棉棉气泡、课次弹窗、庆祝浮层）：
+       纯奶油底上 blur 后面没东西可糊，只会显得脏
+     · alpha 保守（0.62）以保住文字对比度（contrast 门禁会查）
+   ============================================================ */
+.u-glass {
+  background-color: rgba(255, 253, 247, 0.92);
+}
+
+@supports ((backdrop-filter: blur(14px)) or (-webkit-backdrop-filter: blur(14px))) {
+  .u-glass {
+    background-color: rgba(255, 253, 247, 0.66);
+    backdrop-filter: blur(14px) saturate(1.25);
+    -webkit-backdrop-filter: blur(14px) saturate(1.25);
+  }
+}
+
+/* ★ 磨砂玻璃只给「浮在图片/彩色区之上」的面：课次弹窗面板 */
+@supports ((backdrop-filter: blur(14px)) or (-webkit-backdrop-filter: blur(14px))) {
+  .u-sheet__panel {
+    background-color: rgba(255, 253, 247, 0.68);
+    backdrop-filter: blur(14px) saturate(1.25);
+    -webkit-backdrop-filter: blur(14px) saturate(1.25);
+  }
 }
