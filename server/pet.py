@@ -27,6 +27,12 @@ PET_WINDOW_SEC = 6 * 3600           # 抚摸 6 小时窗口
 CELEBRATE_WINDOW_SEC = 300          # 刚完成 feed / confirm 的 5 分钟庆祝窗
 DAY_SEC = 86400
 
+# ── 117 v2 / S4 虚弱 / 重生（用户拍板：2 天虚弱、5 天重生；永远不删宠物）──
+WEAK_DAYS = 2                       # 距上次照顾 > 2 天 ⇒ hunger_state='weak'
+REBIRTH_DAYS = 5                    # 距上次照顾 > 5 天 ⇒ 触发重生
+CARE_KINDS = frozenset({"open_chat", "confirm", "checkin", "pet", "feed"})
+"""算「照顾」的互动：每次成功互动都刷新 hunger_at（打卡也算，口径已拍板）。"""
+
 _MESSAGES = {
     "pet": "棉棉很舒服",
     "open_chat": "今天来过啦",
@@ -95,20 +101,46 @@ def default_state() -> dict:
         "interact_days": 0,
         "today_interactions": 0,
         "stage_progress": _stage_progress(0),
+        # 117 v2 / S4：虚弱 / 重生 + 多只并存（main 之外还没宝宝就是空列表）
+        "name": None,
+        "generation": 1,
+        "hunger_state": "ok",
+        "hunger_days": 0,
+        "pets": [],
     }
 
 
 def count_interact_days(conn, member_id, pet_id="main") -> int:
-    """互动天数 = 有互动记录的自然日去重计数（不是次数累加）。"""
+    """互动天数 = 有互动记录的自然日去重计数（不是次数累加）。
+
+    ★ 117 v2 / S4 两处口径收紧（对既有调用方是修复而非变卦）：
+      · 只认五种真互动 kind —— S0 预留的 birth/buy/rebirth 等台账行**不算**互动天
+        （_today_interactions 的注释早已写明这个口径，本函数此前漏了同样的过滤，
+        S3 起 buy 行落库后会把买装扮那天虚增成互动天）；
+      · 只数**最近一次 rebirth 流水之后**的互动 —— 重生后 interact_days 归零、
+        重新长大（rebirth 动作「成长重置」的实现根基；birth 行挂在主角身上，
+        生宝宝不会重置主角成长，宝宝自己的流水天然从出生之后才开始）。
+    """
     try:
+        # ★ 冲正行（dedup_key 前缀 undo:）不算互动：昨天打卡、今天撤销，
+        #   不该给今天凭空 +1 互动天（会虚增阶段）
         row = conn.execute(
-            # ★ 冲正行（dedup_key 前缀 undo:）不算互动：昨天打卡、今天撤销，
-            #   不该给今天凭空 +1 互动天（会虚增阶段）
+            "SELECT MAX(created_at) AS since FROM ai_pet_events "
+            "WHERE member_id = ? AND pet_id = ? AND kind = 'rebirth'",
+            (str(member_id), str(pet_id)),
+        ).fetchone()
+        since = str(row["since"]) if row and row["since"] else None
+        sql = (
             "SELECT COUNT(DISTINCT substr(created_at, 1, 10)) AS n "
             "FROM ai_pet_events WHERE member_id = ? AND pet_id = ? "
-            "AND COALESCE(dedup_key, '') NOT LIKE 'undo:%'",
-            (str(member_id), str(pet_id))
-        ).fetchone()
+            "AND kind IN ('open_chat','confirm','checkin','pet','feed') "
+            "AND COALESCE(dedup_key, '') NOT LIKE 'undo:%'"
+        )
+        args = [str(member_id), str(pet_id)]
+        if since:
+            sql += " AND created_at >= ?"
+            args.append(since)
+        row = conn.execute(sql, args).fetchone()
         return max(0, int(row["n"] or 0)) if row else 0
     except Exception:
         _LOG.debug("互动天数现算失败，按 0 天", exc_info=True)
@@ -181,14 +213,165 @@ def mood_of(conn, member_id, now=None, pet_id="main") -> str:
     return "smile"
 
 
-def state_data(conn, member_id, now=None, pet_id="main") -> dict:
-    """首屏一次拿全：阶段/棉铃/情绪/可喂/上次互动/互动天数。"""
+def hunger_info(conn, member_id, pet_id="main", now=None) -> dict:
+    """虚弱判定（只读）：距上次照顾 > WEAK_DAYS 天 ⇒ hunger_state='weak'。
+
+    hunger_at 从未被写过（老库 / 全新宠物）⇒ 按 ok 处理，不判饿
+    （与 mood_of 的「从未喂过不算饿」同一反直觉兜底）。
+    """
     at = time.time() if now is None else float(now)
     try:
         row = conn.execute(
-            "SELECT shells, last_fed_at, last_pet_at FROM ai_pet_state "
+            "SELECT hunger_at FROM ai_pet_state "
             "WHERE member_id = ? AND pet_id = ? AND scope = ?",
-            (str(member_id), str(pet_id), SCOPE)
+            (str(member_id), str(pet_id), SCOPE),
+        ).fetchone()
+        hunger_at = db.parse_time(row["hunger_at"]) if row and row["hunger_at"] else None
+    except Exception:
+        _LOG.debug("照顾时间读取失败，按 ok 处理", exc_info=True)
+        hunger_at = None
+    if hunger_at is None:
+        return {"hunger_state": "ok", "hunger_days": 0}
+    elapsed = max(0.0, at - hunger_at)
+    return {
+        "hunger_state": "weak" if elapsed > WEAK_DAYS * DAY_SEC else "ok",
+        "hunger_days": int(elapsed // DAY_SEC),
+    }
+
+
+def _apply_hunger(conn, member_id, pet_id="main", now=None) -> bool:
+    """5 天没照顾 ⇒ 触发重生（幂等：同一条 hunger_at 只触发一次）。
+
+    重生动作（用户拍板 §2.3，"饿"永远不变成死亡）：
+      · stage → 'sprout'；interact_days 归零（count_interact_days 的
+        「rebirth 流水之后重数」口径实现，这里不用改列）；
+      · shells = floor(shells / 2)（只有 1 颗 ⇒ 0）；
+      · 装扮件数 = floor(件数 / 2)：留穿戴**较早**的一半，丢最近穿上的
+        （只有 1 件 ⇒ 减半后 0 件 = 没了）；
+      · 流水 kind='rebirth' amount=0 留痕，dedup_key = rebirth:<member>:<pet>:<原hunger_at>
+        —— 同一次判定只可能命中同一个 key，天然幂等；
+      · hunger_at = now（重生即不算饿）；generation +1（醒来是新一代小棉苗）。
+    返回本次是否真的重生了。
+    """
+    at = time.time() if now is None else float(now)
+    try:
+        row = conn.execute(
+            "SELECT hunger_at, shells FROM ai_pet_state "
+            "WHERE member_id = ? AND pet_id = ? AND scope = ?",
+            (str(member_id), str(pet_id), SCOPE),
+        ).fetchone()
+    except Exception:
+        _LOG.debug("重生判定读取失败，跳过", exc_info=True)
+        return False
+    if not row or not row["hunger_at"]:
+        return False
+    hunger_at = db.parse_time(row["hunger_at"])
+    if hunger_at is None or at - hunger_at <= REBIRTH_DAYS * DAY_SEC:
+        return False
+
+    stale = str(row["hunger_at"])
+    dedup = "rebirth:%s:%s:%s" % (str(member_id), str(pet_id), stale)
+    ts = db.to_time_str(at)
+    own_tx = not conn.in_transaction
+    if own_tx:
+        conn.execute("BEGIN IMMEDIATE")
+    try:
+        dup = conn.execute(
+            "SELECT 1 FROM ai_pet_events "
+            "WHERE member_id = ? AND pet_id = ? AND kind = 'rebirth' AND dedup_key = ? "
+            "LIMIT 1",
+            (str(member_id), str(pet_id), dedup),
+        ).fetchone()
+        if dup:                      # 幂等：这一轮判定已经触发过一次重生
+            if own_tx:
+                conn.execute("COMMIT")
+            return False
+        # 装扮件数减半：floor(n/2) 留下的按穿戴时间最早的一半（丢最近穿的）
+        equips = conn.execute(
+            "SELECT slot FROM pet_equip WHERE member_id = ? AND pet_id = ? "
+            "ORDER BY equipped_at, slot",
+            (str(member_id), str(pet_id)),
+        ).fetchall()
+        keep = len(equips) // 2
+        for slot_row in equips[keep:]:
+            conn.execute(
+                "DELETE FROM pet_equip WHERE member_id = ? AND pet_id = ? AND slot = ?",
+                (str(member_id), str(pet_id), slot_row["slot"]))
+        new_shells = max(0, int(row["shells"] or 0)) // 2
+        conn.execute(
+            "UPDATE ai_pet_state SET stage = 'sprout', shells = ?, "
+            "generation = generation + 1, hunger_at = ?, interact_days = 0, "
+            "feed_count = 0, updated_at = ? "
+            "WHERE member_id = ? AND pet_id = ? AND scope = ?",
+            (new_shells, ts, ts, str(member_id), str(pet_id), SCOPE),
+        )
+        conn.execute(
+            "INSERT INTO ai_pet_events "
+            "(id, member_id, pet_id, kind, amount, dedup_key, created_at) "
+            "VALUES (?,?,?,?,?,?,?)",
+            (uuid.uuid4().hex, str(member_id), str(pet_id), "rebirth", 0, dedup, ts),
+        )
+        if own_tx:
+            conn.execute("COMMIT")
+        return True
+    except Exception:
+        if own_tx:
+            try:
+                conn.execute("ROLLBACK")
+            except Exception:
+                pass
+        _LOG.debug("重生写入失败，本回合跳过（宠物原样保留）", exc_info=True)
+        return False
+
+
+def _pets_of(conn, member_id, at) -> list:
+    """该成员的所有宠物（多只一起养）：main 恒排第一，其余按出生先后。
+
+    每只含 pet_id/name/stage/shells/generation/personality/hunger_state/hunger_days；
+    阶段一律按互动天数现算（库里 stage 列只是回填缓存，不当真相）。
+    """
+    try:
+        rows = conn.execute(
+            "SELECT pet_id, name, shells, generation FROM ai_pet_state "
+            "WHERE member_id = ? AND scope = ? "
+            "ORDER BY (pet_id = 'main') DESC, born_at, rowid",
+            (str(member_id), SCOPE),
+        ).fetchall()
+    except Exception:
+        _LOG.debug("宠物列表读取失败，回落空列表", exc_info=True)
+        return []
+    out = []
+    for row in rows:
+        pid = str(row["pet_id"] or "main")
+        hunger = hunger_info(conn, member_id, pid, at)
+        out.append({
+            "pet_id": pid,
+            "name": str(row["name"]) if row["name"] else None,
+            "stage": stage_of(count_interact_days(conn, member_id, pid)),
+            "shells": max(0, int(row["shells"] or 0)),
+            "generation": max(1, int(row["generation"] or 1)),
+            "personality": pet_persona.personality_of(conn, member_id, pid),
+            "hunger_state": hunger["hunger_state"],
+            "hunger_days": hunger["hunger_days"],
+        })
+    return out
+
+
+def state_data(conn, member_id, now=None, pet_id="main") -> dict:
+    """首屏一次拿全：阶段/棉铃/情绪/可喂/上次互动/互动天数 + 虚弱 + 全部宠物。
+
+    ★ S4：进门前先做重生判定（5 天没照顾 ⇒ 重生再读）；顶层字段仍是
+    「所请求那只」的状态（不传 pet_id = main，向后兼容），pets 数组列出全部。
+    """
+    at = time.time() if now is None else float(now)
+    pet_id = str(pet_id or "main")
+    _apply_hunger(conn, member_id, pet_id, at)
+    try:
+        row = conn.execute(
+            "SELECT shells, last_fed_at, last_pet_at, name, generation "
+            "FROM ai_pet_state "
+            "WHERE member_id = ? AND pet_id = ? AND scope = ?",
+            (str(member_id), pet_id, SCOPE)
         ).fetchone()
     except Exception:
         _LOG.debug("宠物状态读取失败，回落默认值", exc_info=True)
@@ -198,6 +381,7 @@ def state_data(conn, member_id, now=None, pet_id="main") -> dict:
     shells = max(0, int(row["shells"] or 0)) if row else 0
     today = db.to_time_str(at)[:10]
     fed_today = _feed_count_today(conn, member_id, today, pet_id)
+    hunger = hunger_info(conn, member_id, pet_id, at)
     return {
         "stage": stage_of(days),
         "shells": shells,
@@ -210,20 +394,30 @@ def state_data(conn, member_id, now=None, pet_id="main") -> dict:
         "interact_days": days,
         "today_interactions": _today_interactions(conn, member_id, today, pet_id),
         "stage_progress": _stage_progress(days),
+        # 117 v2 / S4：虚弱 / 重生 + 多只并存
+        "name": str(row["name"]) if row and row["name"] else None,
+        "generation": max(1, int(row["generation"] or 1)) if row else 1,
+        "hunger_state": hunger["hunger_state"],
+        "hunger_days": hunger["hunger_days"],
+        "pets": _pets_of(conn, member_id, at),
     }
 
 
 def _upsert_state(conn, member_id, *, shells_delta, ts, last_fed=None, last_pet=None,
-                  pet_id="main"):
-    """状态行就地增减；stage / interact_days / feed_count 一律现算后回填，不另存真相。"""
+                  pet_id="main", hunger=None):
+    """状态行就地增减；stage / interact_days / feed_count 一律现算后回填，不另存真相。
+
+    ★ S4：hunger（上次照顾时间）只在调用方明确传时刷新——五种照顾互动每次成功
+    都传 ts；买装扮 / 冲正等不传 ⇒ COALESCE 保持原值。
+    """
     days = count_interact_days(conn, member_id, pet_id)
     today = ts[:10]
     fed_today = _feed_count_today(conn, member_id, today, pet_id)
     conn.execute(
         "INSERT INTO ai_pet_state "
         "(member_id, pet_id, scope, stage, personality, shells, feed_count, last_fed_at, "
-        " last_pet_at, interact_days, reserved_exchange_json, updated_at) "
-        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?) "
+        " last_pet_at, hunger_at, interact_days, reserved_exchange_json, updated_at) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) "
         "ON CONFLICT(member_id, pet_id, scope) DO UPDATE SET "
         "stage = excluded.stage, "
         # 老库 personality 为 NULL 时确定性回填；已有性格不覆盖（换性格会前后矛盾）
@@ -232,10 +426,11 @@ def _upsert_state(conn, member_id, *, shells_delta, ts, last_fed=None, last_pet=
         "feed_count = excluded.feed_count, "
         "last_fed_at = COALESCE(excluded.last_fed_at, ai_pet_state.last_fed_at), "
         "last_pet_at = COALESCE(excluded.last_pet_at, ai_pet_state.last_pet_at), "
+        "hunger_at = COALESCE(excluded.hunger_at, ai_pet_state.hunger_at), "
         "interact_days = excluded.interact_days, updated_at = excluded.updated_at",
         (str(member_id), str(pet_id), SCOPE, stage_of(days),
          pet_persona.assign_personality(member_id, pet_id),
-         shells_delta, fed_today, last_fed, last_pet, days,
+         shells_delta, fed_today, last_fed, last_pet, hunger, days,
          db.json_dumps({"pending": 0, "history": []}), ts),
     )
 
@@ -385,6 +580,9 @@ def perform_action(conn, family_id, member_id, kind, dedup_key=None, now=None,
                     last_fed=ts if name == "feed" else None,
                     last_pet=ts if name == "pet" else None,
                     pet_id=pet_id,
+                    # ★ S4 照顾口径：五种照顾互动每次成功都刷新 hunger_at（打卡也算，
+                    #   用户已拍板）；uncheckin 是冲正不算照顾 ⇒ 不传、保持原值
+                    hunger=ts if name in CARE_KINDS else None,
                 )
     except Exception:
         _LOG.debug("宠物动作写入失败，整笔回滚并返回当前状态", exc_info=True)
