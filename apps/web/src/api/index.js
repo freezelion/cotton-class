@@ -177,6 +177,20 @@ export const apiPetSay = (kind) => get('/api/pet/say', kind ? { kind } : {}, { t
 /** 互动流水（养成面板暂不展开，接口先接通）。 */
 export const apiListPetEvents = (query) => get('/api/pet/events', query)
 
+/* ── 棉铃商店（S3）────────────────────────────────────
+   ⚠️ 商店只出不进：buy 只扣铃；错误信封 {ok:false,code,error} 由 request.js 抛
+   ApiError，调用方 catch 后把 error 原文（如「还差 N 铃」）写进面板提示。 */
+/** 本周上架商品（含 owned / equipped 标记）。 */
+export const apiGetPetShop = () => get('/api/pet/shop')
+/** 买一件：同件只能买一次；余额不足 400 E_NOT_ENOUGH_SHELLS。 */
+export const apiPetShopBuy = (body) => post('/api/pet/shop/buy', body)
+/** 穿上一件已拥有的装饰（同槽位替换）。 */
+export const apiPetShopEquip = (body) => post('/api/pet/shop/equip', body)
+/** 脱下：只删穿戴记录，owned 与铃不动。 */
+export const apiPetShopUnequip = (body) => post('/api/pet/shop/unequip', body)
+/** 已购清单。 */
+export const apiListPetShopOwned = () => get('/api/pet/shop/owned')
+
 /* ── AI 活动流（P2）──────────────────────────────────
    ⚠️ 故障静默由调用方 catch 保证：失败不弹错、不转圈、不渲染原始字段。 */
 /** 本家庭最近的 AI 操作审计；8s 超时，超时即由调用方显示为空态。 */

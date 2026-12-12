@@ -289,6 +289,16 @@
               alt=""
               aria-hidden="true"
             />
+            <!-- ★ S3 商店：穿戴中的装饰叠在头像上（清单没命中不叠，绝不裂图） -->
+            <image
+              v-for="layer in wornLayers"
+              :key="layer.id"
+              class="page-ai-chat__care-layer"
+              :src="layer.image"
+              mode="aspectFit"
+              alt=""
+              aria-hidden="true"
+            />
           </view>
           <view class="page-ai-chat__care-info">
             <text class="page-ai-chat__care-stage">{{ stageLabel }} · {{ moodLabel }}</text>
@@ -329,6 +339,57 @@
             @keydown="onFeedKey"
           >{{ feeding ? '喂养中…' : '喂养（-5 铃）' }}</view>
           <text v-if="!canFeed" class="page-ai-chat__care-no">{{ feedHintText }}</text>
+        </view>
+
+        <!-- ── ★ S3 棉铃商店：养成面板内展开，不新开页面 ── -->
+        <view class="page-ai-chat__shop">
+          <view
+            class="page-ai-chat__shop-toggle"
+            role="button"
+            tabindex="0"
+            :aria-expanded="shopOpen ? 'true' : 'false'"
+            aria-label="装饰商店，用棉铃买棉棉的帽子围巾和背景"
+            @click="toggleShop"
+            @keydown="onToolKey(toggleShop, $event)"
+          >
+            <text>🛍 装饰商店</text>
+            <text class="page-ai-chat__shop-balance">🔔 {{ petShells }}</text>
+          </view>
+
+          <view v-if="shopOpen" class="page-ai-chat__shop-list">
+            <view
+              v-for="item in shopItems"
+              :key="item.id"
+              class="page-ai-chat__shop-item"
+            >
+              <view class="page-ai-chat__shop-info">
+                <text class="page-ai-chat__shop-name">{{ item.name }}</text>
+                <text class="page-ai-chat__shop-meta">🔔 {{ item.price }} · {{ rarityLabel(item.rarity) }}</text>
+                <text class="page-ai-chat__shop-desc">{{ item.desc }}</text>
+                <text
+                  v-if="shopBtn(item).note"
+                  class="page-ai-chat__shop-note"
+                  aria-live="polite"
+                >{{ shopBtn(item).note }}</text>
+              </view>
+              <view
+                class="page-ai-chat__shop-btn"
+                :class="{
+                  'page-ai-chat__shop-btn--off': shopBtn(item).disabled,
+                  'page-ai-chat__shop-btn--worn': item.owned && item.equipped,
+                }"
+                role="button"
+                tabindex="0"
+                :aria-disabled="shopBtn(item).disabled ? 'true' : 'false'"
+                :aria-label="item.name + '，' + shopBtn(item).label"
+                @click="onShopTap(item)"
+                @keydown="onToolKey(onShopTap, $event)"
+              >{{ shopBtn(item).label }}</view>
+            </view>
+            <text v-if="!shopItems.length" class="page-ai-chat__shop-empty">
+              {{ shopBusy ? '商店上架中…' : '商店开小差了，歇会儿再点开' }}
+            </text>
+          </view>
         </view>
       </view>
     </view>
@@ -438,6 +499,7 @@
 <script>
 import {
   apiAgentConfirm, apiConfirmIntent, apiDraftIntent, apiGetPetState, apiMe, apiPetAction,
+  apiPetShopBuy, apiPetShopEquip, apiPetShopUnequip, apiGetPetShop,
   apiTranscribeAudio,
 } from '../../api/index.js'
 import {
@@ -451,7 +513,8 @@ import {
   selectableMembers, memberSelected, toggleMember, memberHintText,
   roamSpot, roamDelay, travelMs, moveAction, restAction, facingOf, ocrNotice, degradedReply, replyText,
 } from '../../utils/ai-chat-logic.js'
-import { fallbackFor, feedbackKindFor, petActionHint } from '../../utils/pet-logic.js'
+import { fallbackFor, feedbackKindFor, petActionHint, equippedLayers, shopButton, shopItemImage } from '../../utils/pet-logic.js'
+import { PET_ITEM_SLOTS } from '../../constants/pet-assets.js'
 import { createFeedbackSink } from '../../utils/pet-suggestions.js'
 import { chooseCompressedImageBase64 } from '../../utils/image.js'
 import { isRecording, startRecording, stopRecording } from '../../utils/recorder.js'
@@ -502,6 +565,10 @@ export default {
       feeding: false,
       pressedPet: false,
       pressedAt: 0,
+      // ── 棉铃商店（S3）──
+      shopOpen: false,        // 养成面板内展开（不新开页面）
+      shopItems: [],          // 本周上架（含 owned / equipped 标记）
+      shopBusy: '',           // 正在操作的商品 id（防重复点击）
     }
   },
   computed: {
@@ -644,6 +711,15 @@ export default {
     },
     petShells() {
       return Math.max(0, Number(this.petData.shells) || 0)
+    },
+    /** ★ S3 商店：穿戴中的装饰 → 头像叠图层（清单没命中给不出路径的不叠，绝不裂图）。 */
+    wornLayers() {
+      return equippedLayers(this.shopItems)
+        .map((layer) => {
+          const item = this.shopItems.find((it) => it && it.id === layer.id)
+          return { id: layer.id, slot: layer.slot, image: shopItemImage(item, PET_ITEM_SLOTS) }
+        })
+        .filter((layer) => layer.image)
     },
     canFeed() {
       return this.petData.can_feed === true && !this.feeding
@@ -871,7 +947,11 @@ export default {
     },
     toggleCare() {
       this.careOpen = !this.careOpen
-      if (this.careOpen) this.loadPetState()
+      if (this.careOpen) {
+        this.loadPetState()
+        // ★ S3：顺带刷商店（静默），拿到 equipped 标记好给头像叠装饰
+        this.loadShop()
+      }
     },
     onCareKey(event) {
       const key = event && event.key
@@ -966,6 +1046,85 @@ export default {
         if (event && event.preventDefault) event.preventDefault()
         this.onFeed()
       }
+    },
+
+    /* ── 棉铃商店（S3）：只出不进，买只扣铃 ── */
+    /** 稀有度中文：脏值回落「常见」。 */
+    rarityLabel(rarity) {
+      const label = String(rarity || '').trim().toLowerCase()
+      return ({
+        common: '常见', uncommon: '少见', rare: '稀有',
+        epic: '史诗', legendary: '传说',
+      })[label] || '常见'
+    },
+    /** 按钮状态壳：模板不能直接调模块函数（Vue 模板只认组件属性）。 */
+    shopBtn(item) {
+      return shopButton(item, this.petShells)
+    },
+    /** 静默读商店：失败保持空列表，不弹错、不转圈。 */
+    loadShop() {
+      return apiGetPetShop()
+        .then((res) => {
+          const items = res && res.data && res.data.items
+          this.shopItems = Array.isArray(items) ? items : []
+        })
+        .catch(() => {})
+    },
+    toggleShop() {
+      this.shopOpen = !this.shopOpen
+      if (this.shopOpen) this.loadShop()
+    },
+    /** 一行一个动作：没买→买；买了没穿→穿；穿着中→脱下。置灰不响应。 */
+    onShopTap(item) {
+      const btn = this.shopBtn(item)
+      if (!item || btn.disabled || this.shopBusy) return
+      if (item.owned) {
+        if (item.equipped) this.shopUnequip(item)
+        else this.shopEquip(item)
+      } else {
+        this.shopBuy(item)
+      }
+    },
+    shopBuy(item) {
+      this.shopBusy = item.id
+      return apiPetShopBuy({ item_id: item.id })
+        .then((res) => {
+          const data = res && res.data ? res.data : {}
+          if (data.shells !== undefined && data.shells !== null) {
+            this.applyPetData({ shells: data.shells })   // 铃数字立刻可见
+          }
+          this.careHint = String(data.message || '买好了')
+          return this.loadShop()
+        })
+        .catch((err) => {
+          // 后端 error 原文（如「还差 N 铃」）直接进面板提示，不弹 toast
+          this.careHint = (err && err.message) || '没买成，歇会儿再试'
+        })
+        .finally(() => { this.shopBusy = '' })
+    },
+    shopEquip(item) {
+      this.shopBusy = item.id
+      return apiPetShopEquip({ item_id: item.id, slot: item.slot })
+        .then(() => {
+          this.careHint = '棉棉换上了「' + (item.name || '新装扮') + '」'
+          return this.loadShop()
+        })
+        .catch((err) => {
+          this.careHint = (err && err.message) || '没穿上，歇会儿再试'
+        })
+        .finally(() => { this.shopBusy = '' })
+    },
+    shopUnequip(item) {
+      this.shopBusy = item.id
+      return apiPetShopUnequip({ slot: item.equipped })
+        .then(() => {
+          this.careHint = '「' + (item.name || '装扮') + '」收回了衣柜'
+          return this.loadShop()
+        })
+        .catch((err) => {
+          this.careHint = (err && err.message) || '没脱下，歇会儿再试'
+        })
+        .finally(() => { this.shopBusy = '' })
     },
 
     /* ── 打字 ───────────────────────────────── */
@@ -2260,6 +2419,124 @@ export default {
 .page-ai-chat__care-feed:focus-visible {
   outline: 2px solid var(--cc-primary);
   outline-offset: 2px;
+}
+
+/* ── ★ S3 棉铃商店：养成面板内展开（不新开页面），样式全部走 tokens ── */
+.page-ai-chat__shop {
+  margin-top: var(--cc-s-3);
+}
+
+.page-ai-chat__shop-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--cc-tap-md);          /* 触控命中区 ≥44px */
+  padding: 0 var(--cc-s-3);
+  border-radius: var(--cc-r-sm);
+  background-color: var(--cc-primary-soft);
+  color: var(--cc-primary-deep);
+  font-size: var(--cc-fs-body);
+  font-weight: 700;
+}
+
+.page-ai-chat__shop-balance {
+  font-size: var(--cc-fs-note);
+  font-weight: 700;
+}
+
+.page-ai-chat__shop-list {
+  display: flex;
+  flex-direction: column;
+  margin-top: var(--cc-s-2);
+}
+
+.page-ai-chat__shop-item {
+  display: flex;
+  align-items: center;
+  gap: var(--cc-s-2);
+  padding: var(--cc-s-2) 0;
+  border-bottom: 1px solid var(--cc-line);
+}
+
+.page-ai-chat__shop-info {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;                          /* 长描述不撑破行 */
+}
+
+.page-ai-chat__shop-name {
+  font-size: var(--cc-fs-body);
+  font-weight: 700;
+  color: var(--cc-text);
+}
+
+.page-ai-chat__shop-meta {
+  font-size: var(--cc-fs-note);
+  font-weight: 700;
+  color: var(--cc-primary-deep);
+}
+
+.page-ai-chat__shop-desc {
+  font-size: var(--cc-fs-note);
+  color: var(--cc-text-2);
+  word-break: break-word;
+}
+
+.page-ai-chat__shop-note {
+  font-size: var(--cc-fs-note);
+  color: var(--cc-warn-ink);
+}
+
+.page-ai-chat__shop-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  min-width: 72px;
+  min-height: var(--cc-tap-md);          /* 触控命中区 ≥44px */
+  padding: 0 var(--cc-s-2);
+  border-radius: var(--cc-r-sm);
+  background-color: var(--cc-primary);
+  color: var(--cc-surface);
+  font-size: var(--cc-fs-body);
+  font-weight: 700;
+}
+
+.page-ai-chat__shop-btn--off {
+  background-color: var(--cc-neutral-2);
+  color: var(--cc-text-disabled);
+}
+
+.page-ai-chat__shop-btn--worn {
+  background-color: var(--cc-neutral-2);
+  color: var(--cc-text-2);
+}
+
+.page-ai-chat__shop-empty {
+  padding: var(--cc-s-2) 0;
+  font-size: var(--cc-fs-note);
+  color: var(--cc-text-2);
+}
+
+.page-ai-chat__shop-toggle:focus-visible,
+.page-ai-chat__shop-btn:focus-visible {
+  outline: 2px solid var(--cc-primary);
+  outline-offset: 2px;
+}
+
+/* 头像叠装饰：铺满 care-tap（60px 圆），bg 槽先垫底、配件在上（wornLayers 排好序） */
+.page-ai-chat__care-tap {
+  position: relative;
+}
+
+.page-ai-chat__care-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;                  /* 装饰不吃长按抚摸的手势 */
 }
 
 @media (prefers-reduced-motion: reduce) {
