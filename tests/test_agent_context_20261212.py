@@ -169,3 +169,48 @@ def test_explicit_date_scope(monkeypatch):
     monkeypatch.setattr(agent_context.sessions_gen, "list_sessions", fake_list)
     agent_context.run_tool("list_schedule", {"scope": "2026-12-11"}, "f1", [])
     assert seen["range"] == (__import__("datetime").date(2026, 12, 11),) * 2
+
+
+# ── 过去/未来的时间口径（用户实测「过去有什么课」答不上来）──────
+def test_past_scopes_resolve_to_right_ranges(monkeypatch):
+    import datetime
+    today = datetime.date.today()
+    seen = {}
+
+    def fake_list(family_id, from_date, to_date, **kw):
+        seen["range"] = (from_date, to_date)
+        return []
+
+    monkeypatch.setattr(agent_context.sessions_gen, "list_sessions", fake_list)
+    cases = {
+        "yesterday": today - datetime.timedelta(days=1),
+        "before_yesterday": today - datetime.timedelta(days=2),
+        "tomorrow": today + datetime.timedelta(days=1),
+    }
+    for scope, expect in cases.items():
+        agent_context.run_tool("list_schedule", {"scope": scope}, "f1", [])
+        assert seen["range"] == (expect, expect), scope
+
+    # 上周：上周一~上周日
+    agent_context.run_tool("list_schedule", {"scope": "last_week"}, "f1", [])
+    start, end = seen["range"]
+    assert (end - start).days == 6 and end < today
+
+    # 过去一周：含今天往前 6 天
+    agent_context.run_tool("list_schedule", {"scope": "past"}, "f1", [])
+    start, end = seen["range"]
+    assert end == today and (today - start).days == 6
+
+
+def test_recent_scope_uses_days_arg(monkeypatch):
+    import datetime
+    seen = {}
+
+    def fake_list(family_id, from_date, to_date, **kw):
+        seen["range"] = (from_date, to_date)
+        return []
+
+    monkeypatch.setattr(agent_context.sessions_gen, "list_sessions", fake_list)
+    agent_context.run_tool("list_schedule", {"scope": "recent", "days": 3}, "f1", [])
+    start, end = seen["range"]
+    assert end == datetime.date.today() and (datetime.date.today() - start).days == 2

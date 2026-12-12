@@ -111,18 +111,42 @@ def _tool_list_schedule(family_id, args, members):
     if low in ("yesterday", "昨天"):
         start = end = today - datetime.timedelta(days=1)
         label = "昨天(%s)" % start
+    elif low in ("before_yesterday", "前天", "前天晚上"):
+        start = end = today - datetime.timedelta(days=2)
+        label = "前天(%s)" % start
     elif low in ("tomorrow", "明天"):
         start = end = today + datetime.timedelta(days=1)
         label = "明天(%s)" % start
-    elif low in ("week", "本周", "这周"):
+    elif low in ("last_week", "上周", "上个星期", "上一周"):
+        start = today - datetime.timedelta(days=today.weekday() + 7)
+        end = start + datetime.timedelta(days=6)
+        label = "上周"
+    elif low in ("week", "本周", "这周", "这一周"):
         start = today - datetime.timedelta(days=today.weekday())
         end = start + datetime.timedelta(days=6)
         label = "本周"
-    elif low in ("month", "本月"):
+    elif low in ("last_month", "上月", "上个月"):
+        first = today.replace(day=1)
+        start = (first - datetime.timedelta(days=1)).replace(day=1)
+        end = first - datetime.timedelta(days=1)
+        label = "上月"
+    elif low in ("month", "本月", "这个月"):
         start = today.replace(day=1)
         nxt = (start + datetime.timedelta(days=32)).replace(day=1)
         end = nxt - datetime.timedelta(days=1)
         label = "本月"
+    elif low in ("past", "past7", "过去", "过去一周", "最近一周", "最近", "这七天"):
+        start = today - datetime.timedelta(days=6)
+        end = today
+        label = "过去一周"
+    elif low in ("recent", "最近几天", "最近n天"):
+        try:
+            days = max(1, min(30, int(str(args.get("days") or 7))))
+        except (TypeError, ValueError):
+            days = 7
+        start = today - datetime.timedelta(days=days - 1)
+        end = today
+        label = "最近%d天" % days
     else:
         try:
             day = datetime.date.fromisoformat(scope[:10])
@@ -330,7 +354,7 @@ def run_write_tool(name, args, family_id, principal):
 # 只读工具清单（name → {desc, fn}）
 TOOLS = {
     "list_schedule": {
-        "desc": "查家庭课表。args: {scope: today|yesterday|tomorrow|week|month|YYYY-MM-DD}（默认 today）。返回含谁已打卡",
+        "desc": "查家庭课表。args: {scope: today|yesterday|before_yesterday|tomorrow|week|last_week|month|last_month|past|recent|YYYY-MM-DD, days?}（默认 today）。返回含谁已打卡",
         "fn": _tool_list_schedule,
     },
     "list_classes": {
