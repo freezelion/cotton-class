@@ -13,14 +13,16 @@
 
 import { reactive } from 'vue'
 import { apiListSuggestions, apiMarkSuggestionShown, apiPetSay } from '../api/index.js'
-import { nowMs } from './date.js'
+import { nowMs, todayText } from './date.js'
 import { readSessionToken } from './storage.js'
 import {
-  addDismissed, defaultPetState, normalizePetState, pickSuggestion,
+  addDismissed, defaultPetState, feedbackText, normalizePetState, pickSuggestion,
 } from './pet-logic.js'
 
 /** 固定存储键（直接用 uni.storage，兼容微信小程序；不用 localStorage）。 */
 export const PET_STORAGE_KEY = 'cotton_pet_v1'
+/** 每天只播报一次 daily：存的是本地日期串（YYYY-MM-DD），跨天自动失效。 */
+export const DAILY_SAY_KEY = 'cotton_pet_daily_say'
 /** 气泡无人操作自动收回：8s。§0.5.2：渲染即消费——冒出来那一刻就按 kind 标 shown。 */
 export const BUBBLE_AUTO_HIDE_MS = 8000
 const GREET_MS = 600
@@ -52,6 +54,7 @@ export const petState = reactive({
   active: null,     // 当前展示的建议 {kind,text,also}
   bubble: '',       // 喂给组件 props.bubble；空 = 不显示
   sayText: '',      // ★ LLM 招呼语缓存（一条一次用；切页重新拉）
+  dailyFirst: false,// ★ 每天首条 daily 播报基于真实数据，优先显示
   badge: 0,         // 剩余条数（不含当前这条）
   /** §0.5.2：四个 tab 页都冒泡；与今天页旧卡按 kind 互斥，不再整页关气泡。 */
   bubbleEnabled: true,
@@ -103,6 +106,20 @@ export function applyPetBubble(now) {
     petState.bubble = ''
     return
   }
+  // ★ S2：每天首次进主界面的 daily 播报基于真实数据，优先于建议卡冒出来。
+  //   走的还是同一条招呼语通道（sayText → bubble），不新建第二个气泡。
+  if (petState.dailyFirst && petState.sayText) {
+    const saying = petState.sayText
+    petState.dailyFirst = false
+    petState.sayText = ''
+    petState.active = { kind: 'say', text: saying }
+    petState.bubble = saying
+    petState.state.lastBubbleAt = at
+    writePetState()
+    if (hideTimer) clearTimeout(hideTimer)
+    hideTimer = setTimeout(hidePetBubble, BUBBLE_AUTO_HIDE_MS)
+    return
+  }
   if (petState.active) return
   const pick = pickSuggestion(petState.items, petState.state, at)
   petState.badge = Math.max(0, remainingCount() - 1)
@@ -144,6 +161,7 @@ export function ensureSuggestions() {
     hidePetBubble()
     petState.items = []
     petState.sayText = ''
+    petState.dailyFirst = false
     petState.badge = 0
     petState.fetched = false
     petState.mood = 'smile'
@@ -179,16 +197,71 @@ export const SAY_GAP_MS = 45000
  * 或者提醒点我进入对话等使用说明提示，通过LLM输出」）：
  * 拉一条棉棉的招呼语。服务端**不阻塞**：池子有货立刻返回，缺货后台补。
  */
+function isFirstToday() {
+  const day = todayText()
+  try {
+    return uni.getStorageSync(DAILY_SAY_KEY) !== day
+  } catch (err) {
+    return true
+  }
+}
+
+function markDailyShown() {
+  try {
+    uni.setStorageSync(DAILY_SAY_KEY, todayText())
+  } catch (err) {
+    // 写不进去：最多多播报一次，不影响主链路
+  }
+}
+
+/** 兼容两条通道：旧招呼语 {text} / 新反馈语 {data:{text}}。 */
+export function readSayText(res) {
+  return String(((res && res.data && res.data.text) || (res && res.text) || '')).trim()
+}
+
 export function loadPetSaying() {
   if (!readSessionToken()) return Promise.resolve()
-  return apiPetSay()
+  const first = isFirstToday()
+  // 每天首次进主界面：daily 播报（事实由后端查真实数据，文案可来自 LLM）；
+  // 其余时候仍走原来的随机招呼语。**同一个 sayText 通道**，不新建第二个。
+  return apiPetSay(first ? 'daily' : undefined)
     .then((res) => {
-      const t = String((res && res.text) || '').trim()
-      if (t) petState.sayText = t
+      const t = readSayText(res)
+      if (t) {
+        petState.sayText = t
+        if (first) petState.dailyFirst = true
+      }
+      if (first) markDailyShown()
     })
     .catch(() => {
       // 招呼语失败：静默，主链路零感知
+      if (first) markDailyShown()
     })
+}
+
+/**
+ * S2 即时反馈通道：先给预置文案，/api/pet/say 回来后替换（界面绝不等待）。
+ * 同一 sink 连点多次时，只有最后一次请求的结果能覆盖（防旧文案倒灌）。
+ * apply(text, kind) 由调用方决定写到 careHint / 庆祝浮层 / 组件浮层。
+ */
+export function createFeedbackSink(apply) {
+  let seq = 0
+  return {
+    fire(kind, immediateText) {
+      const my = ++seq
+      const k = String(kind || '')
+      if (typeof apply === 'function') apply(feedbackText(k, immediateText), k)
+      apiPetSay(k)
+        .then((res) => {
+          if (my !== seq) return
+          const t = feedbackText(k, readSayText(res))
+          if (typeof apply === 'function') apply(t, k)
+        })
+        .catch(() => {
+          // LLM 不可达：保留已显示的预置文案，绝不空白
+        })
+    },
+  }
 }
 
 export function loadPetBubble() {
@@ -234,7 +307,8 @@ export function dismissPetBubble() {
 
 /** 点棉棉 / 长按抚摸的情绪反馈（A3 greet / A6 pet 的 P0 降级：换图 + 轻跳）。 */
 export function reactPet(kind) {
-  petState.mood = 'wink'
+  // ★ S2：抚摸换成 happy 形象（MOOD_IMAGE.happy），打招呼仍是 wink
+  petState.mood = kind === 'pet' ? 'happy' : 'wink'
   if (moodTimer) clearTimeout(moodTimer)
   moodTimer = setTimeout(() => {
     petState.mood = 'smile'

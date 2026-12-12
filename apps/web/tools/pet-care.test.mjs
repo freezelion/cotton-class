@@ -27,14 +27,15 @@ test('阶段名与情绪名：未知值回落，不出现 undefined', () => {
   assert.equal(moodLabel(null), '开心')
 })
 
-test('情绪到图片：饿与困都落到 sleep，庆祝落到 celebrate', () => {
-  assert.match(moodImage('smile'), /smile\.webp$/)
-  assert.match(moodImage('happy'), /smile\.webp$/)
+test('情绪到图片：现行分层素材映射（旧 cotton_mascot_* 已弃用）', () => {
+  // ★ 对齐 src/utils/pet-care.js 的 MOOD_IMAGE（S0/S1 已换成 pet_char_* 分层图）
+  assert.equal(moodImage('smile'), '/static/cotton/pet_char_happy.webp')
+  assert.equal(moodImage('happy'), '/static/cotton/pet_char_happy.webp')
   assert.match(moodImage('wink'), /wink\.webp$/)
-  assert.match(moodImage('sleepy'), /sleep\.webp$/)
-  assert.match(moodImage('hungry'), /sleep\.webp$/)
-  assert.match(moodImage('celebrate'), /celebrate\.webp$/)
-  assert.match(moodImage(undefined), /smile\.webp$/)
+  assert.match(moodImage('sleepy'), /sleep_zzz\.webp$/)
+  assert.match(moodImage('hungry'), /sad\.webp$/)
+  assert.match(moodImage('celebrate'), /cheer_fist\.webp$/)
+  assert.equal(moodImage(undefined), '/static/cotton/pet_char_happy.webp')
 })
 
 test('不可喂必须有文字说明：铃不足 vs 今日已喂满，两种都能讲清', () => {
