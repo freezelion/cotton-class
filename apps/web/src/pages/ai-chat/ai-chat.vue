@@ -28,9 +28,33 @@
         <image class="page-ai-chat__hero-char" :src="heroChar" mode="aspectFit" aria-hidden="true" />
       </view>
       <view class="u-hero__text">
-        <text class="u-hero__title">AI 助手</text>
+        <view class="page-ai-chat__title-row">
+          <text class="u-hero__title">AI 助手</text>
+          <!-- ★ 2026-12-12：TTS 开关（小喇叭），默认开、状态记住；点一下就关/开 -->
+          <view
+            class="page-ai-chat__speaker"
+            :class="{ 'page-ai-chat__speaker--off': !ttsOn }"
+            role="button"
+            tabindex="0"
+            :aria-label="ttsOn ? '🔊 朗读已开，点一下关闭' : '🔇 朗读已关，点一下打开'"
+            @click="toggleTts"
+            @keydown="onToolKey(toggleTts, $event)"
+          >{{ ttsOn ? '🔊' : '🔇' }}</view>
+        </view>
         <text class="u-hero__sub">棉棉帮你把一句话变成草案</text>
         <text v-if="context" class="page-ai-chat__context">{{ context }}</text>
+      </view>
+      <!--
+        ★ 2026-12-12 用户原话：「回答的思考状态（如......和对应动画，最好有几套，减少等待的枯燥），
+          以及回答的信息除了在对话界面，可以首先绵绵旁边用对话框的方式先显示出来，
+          等到绵绵显示下一条或者需要交互的时候才在对话框把当前条显示到下面的对话框中」
+        ⇒ 顶部固定区放**最新一条的气泡**（思考中显示思考动画），下面列表倒序显示其余。
+      -->
+      <view v-if="bubbleText || thinking" class="page-ai-chat__bubble-top" role="status">
+        <view v-if="thinking" class="page-ai-chat__thinking" :class="'page-ai-chat__thinking--' + thinkingStyle">
+          <text class="page-ai-chat__thinking-text">{{ thinkingText }}</text>
+        </view>
+        <text v-else class="page-ai-chat__bubble-top-text">{{ bubbleText }}</text>
       </view>
       <view
         class="page-ai-chat__close"
@@ -50,8 +74,12 @@
       role="log"
       aria-label="对话记录"
     >
+      <!--
+        ★ 2026-12-12：对话内容**倒序**显示（最新在上）⇒ 永远看顶部最新，不用往上滚。
+          顶部气泡里那条不重复渲染。
+      -->
       <view
-        v-for="msg in messages"
+        v-for="msg in reversedMessages"
         :key="msg.id"
         class="page-ai-chat__row"
         :class="rowClass(msg)"
@@ -318,6 +346,7 @@ import {
 import { chooseCompressedImageBase64 } from '../../utils/image.js'
 import { isRecording, startRecording, stopRecording } from '../../utils/recorder.js'
 import { auth, verifyPin } from '../../stores/auth.js'
+import { speak, stopSpeaking, isSpeaking, saveTtsSetting, loadTtsSetting } from '../../utils/tts.js'
 
 export default {
   name: 'AiChat',
@@ -327,6 +356,9 @@ export default {
       inputText: '',
       inputFocus: false,
       drafting: false,
+      thinking: false,         // ★ 等待时的思考状态
+      thinkingStyle: 'dots',   // 多套思考动画（dots / wave / paws）
+      ttsOn: true,             // ★ 朗读开关（默认开，状态记在本地）
       pinPending: null,        // §18：写操作前的 PIN 闸门
       pinMemberId: '',         // 以谁的身份操作（PIN 的意义就是确定是谁）
       pinInput: '',
@@ -379,6 +411,49 @@ export default {
       }
       return (this.petData && this.petData.mood) || 'smile'
     },
+    /** ★ 倒序：最新在上（不用往上滚）。气泡里那条不重复渲染。 */
+    reversedMessages() {
+      const list = (this.messages || []).slice()
+      list.reverse()
+      const bubbleId = this.bubbleMsgId
+      return bubbleId ? list.filter((m) => m.id !== bubbleId) : list
+    },
+
+    /** 顶部气泡显示的那条消息 id（最新一条棉棉的文字）。 */
+    bubbleMsgId() {
+      const list = this.messages || []
+      for (let i = list.length - 1; i >= 0; i -= 1) {
+        const m = list[i]
+        const kinds = ['text', 'ai', 'degraded', 'risk']
+        if (m && m.role === 'ai' && kinds.indexOf(m.kind) >= 0) return m.id
+      }
+      return 0
+    },
+
+    /** ★ 顶部气泡：最新一条**棉棉的文字**（卡片/照片不进气泡）。 */
+    bubbleText() {
+      const list = this.messages || []
+      for (let i = list.length - 1; i >= 0; i -= 1) {
+        const m = list[i]
+        const kinds = ['text', 'ai', 'degraded', 'risk']
+        if (m && m.role === 'ai' && kinds.indexOf(m.kind) >= 0) {
+          return String(m.text || '')
+        }
+      }
+      return ''
+    },
+
+    /** 思考动画文案（几套轮换，减少等待枯燥）。 */
+    thinkingText() {
+      const map = {
+        dots: '棉棉正在想…',
+        wave: '让我看看…',
+        paws: '小爪子扒拉中…',
+      }
+      return map[this.thinkingStyle] || map.dots
+    },
+
+
     /** 角色位置：**只改 left**（横向）；纵向由 CSS 固定在条底（用户：不用上下）。 */
     roamStyle() {
       return 'left:' + this.roamX + '%; transition-duration:' + this.roamDur + 'ms;'
@@ -430,6 +505,7 @@ export default {
     },
   },
   onLoad(options) {
+    this.ttsOn = loadTtsSetting()      // ★ 记住上次的朗读开关
     const from = (options && options.from) || ''
     if (from === 'classes') {
       this.context = '来自班级页 · 说一句或拍张课表'
@@ -442,6 +518,7 @@ export default {
     this.startRoam()
   },
   onUnload() {
+    stopSpeaking()                  // ★ 离开页面就停朗读
     if (isRecording()) stopRecording()
     this.clearRecordTimer()
     this.recording = false
@@ -494,6 +571,7 @@ export default {
       }
     },
     onClose() {
+      stopSpeaking()                // ★ 关闭界面就停朗读
       uni.navigateBack({
         fail: () => uni.switchTab({ url: '/pages/today/today' }),
       })
@@ -693,16 +771,19 @@ export default {
 
     /* ── 打字 ───────────────────────────────── */
     sendText() {
+      this.interruptSpeech()      // ★ 发消息先打断朗读
       if (this.drafting || this.recording || this.transcribing) return
       const text = String(this.inputText || '').trim()
       if (!text) return
       this.inputText = ''
       this.pushMessage('me', 'text', { text: text })
       this.requestDraft({ text: text }, text)
+      this.focusBack()           // ★ 焦点自动回到输入框
     },
 
     /* ── 拍照 → 压缩 → base64 → 草案 ─────────── */
     async onPhoto() {
+      this.interruptSpeech()      // ★ 拍照也打断朗读
       if (this.drafting) return
       const picked = await chooseCompressedImageBase64()
       if (!picked || !picked.base64) return   // 取消/失败静默，打字照常
@@ -712,6 +793,7 @@ export default {
 
     /* ── 说话 → 转写回填输入框（不自动发） ────── */
     onVoice() {
+      this.interruptSpeech()      // ★ 按说话也打断朗读
       if (this.recording) {
         stopRecording()
         return
@@ -757,6 +839,36 @@ export default {
       }
       return out
     },
+
+    /* ── ★ 2026-12-12：朗读开关 + 思考状态 + 打断 + 自动聚焦 ── */
+    toggleTts() {
+      this.ttsOn = !this.ttsOn
+      saveTtsSetting(this.ttsOn)
+      if (!this.ttsOn) stopSpeaking()
+    },
+
+    /** 开始思考：多套动画随机挑一套（减少等待枯燥）。 */
+    startThinking() {
+      const styles = ['dots', 'wave', 'paws']
+      this.thinkingStyle = styles[Math.floor(Math.random() * styles.length)]
+      this.thinking = true
+    },
+
+    stopThinking() {
+      this.thinking = false
+    },
+
+    /** 任何主动操作都打断朗读（用户原话：点说话/发送/拍照/关喇叭/关界面都要能打断）。 */
+    interruptSpeech() {
+      if (isSpeaking()) stopSpeaking()
+    },
+
+    /** 读完（或不读）后把焦点还回输入框（用户原话：「每次都要点击输入框」）。 */
+    focusBack() {
+      this.inputFocus = false
+      this.$nextTick(() => { this.inputFocus = true })
+    },
+
 
     /* ── §18：写操作前的 PIN 闸门 ────────────────── */
     /** 可用 PIN 的成员（没设 PIN 的成员不能用来证明身份）。 */
@@ -843,11 +955,13 @@ export default {
     /* ── 草案：AI 只读不写 ───────────────────── */
     async requestDraft(body, originalText) {
       this.drafting = true
+      this.startThinking()          // ★ 显示思考状态
       try {
         const data = await apiDraftIntent(
           Object.assign({}, body, { history: this.recentHistory() }),
           auth.pinToken || '')
         const draft = data && data.draft
+        this.stopThinking()          // ★ 拿到结果就停思考
         // ★ §18：写操作前必须先验 PIN（有票用票身份；没票弹窗）
         //   —— 注意这两段要在 `if (reply)` **之外**：need_pin 时 reply 为空，
         //   塞在里面就永远走不到（我踩过）。
@@ -870,6 +984,7 @@ export default {
         }
         // ★ §15 LLM 优先：模型回话（action=reply）⇒ 直接显示它的话，不出草案卡
         const reply = replyText(draft)
+        if (reply && this.ttsOn) { speak(reply) }   // ★ 自动朗读
         if (reply) {
           this.pushMessage('ai', 'text', { text: reply })
           return
@@ -904,6 +1019,7 @@ export default {
         this.inputText = restoreInputOnFailure(this.inputText, originalText)
       } finally {
         this.drafting = false
+        this.stopThinking()          // ★ 兜底停思考
       }
     },
 
@@ -1110,10 +1226,121 @@ export default {
 }
 
 /* 对话流：不画外框，靠留白和气泡层次，避免 SaaS 卡片堆砌 */
+/* ── ★ 2026-12-12 用户原话：「AI助手动画区域固定顶部，输入区域固定到底部，
+     只有中间部分可以滚动」⇒ 根容器做三段固定布局。 ── */
+.page-ai-chat {
+  position: relative;
+  /* ★ 不要用 100vh：uni-app 的页面体已经扣掉了导航栏/标签栏，
+     再用 100vh 会多出 44px ⇒ 内容盒没有剩余空间，中间段就撑不开。
+     作为 uni-page-body 的 flex 子项自适应高度即可。 */
+  /* 高度 = 视口 − 导航栏（--window-top，uni-app 提供）− 底部栏 */
+  height: calc(100dvh - var(--window-top, 44px) - var(--window-bottom, 0px));
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.page-ai-chat__hero {
+  flex: 0 0 auto;
+}
+
 .page-ai-chat__stream {
+  flex: 1 1 auto;
+  min-height: 0;                 /* ★ flex 子项要能收缩，否则撑破固定布局 */
   width: 100%;
   box-sizing: border-box;
   padding: var(--cc-s-3) var(--cc-s-3) var(--cc-s-2);
+}
+
+/* ── 标题行（AI 助手 + 小喇叭）── */
+.page-ai-chat__title-row {
+  display: flex;
+  align-items: center;
+  gap: var(--cc-s-2);
+}
+
+.page-ai-chat__speaker {
+  width: 34px;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background-color: rgba(255, 255, 255, 0.55);
+  font-size: 17px;
+  line-height: 1;
+}
+
+.page-ai-chat__speaker--off {
+  opacity: 0.55;
+}
+
+/* ── 顶部气泡：最新一条棉棉的话（不用往上滚就能看到）── */
+.page-ai-chat__bubble-top {
+  position: absolute;
+  left: var(--cc-s-3);
+  right: var(--cc-s-3);
+  top: 104px;
+  z-index: 2;
+  padding: var(--cc-s-2) var(--cc-s-3);
+  border-radius: var(--cc-r-md);
+  background-color: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 4px 14px rgba(30, 40, 25, 0.14);
+}
+
+.page-ai-chat__bubble-top-text {
+  font-size: var(--cc-fs-body);
+  color: var(--cc-text);
+  line-height: 1.5;
+}
+
+/* ── 思考状态：几套动画轮换（减少等待枯燥）── */
+.page-ai-chat__thinking {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.page-ai-chat__thinking-text {
+  font-size: var(--cc-fs-body);
+  color: var(--cc-text-muted);
+}
+
+.page-ai-chat__thinking::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background-color: var(--cc-primary);
+}
+
+.page-ai-chat__thinking--dots::after {
+  animation: cc-thinking-bounce 1s infinite ease-in-out;
+}
+
+.page-ai-chat__thinking--wave::after {
+  animation: cc-thinking-pulse 0.8s infinite ease-in-out;
+}
+
+.page-ai-chat__thinking--paws::after {
+  border-radius: 40% 60% 55% 45%;
+  animation: cc-thinking-wiggle 1.1s infinite ease-in-out;
+}
+
+@keyframes cc-thinking-bounce {
+  0%, 100% { transform: translateY(0); opacity: 0.5; }
+  50% { transform: translateY(-4px); opacity: 1; }
+}
+
+@keyframes cc-thinking-pulse {
+  0%, 100% { transform: scale(0.8); opacity: 0.4; }
+  50% { transform: scale(1.4); opacity: 1; }
+}
+
+@keyframes cc-thinking-wiggle {
+  0%, 100% { transform: rotate(0deg) scale(1); }
+  50% { transform: rotate(25deg) scale(1.15); }
 }
 
 .page-ai-chat__row {
@@ -1361,6 +1588,7 @@ export default {
 
 /* ── 底部三模态 ───────────────────────────────── */
 .page-ai-chat__composer {
+  flex: 0 0 auto;
   position: sticky;
   bottom: 0;
   width: 100%;
