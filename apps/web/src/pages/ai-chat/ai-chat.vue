@@ -292,6 +292,24 @@
           </view>
           <view class="page-ai-chat__care-info">
             <text class="page-ai-chat__care-stage">{{ stageLabel }} · {{ moodLabel }}</text>
+            <!-- S1 成长值：圆角槽 + 填充条，形状/颜色双编码，不只靠文字 -->
+            <view
+              class="page-ai-chat__care-growth"
+              :class="{ 'page-ai-chat__care-growth--max': isMaxStage }"
+              role="progressbar"
+              :aria-label="'成长进度 ' + growthText"
+              :aria-valuemin="0"
+              :aria-valuemax="100"
+              :aria-valuenow="growthPercent"
+            >
+              <view
+                v-if="!isMaxStage"
+                class="page-ai-chat__care-growth-fill"
+                :style="'width:' + growthPercent + '%'"
+              ></view>
+            </view>
+            <text class="page-ai-chat__care-growth-text">{{ growthText }}</text>
+            <text class="page-ai-chat__care-today">今天互动 {{ todayInteractions }} 次</text>
             <text class="page-ai-chat__care-count">{{ petShells }} 铃</text>
             <text class="page-ai-chat__care-hint" aria-live="polite">{{ careHint }}</text>
           </view>
@@ -366,6 +384,18 @@
 
       <text class="page-ai-chat__status" aria-live="polite">{{ statusText }}</text>
     </view>
+
+    <!--
+      ★ S1 阶段进阶仪式：沿用今天页打卡庆祝浮层（page-today__celebrate）同款样式与动画，
+      2.2s 自动收回；文案先用固定句（LLM 文案留给 S2）。
+    -->
+    <view v-if="stageCelebrate" class="page-ai-chat__celebrate u-glass" role="status" aria-live="polite">
+      <view class="page-ai-chat__celebrate-icon">🌟</view>
+      <view class="page-ai-chat__celebrate-body">
+        <text class="page-ai-chat__celebrate-text">{{ stageCelebrate.text }}</text>
+        <text class="page-ai-chat__celebrate-sub">成长值 · 继续陪棉棉长大</text>
+      </view>
+    </view>
   </view>
       <!-- §18：写操作前的 PIN 闸门 -->
       <view v-if="pinPending" class="page-ai-chat__gate" role="dialog" aria-label="写操作前验证 PIN">
@@ -408,7 +438,8 @@ import {
   apiAgentConfirm, apiConfirmIntent, apiDraftIntent, apiGetPetState, apiMe, apiPetAction, apiTranscribeAudio,
 } from '../../api/index.js'
 import {
-  feedHint, moodImage, moodLabel as moodName, stageLabel as stageName, PET_BG, PET_BG_BANNER,
+  feedHint, moodLabel as moodName, stageLabel as stageName, PET_BG, PET_BG_BANNER,
+  stageImage, stageProgressText,
 } from '../../utils/pet-care.js'
 import {
   CREATE_ACTION, draftSummary, ensureIdempotencyKey, isDegradedDraft,
@@ -453,6 +484,7 @@ export default {
       // ── 养成面板（P2）──
       careOpen: false,
       petData: { stage: 'sprout', shells: 0, mood: 'smile', can_feed: false },
+      stageCelebrate: null,    // S1 阶段进阶浮层（沿用今天页庆祝浮层样式）
       familyMembers: [],       // 家庭成员（草案卡上做成员 chip 直选）
       roamX: 12,               // 角色在 title 条上的横向位置（百分比，纵向固定）
       roamDur: 1200,           // 本次行程时长（按距离算 ⇒ 不是定值闪现）
@@ -573,11 +605,11 @@ export default {
       return PET_BG_BANNER
     },
     heroChar() {
-      return moodImage(this.chatMood)
+      return stageImage(this.petData.stage, this.chatMood)
     },
     avatarChar() {
       // 每条 AI 消息左侧的小头像（同一个形象贯穿对话，随状态换表情）
-      return moodImage(this.chatMood)
+      return stageImage(this.petData.stage, this.chatMood)
     },
     stageLabel() {
       return stageName(this.petData.stage)
@@ -586,7 +618,24 @@ export default {
       return moodName(this.tmpMood || this.petData.mood)
     },
     careImage() {
-      return moodImage(this.tmpMood || this.petData.mood)
+      return stageImage(this.petData.stage, this.tmpMood || this.petData.mood)
+    },
+    /** S1 成长数据全部来自 /api/pet/state，这里只读不另算（不新建事实源）。 */
+    growthText() {
+      return stageProgressText(this.petData && this.petData.stage_progress)
+    },
+    growthPercent() {
+      const p = this.petData && this.petData.stage_progress
+      const n = p ? Number(p.percent) : 0
+      return Math.max(0, Math.min(100, isFinite(n) ? n : 0))
+    },
+    isMaxStage() {
+      const p = this.petData && this.petData.stage_progress
+      return !!(p && (p.next_threshold === null || p.next_threshold === undefined ||
+        Number(p.percent) >= 100))
+    },
+    todayInteractions() {
+      return Math.max(0, Number(this.petData && this.petData.today_interactions) || 0)
     },
     petShells() {
       return Math.max(0, Number(this.petData.shells) || 0)
@@ -700,7 +749,27 @@ export default {
     },
     applyPetData(data) {
       if (!data || typeof data !== 'object') return
+      const prevStage = this.petData && this.petData.stage
       this.petData = Object.assign({}, this.petData, data)
+      // 首帧只记基线：老用户回到页面不该因为「上次已经是棉云」而误弹庆祝。
+      if (!this._stagePrimed) {
+        this._stagePrimed = true
+        return
+      }
+      const nextStage = data.stage || this.petData.stage
+      if (nextStage && prevStage && nextStage !== prevStage) this.celebrateStage(nextStage)
+    },
+    /** S1 阶段进阶：沿用今天页庆祝浮层（样式/动画/2.2s 收回），文案 S2 再换成 LLM 生成。 */
+    celebrateStage(stage) {
+      this.stageCelebrate = {
+        key: Date.now(),
+        text: '棉棉长大啦！现在是 ' + stageName(stage),
+      }
+      if (this._stageTimer) clearTimeout(this._stageTimer)
+      this._stageTimer = setTimeout(() => {
+        this.stageCelebrate = null
+        this._stageTimer = 0
+      }, 2200)
     },
     /** 静默读状态：失败保持上一次值，不弹错、不转圈。 */
     loadPetState() {
@@ -1050,6 +1119,17 @@ export default {
     },
 
 
+    /** 离页清掉一次性表情/轻跳/按压/进阶浮层定时器（onUnload 已在调，原缺实现）。 */
+    clearPetTimers() {
+      if (this._moodTimer) clearTimeout(this._moodTimer)
+      if (this._hopTimer) clearTimeout(this._hopTimer)
+      if (this._pressTimer) clearTimeout(this._pressTimer)
+      if (this._stageTimer) clearTimeout(this._stageTimer)
+      this._moodTimer = 0
+      this._hopTimer = 0
+      this._pressTimer = 0
+      this._stageTimer = 0
+    },
     clearRecordTimer() {
       if (this.recordTimer) {
         clearInterval(this.recordTimer)
@@ -2060,6 +2140,38 @@ export default {
   color: var(--cc-text);
 }
 
+/* ── S1 成长进度条：圆角槽 + 主色填充；满级换成金边高亮（形状+颜色双编码） ── */
+.page-ai-chat__care-growth {
+  width: 100%;
+  height: 8px;
+  border-radius: var(--cc-r-pill);
+  background-color: var(--cc-neutral-2);
+  overflow: hidden;
+}
+
+.page-ai-chat__care-growth-fill {
+  height: 100%;
+  border-radius: var(--cc-r-pill);
+  background-color: var(--cc-primary);
+  transition: width 320ms var(--cc-ease);
+}
+
+.page-ai-chat__care-growth--max {
+  border: 1px solid var(--cc-primary);
+  background-color: var(--cc-primary-soft);
+}
+
+.page-ai-chat__care-growth-text {
+  font-size: var(--cc-fs-note);
+  font-weight: 700;
+  color: var(--cc-primary-deep);
+}
+
+.page-ai-chat__care-today {
+  font-size: var(--cc-fs-note);
+  color: var(--cc-text-2);
+}
+
 .page-ai-chat__care-count {
   font-size: var(--cc-fs-sub);
   font-weight: 700;
@@ -2118,6 +2230,51 @@ export default {
   .page-ai-chat__hero-layer--bg,
   .page-ai-chat__hero-layer--char,
   .page-ai-chat__care-img { animation: none !important; }
+  .page-ai-chat__celebrate { animation: none !important; }
+}
+
+/* ── ★ S1 阶段进阶浮层：照搬今天页打卡庆祝浮层的样式与动画（不另起视觉）────── */
+.page-ai-chat__celebrate {
+  position: fixed;
+  left: 50%;
+  top: 96px;
+  transform: translateX(-50%);
+  z-index: 900;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--cc-s-2);
+  padding: var(--cc-s-2) var(--cc-s-3);
+  border-radius: var(--cc-r-lg);
+  border: 2px solid var(--cc-primary);
+  box-shadow: 0 8px 20px rgba(31, 122, 107, 0.22);
+  animation: cc-celebrate-in 260ms var(--cc-ease);
+}
+
+.page-ai-chat__celebrate-icon {
+  font-size: 26px;
+  line-height: 1;
+}
+
+.page-ai-chat__celebrate-body {
+  display: flex;
+  flex-direction: column;
+}
+
+.page-ai-chat__celebrate-text {
+  font-size: var(--cc-fs-body);
+  font-weight: 600;
+  color: var(--cc-primary-deep);
+}
+
+.page-ai-chat__celebrate-sub {
+  font-size: var(--cc-fs-note);
+  color: var(--cc-text-2);
+}
+
+@keyframes cc-celebrate-in {
+  0% { transform: translateX(-50%) translateY(14px) scale(0.9); opacity: 0; }
+  100% { transform: translateX(-50%) translateY(0) scale(1); opacity: 1; }
 }
 
 /* ── §18 PIN 闸门 / 确认卡（写操作前身份 + 黄红档确认）── */
