@@ -63,7 +63,11 @@ def test_celebrate_words_and_random_fx():
     assert "apiPetAction({ kind: 'checkin' })" in TODAY
 
 
-def test_session_done_badge():
-    """整节课打完出现「已打卡」徽标（C3）。"""
-    assert 'class="page-today__done-badge"' in TODAY
-    assert "isSessionDone" in TODAY
+def test_done_state_is_shown_only_on_the_checkin_mark():
+    """用户 #7（2026-12-12）：人名前面的勾就够了，不要下面再冒出一行「已打卡」。
+
+    原来的整卡「✓ 已打卡」徽标已按 #7 撤掉；已打卡状态只由 chip 上的
+    灰圈/绿实心勾表达，不再多一行文字。
+    """
+    assert 'class="page-today__done-badge"' not in TODAY
+    assert "isSessionDone" not in TODAY
