@@ -13,7 +13,7 @@ import time
 
 from fastapi import APIRouter, Body, Depends
 
-from . import agent_guard, auth, db, deps, pet, pet_persona, pet_say, pet_shop
+from . import agent_guard, auth, db, deps, pet, pet_birth, pet_persona, pet_say, pet_shop
 from .helpers import ApiError
 
 _LOG = logging.getLogger(__name__)
@@ -38,16 +38,39 @@ def _member_of(conn, ctx):
     return str(row["id"]) if row and row["id"] else ""
 
 
+def _pet_of(conn, member_id, pet_id) -> str:
+    """请求里的 pet_id 只认**已存在的宠物**；乱传的（含伪造 id）一律回落 main。
+
+    ★ S4：不校验的话，action 里带任意 pet_id 会凭空造出一只「野宠物」状态行
+    （还能白拿 checkin 铃），必须在路由层挡住。
+    """
+    pid = str(pet_id or "").strip() or "main"
+    if pid == "main":
+        return "main"
+    try:
+        row = conn.execute(
+            "SELECT 1 FROM ai_pet_state WHERE member_id = ? AND pet_id = ? AND scope = ?",
+            (str(member_id), pid, pet.SCOPE),
+        ).fetchone()
+    except Exception:
+        row = None
+    return pid if row else "main"
+
+
 @router.get("/api/pet/state")
-def pet_state(ctx=Depends(deps.current_family)):
-    """首屏一次拿全：阶段 / 棉铃 / 情绪 / 可喂 / 上次互动 / 互动天数。"""
+def pet_state(pet_id: str = "", ctx=Depends(deps.current_family)):
+    """首屏一次拿全：阶段 / 棉铃 / 情绪 / 可喂 / 上次互动 / 互动天数。
+
+    ★ S4：支持 ?pet_id=xxx 查看某只宝宝（不传 = main）；乱传回落 main。
+    """
     conn = None
     try:
         conn = db.connect()
         member_id = _member_of(conn, ctx)
         if not member_id:
             return {"ok": True, "data": pet.default_state()}
-        return {"ok": True, "data": pet.state_data(conn, member_id, pet_id="main")}
+        pid = _pet_of(conn, member_id, pet_id)
+        return {"ok": True, "data": pet.state_data(conn, member_id, pet_id=pid)}
     except Exception:
         _LOG.debug("宠物状态读取失败，回落默认值", exc_info=True)
         return {"ok": True, "data": pet.default_state()}
@@ -116,9 +139,11 @@ def pet_action(body: dict = Body(default=None), ctx=Depends(deps.current_family)
         member_id = _member_of(conn, ctx)
         if not member_id:
             return {"ok": True, "data": pet.default_state()}
+        # ★ S4：互动作用于请求指定的宠物（默认 main；伪造 id 回落 main）
+        pid = _pet_of(conn, member_id, body.get("pet_id"))
         data = pet.perform_action(
             conn, ctx["family_id"], member_id, kind, dedup_key=dedup_key,
-            pet_id="main")
+            pet_id=pid)
         return {"ok": True, "data": data}
     except Exception:
         _LOG.debug("宠物动作失败，回落默认值", exc_info=True)
@@ -156,6 +181,28 @@ def pet_events(days: int = 14, ctx=Depends(deps.current_family)):
     except Exception:
         _LOG.debug("宠物流水读取失败，回落空列表", exc_info=True)
         return {"ok": True, "data": {"items": []}}
+    finally:
+        _close(conn)
+
+
+# ── 生宝宝（117 v2 / S4）：业务层在 pet_birth ──────────────
+@router.post("/api/pet/birth")
+def pet_birth_route(body: dict = Body(default=None), ctx=Depends(deps.current_family)):
+    """生一只宝宝：主角 ≥ 棉花糖 + 30 铃；扣铃 / 建宝宝 / 继承装扮同一事务。
+
+    不满足条件 400：E_NOT_MATURE / E_NOT_ENOUGH_SHELLS（message 带还差 N 铃）。
+    """
+    body = body if isinstance(body, dict) else {}
+    conn = None
+    try:
+        conn = db.connect()
+        member_id = _member_of(conn, ctx)
+        if not member_id:
+            raise ApiError(400, "E_MEMBER_NOT_FOUND", "还没有家庭成员")
+        # 只能主角生；请求里伪造 pet_id 回落 main
+        pid = _pet_of(conn, member_id, body.get("pet_id"))
+        data = pet_birth.birth(ctx["family_id"], member_id, pid, conn=conn)
+        return {"ok": True, "data": data}
     finally:
         _close(conn)
 
