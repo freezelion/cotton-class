@@ -823,11 +823,9 @@ export default {
           Object.assign({}, body, { history: this.recentHistory() }),
           auth.pinToken || '')
         const draft = data && data.draft
-        // ★ §15 LLM 优先：模型回话（action=reply）⇒ 直接显示它的话，不出草案卡
-        const reply = replyText(draft)
-        if (reply) {
-          this.pushMessage('ai', 'text', { text: reply })
-        // §18：写操作前必须先验 PIN（有票用票身份；没票弹窗）
+        // ★ §18：写操作前必须先验 PIN（有票用票身份；没票弹窗）
+        //   —— 注意这两段要在 `if (reply)` **之外**：need_pin 时 reply 为空，
+        //   塞在里面就永远走不到（我踩过）。
         if (draft && draft.action === 'need_pin') {
           this.pinPending = {
             pending: draft.pending,
@@ -844,6 +842,10 @@ export default {
                                   tier: draft.tier || 'yellow', preview: draft.reply }
           return
         }
+        // ★ §15 LLM 优先：模型回话（action=reply）⇒ 直接显示它的话，不出草案卡
+        const reply = replyText(draft)
+        if (reply) {
+          this.pushMessage('ai', 'text', { text: reply })
           return
         }
         // §14B：图片先 OCR 再判意图 —— **不是课表就只念原文，绝不建卡/写库**
