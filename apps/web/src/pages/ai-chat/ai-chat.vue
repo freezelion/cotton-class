@@ -47,7 +47,7 @@
     <view v-if="showVoicePanel" class="page-ai-chat__voice-mask" @click="showVoicePanel = false">
       <view class="page-ai-chat__voice-panel" @click.stop>
         <text class="page-ai-chat__voice-title">选一个声音</text>
-        <text class="page-ai-chat__voice-hint">长按喇叭可以再打开这里；点一条试听</text>
+        <text class="page-ai-chat__voice-hint">点一条试听；选中的下次就用它</text>
         <scroll-view scroll-y class="page-ai-chat__voice-list">
           <view
             v-for="v in voices"
