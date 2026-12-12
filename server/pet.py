@@ -19,6 +19,8 @@ _LOG = logging.getLogger(__name__)
 SCOPE = "user"                      # 与 user_ui_prefs 同一口径：每成员一只
 INTERACT_KINDS = frozenset({"open_chat", "confirm", "checkin", "uncheckin", "pet", "feed"})
 SHELL_KINDS = frozenset({"open_chat", "confirm", "checkin", "pet"})
+REAL_INTERACT_KINDS = frozenset({"confirm", "checkin", "pet", "feed"})
+"""**实质互动**：open_chat 只是「打开聊天窗口」，不算真的陪它玩（否则 curious 永远触发不到）。"""
 
 FEED_COST = 5                       # 喂养消耗 5 铃
 FEED_DAILY_LIMIT = 2                # 每日最多喂 2 次
@@ -26,6 +28,12 @@ CHECKIN_DAILY_LIMIT = 3             # checkin 每自然日最多给 3 次铃
 PET_WINDOW_SEC = 6 * 3600           # 抚摸 6 小时窗口
 CELEBRATE_WINDOW_SEC = 300          # 刚完成 feed / confirm 的 5 分钟庆祝窗
 DAY_SEC = 86400
+
+# ── 117 v2 / 扩展表情触发条件（2026-12-13）────────────────
+SURPRISE_WINDOW_SEC = 90           # 刚被摸 ⇒ surprise（受宠若惊）
+WINK_INTERACT_COUNT = 3            # 今日互动 ≥3 次 ⇒ wink（心情好、卖萌）
+CURIOUS_WINDOW_SEC = 30 * 60       # 刚开过聊天但没互动 ⇒ curious（想被理）
+ANGRY_DAYS = 2                     # 连续 2 天没照顾 ⇒ angry（被冷落，早于虚弱）
 
 # ── 117 v2 / S4 虚弱 / 重生（用户拍板：2 天虚弱、5 天重生；永远不删宠物）──
 WEAK_DAYS = 2                       # 距上次照顾 > 2 天 ⇒ hunger_state='weak'
@@ -69,6 +77,28 @@ def _today_interactions(conn, member_id, day, pet_id="main") -> int:
         return max(0, int(row["n"] or 0)) if row else 0
     except Exception:
         _LOG.debug("今日互动次数现算失败，按 0 次", exc_info=True)
+        return 0
+
+
+def _count_today_kinds(conn, member_id, kinds, day, pet_id="main") -> int:
+    """今日**指定 kind 集合**的互动行数（排除 undo: 冲正行）。
+
+    ⚠️ 这里用字符串拼接而不是 % 格式化：SQL 里有 `LIKE 'undo:%'`，
+    `%` 会被当格式符吃掉 → 抛异常 → 被 except 吞掉 → **静默返回 0**（踩过）。
+    """
+    if not kinds:
+        return 0
+    try:
+        marks = ",".join("?" for _ in kinds)
+        sql = ("SELECT COUNT(*) AS n FROM ai_pet_events "
+               "WHERE member_id = ? AND pet_id = ? AND kind IN (" + marks + ") "
+               "AND substr(created_at, 1, 10) = ? "
+               "AND COALESCE(dedup_key, '') NOT LIKE 'undo:%'")
+        args = [str(member_id), str(pet_id)] + list(kinds) + [day]
+        row = conn.execute(sql, args).fetchone()
+        return max(0, int(row["n"] or 0)) if row else 0
+    except Exception:
+        _LOG.warning("按 kind 计今日互动失败，按 0 次", exc_info=True)
         return 0
 
 
@@ -160,25 +190,47 @@ def _feed_count_today(conn, member_id, day, pet_id="main") -> int:
         return 0
 
 
-def _last_at(conn, member_id, kind, pet_id="main"):
+def _last_at(conn, member_id, kind, pet_id="main", kinds=None):
+    """最近一次某类互动的时间。kind=None 且给了 kinds ⇒ 在这组 kind 里取最近一次。"""
     try:
-        row = conn.execute(
-            "SELECT created_at FROM ai_pet_events "
-            "WHERE member_id = ? AND pet_id = ? AND kind = ? "
-            "ORDER BY created_at DESC, id DESC LIMIT 1",
-            (str(member_id), str(pet_id), kind),
-        ).fetchone()
+        if kinds:
+            marks = ",".join("?" for _ in kinds)
+            args = [str(member_id), str(pet_id)] + list(kinds)
+            row = conn.execute(
+                "SELECT created_at FROM ai_pet_events "
+                "WHERE member_id = ? AND pet_id = ? AND kind IN (%s) "
+                "ORDER BY created_at DESC, id DESC LIMIT 1" % marks,
+                args,
+            ).fetchone()
+        else:
+            row = conn.execute(
+                "SELECT created_at FROM ai_pet_events "
+                "WHERE member_id = ? AND pet_id = ? AND kind = ? "
+                "ORDER BY created_at DESC, id DESC LIMIT 1",
+                (str(member_id), str(pet_id), kind),
+            ).fetchone()
         return str(row["created_at"]) if row and row["created_at"] else None
     except Exception:
         return None
 
 
 def mood_of(conn, member_id, now=None, pet_id="main") -> str:
-    """情绪现算：celebrate > happy > sleepy > hungry > smile，命中第一个即返回。
+    """情绪现算（2026-12-13 扩到 9 档）。
+
+    优先级（命中第一个即返回）：
+        celebrate（刚喂/确认 5 分钟内）> surprise（刚被摸 90 秒内）
+        > happy（今日有互动）> wink（今日互动 ≥3 次，卖萌）
+        > curious（今日没互动但刚开过聊天 ⇒ 想被理）
+        > sleepy（22:00–07:00）> angry（连续 2 天没互动 ⇒ 被冷落）
+        > hungry（距上次喂 >24h）> smile（兜底）
 
     「今日课全打卡」与「今日有互动」共用 ai_pet_events：打卡成功会记 checkin，
     因此今日全打卡必然落在同一口径里，不另开一条查询。
     从未喂过不算饿（新棉棉先给笑脸），避免出现「第一天就蔫」的反直觉体验。
+
+    ★ 新增 4 档（wink/surprise/curious/angry）都有**真实触发条件**，
+      不是随机换脸：surprise=被摸的那一下；wink=今天被照顾多次；
+      curious=来过了但没搭理它；angry=好几天没人理它。
     """
     at = time.time() if now is None else float(now)
     try:
@@ -191,18 +243,42 @@ def mood_of(conn, member_id, now=None, pet_id="main") -> str:
         if row is not None:
             return "celebrate"
 
-        today = db.to_time_str(at)[:10]
+        # surprise：刚被摸（90 秒窗）——「被吓一跳/受宠若惊」
+        pet_recent = db.to_time_str(at - SURPRISE_WINDOW_SEC)
         row = conn.execute(
             "SELECT 1 FROM ai_pet_events WHERE member_id = ? AND pet_id = ? "
-            "AND substr(created_at, 1, 10) = ? LIMIT 1",
-            (str(member_id), str(pet_id), today),
+            "AND kind = 'pet' AND created_at >= ? LIMIT 1",
+            (str(member_id), str(pet_id), pet_recent),
         ).fetchone()
         if row is not None:
+            return "surprise"
+
+        today = db.to_time_str(at)[:10]
+        n_real = _count_today_kinds(conn, str(member_id), REAL_INTERACT_KINDS, today, pet_id)
+        n_today = _today_interactions(conn, str(member_id), today, pet_id)
+        if n_real >= 1:
+            # 今天有**实质互动**（打卡/确认/喂食/抚摸）⇒ 心情好
+            #   互动够多 ⇒ 开始卖萌（wink）
+            # ★ 优先级高于 sleepy：深夜喂完食该显示开心，不是犯困。
+            return "wink" if n_today >= WINK_INTERACT_COUNT else "happy"
+
+        # 今天只开了聊天窗口、没实质互动：
+        #   刚开的（30 分钟内）⇒ curious（想被理）；早开的 ⇒ 维持 happy 老口径
+        last_chat = _last_at(conn, str(member_id), "open_chat", pet_id)
+        chat_at = db.parse_time(last_chat)
+        if chat_at is not None:
+            if at - chat_at <= CURIOUS_WINDOW_SEC:
+                return "curious"
             return "happy"
 
         hour = time.localtime(at).tm_hour
         if hour >= 22 or hour < 7:
             return "sleepy"
+        # angry：连续 ≥2 天没有任何照顾 ⇒「被冷落」（仍早于虚弱阈值，表达不满而非虚弱）
+        last_care = _last_at(conn, member_id, None, pet_id, kinds=CARE_KINDS)
+        cared_at = db.parse_time(last_care)
+        if cared_at is not None and at - cared_at >= ANGRY_DAYS * DAY_SEC:
+            return "angry"
 
         last_fed = _last_at(conn, member_id, "feed", pet_id)
         fed_at = db.parse_time(last_fed)
