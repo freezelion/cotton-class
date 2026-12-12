@@ -195,8 +195,17 @@ def agent_confirm(request: Request, body: dict = Body(default=None),
             conn.commit()
         except Exception:
             pass
-    _write_audit(ctx, who, channel="agent_confirm", action=tool,
-                 preview=body, affected=1, confirmed=True)
+    _conn = None
+    try:
+        _conn = db.connect()
+        _write_audit(_conn, ctx["family_id"], who["member_id"],
+                     channel="agent_confirm", action=tool,
+                     preview=body, affected=1, confirmed=True)
+    except Exception:
+        pass
+    finally:
+        if _conn is not None:
+            _conn.close()
     return {"ok": True, "result": result, "replay": False}
 
 

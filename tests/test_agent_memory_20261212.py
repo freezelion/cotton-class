@@ -7,6 +7,7 @@
 import pytest
 
 from server import intent, memory
+from tests.conftest import auth_headers  # noqa: F401  (pytest fixture 里的工具函数)
 
 
 def _env(monkeypatch):
@@ -171,3 +172,44 @@ def test_remember_action_may_arrive_in_action_field_not_tool(monkeypatch, make_f
                            principal={"member_id": fam["member_ids"][0], "name": "妈"})
     assert d["action"] == "confirm" and d["pending"] == "remember"
     assert "小棉喜欢周六上午的课" in d["reply"]
+
+
+# ── 审计失败不许把主链路搞挂（写都成功了，不能报 500）──────────
+def test_agent_confirm_survives_audit_failure(client, register, login, make_family):
+    """记忆写成功但审计出错 ⇒ 仍应 200（审计不可见，主链路照常）。"""
+    from server import intent_routes, pins
+    fam = make_family(names=("小棉",))
+    token, _ttl = pins.issue_pin_token(fam["member_ids"][0], fam["family_id"])
+
+    def boom(*a, **k):
+        raise RuntimeError("audit down")
+
+    orig = intent_routes._write_audit
+    intent_routes._write_audit = boom
+    try:
+        resp = fam["client"].post("/api/agent/confirm",
+                                  json={"action": "remember",
+                                        "args": {"fact": "小虎喜欢周三下午"},
+                                        "confirm": True,
+                                        "idempotency_key": "k-mem-1"},
+                                  headers=dict(fam["headers"],
+                                               **{"X-Pin-Token": token}))
+        assert resp.status_code == 200, resp.text
+        assert resp.json().get("ok") is True
+    finally:
+        intent_routes._write_audit = orig
+    # 审计炸了，但记忆**真的写进去了**（不能回滚用户已经确认的动作）
+    assert any("小虎喜欢周三下午" == i["text"] for i in memory.list_facts(fam["family_id"]))
+
+
+def test_agent_confirm_requires_pin(client, register, login, make_family):
+    """没有 PIN 票 ⇒ 401（写操作前必须先验身份）。"""
+    fam = make_family(names=("小棉",))
+    resp = fam["client"].post("/api/agent/confirm",
+                              json={"action": "remember",
+                                    "args": {"fact": "小虎喜欢周三下午"},
+                                    "confirm": True,
+                                    "idempotency_key": "k-mem-2"},
+                              headers=fam["headers"])
+    assert resp.status_code == 401, resp.text
+    assert resp.json()["code"] == "E_PIN_REQUIRED"
