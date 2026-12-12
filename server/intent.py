@@ -1243,8 +1243,11 @@ def build_draft(body, members, family_id=None, principal=None):
             break
         tool_name = str(envelope.get("tool") or "")
         tool_args = envelope.get("args") or {}
-        # ★ §19.3 长期记忆：记住 / 忘掉 —— 也要 PIN 身份 + 确认
-        if tool_name in ("remember", "forget"):
+        # ★ §19.3 长期记忆：模型可能把 remember/forget 放在 action 或 tool 字段
+        #   （实测它放 action）⇒ 两个都认
+        mem_action = str(envelope.get("action") or "")
+        if mem_action in ("remember", "forget") or tool_name in ("remember", "forget"):
+            tool_name = mem_action if mem_action in ("remember", "forget") else tool_name
             if not principal:
                 return reply_draft("要记住这件事得先确认是你 —— 请先输 PIN，再发一次。",
                                    action="need_pin", pending=tool_name,
