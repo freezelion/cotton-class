@@ -88,6 +88,7 @@
       :warn-threshold="warnThreshold"
       @open="openDetail"
       @edit="openEdit"
+      @archive="archiveClass"
     />
 
     <!-- ── 建课向导 ─────────────────────────────── -->
@@ -710,24 +711,32 @@ export default {
       toast('已补录一节临时课')
       this.load()
     },
-    async archive() {
-      if (!this.detail) return
+    /** 归档班级（★ 2026-12-13 卡片和详情弹层共用同一套确认+归档逻辑，不写两份）。
+     *  item 由卡片 @archive 传入；详情弹层按钮则传 this.detail。 */
+    async archiveClass(item) {
+      const cls = item || this.detail
+      if (!cls) return
       const ok = await confirm(
-        '归档「' + this.detail.name + '」？历史打卡和缴费都会保留，只是这个班不再出现在日历和今天。',
+        '归档「' + cls.name + '」？历史打卡和缴费都会保留，只是这个班不再出现在日历和今天。',
         { title: '归档班级', confirmText: '归档', danger: true }
       )
       if (!ok) return
       this.archiving = true
       try {
-        await apiArchiveClass(this.detail.id)
+        await apiArchiveClass(cls.id)
         toast('已归档')
-        this.closeDetail()
+        // 从详情触发时关掉弹层；从卡片触发时弹层本来就关着
+        if (this.detail && this.detail.id === cls.id) this.closeDetail()
         this.load()
       } catch (err) {
         toast(err && err.message ? err.message : '归档失败，请重试')
       } finally {
         this.archiving = false
       }
+    },
+    /** 详情弹层的归档按钮（保留原入口，转调共用方法） */
+    archive() {
+      return this.archiveClass(this.detail)
     },
   },
 }

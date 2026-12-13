@@ -6,8 +6,21 @@
          混排是用户「不如以前干净」的直接来源之一。插画以后按主题包再启用。 -->
     <view class="cc-classcard__banner" :style="{ backgroundColor: soft }">
       <!-- 右上角文字动作：独立命中区，.stop 不吞掉整卡的「打开详情」 -->
-      <view class="cc-classcard__edit" @click.stop="$emit('edit', item)">
-        <text class="u-action">编辑</text>
+      <view class="cc-classcard__actions">
+        <view class="cc-classcard__edit" @click.stop="$emit('edit', item)">
+          <text class="u-action">编辑</text>
+        </view>
+        <!-- ★ 2026-12-13 用户「班级里的课程没有归档选项了」：
+             归档原本只在详情弹层最底下，要点进详情再拉到底才看得到 ⇒ 找不着。
+             ⇒ 卡片上直接给归档入口（破坏性操作，点击由父页面弹确认框）。
+             已归档的班不再显示此入口（避免重复归档）。 -->
+        <view
+          v-if="item.status !== 'archived'"
+          class="cc-classcard__archive"
+          @click.stop="$emit('archive', item)"
+        >
+          <text class="u-action u-action--danger">归档</text>
+        </view>
       </view>
       <view class="cc-classcard__banner-row">
         <view class="cc-classcard__dot" :style="{ backgroundColor: color }"></view>
@@ -113,7 +126,7 @@ export default {
     /** 课时预警阈值（settings.warn_sessions_threshold）。 */
     warnThreshold: { type: Number, default: 3 },
   },
-  emits: ['open', 'edit'],
+  emits: ['open', 'edit', 'archive'],
   computed: {
     remaining() {
       const left = this.item.remaining ? this.item.remaining.sessions_left : null
@@ -225,11 +238,20 @@ export default {
 }
 
 /* 右上角编辑动作：白底胶囊托底，u-action 的青绿字压白底 ≥4.5:1；命中区由 .u-action 的 44px 保证 */
-.cc-classcard__edit {
+/* ★ 2026-12-13：编辑 + 归档 同排（右上角绝对定位在这个 wrapper 上） */
+.cc-classcard__actions {
   position: absolute;
   top: var(--cc-s-2);
   right: var(--cc-s-2);
   z-index: 2;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 2px;
+}
+
+.cc-classcard__edit,
+.cc-classcard__archive {
   padding: 0 var(--cc-s-1);
   border-radius: var(--cc-r-pill);
   background-color: var(--cc-surface);
