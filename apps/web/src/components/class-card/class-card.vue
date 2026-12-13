@@ -1,18 +1,17 @@
 <template>
   <view class="u-card cc-classcard" @click="$emit('open', item)">
-    <!-- 头图 banner（§114）：命中关键词→插画铺满+白字浮层；未命中→马卡龙淡底色块（ink 字） -->
-    <view class="cc-classcard__banner" :style="cover ? '' : { backgroundColor: soft }">
-      <image v-if="cover" class="cc-classcard__banner-img" :src="cover" mode="aspectFill" :alt="(item.name || '') + ' 的课程封面'"/>
+    <!-- 头图 banner：★ 2026-12-13 清单#4 全站统一马卡龙色块（ink 字）。
+         原先「命中关键词→插画 / 未命中→色块」两套长相混排：7 个班只有 4 张
+         封面 ⇒「英语口语/阅读」共用 cover_english，视觉像两种组件；
+         混排是用户「不如以前干净」的直接来源之一。插画以后按主题包再启用。 -->
+    <view class="cc-classcard__banner" :style="{ backgroundColor: soft }">
       <!-- 右上角文字动作：独立命中区，.stop 不吞掉整卡的「打开详情」 -->
       <view class="cc-classcard__edit" @click.stop="$emit('edit', item)">
         <text class="u-action">编辑</text>
       </view>
       <view class="cc-classcard__banner-row">
-        <view class="cc-classcard__dot" :style="{ backgroundColor: cover ? 'var(--cc-surface)' : color }"></view>
-        <text
-          class="cc-classcard__name"
-          :class="{ 'cc-classcard__name--cover': !!cover }"
-        >{{ item.name }}</text>
+        <view class="cc-classcard__dot" :style="{ backgroundColor: color }"></view>
+        <text class="cc-classcard__name">{{ item.name }}</text>
         <view class="cc-classcard__badges">
           <text v-if="item.shared" class="u-badge u-badge--shared">⇄ 共享</text>
           <text v-if="item.status === 'archived'" class="u-badge u-badge--plain">已归档</text>
@@ -94,7 +93,6 @@
 
 <script>
 import { parseDate, todayDate, WEEKDAY_NAMES } from '../../utils/date.js'
-import { matchCover } from '../../utils/covers.js'
 import { DEFAULT_CLASS_COLOR } from '../../utils/palette.js'
 
 export default {
@@ -110,10 +108,6 @@ export default {
   },
   emits: ['open', 'edit'],
   computed: {
-    /** 班级名 → 插画封面；未命中 null → 马卡龙色块 banner。 */
-    cover() {
-      return matchCover(this.item.name)
-    },
     remaining() {
       const left = this.item.remaining ? this.item.remaining.sessions_left : null
       return typeof left === 'number' ? left : null
@@ -213,13 +207,6 @@ export default {
   overflow: hidden;
 }
 
-.cc-classcard__banner-img {
-  position: absolute;
-  left: 0;
-  top: 0;
-  width: 100%;
-  height: 100%;
-}
 
 .cc-classcard__banner-row {
   position: relative;
@@ -257,14 +244,6 @@ export default {
   min-width: 0;
 }
 
-/* 插画上白字浮层：深棕半透明胶囊兜底，白字对混合底 ≥4.5:1 */
-.cc-classcard__name--cover {
-  flex: 0 1 auto;
-  padding: 3px 10px;
-  border-radius: 499.5px;
-  background-color: rgba(67, 56, 43, 0.75);
-  color: var(--cc-surface);
-}
 
 .cc-classcard__badges {
   display: flex;

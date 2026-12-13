@@ -122,9 +122,8 @@
     <view v-if="detail" class="u-sheet__mask" @click="closeDetail"></view>
     <view v-if="detail" class="u-sheet__panel page-classes__sheet">
       <!-- 详情头图：同款 banner 放大 100px（命中→插画；未命中→马卡龙淡底色块） -->
-      <view class="page-classes__detail-banner" :style="detailCover ? '' : { backgroundColor: detailSoft }">
-        <image v-if="detailCover" class="page-classes__detail-banner-img" :src="detailCover" mode="aspectFill" :alt="(detailClass && detailClass.name || '') + ' 的课程封面'"/>
-      </view>
+      <!-- 清单#4：详情头图同卡片，统一色块（原插画混排两套长相） -->
+      <view class="page-classes__detail-banner" :style="{ backgroundColor: detailSoft }"></view>
       <view class="u-sheet__head">
         <view class="page-classes__detail-head">
           <view class="page-classes__detail-title">
@@ -319,7 +318,6 @@ import {
 } from '../../api/index.js'
 import { auth } from '../../stores/auth.js'
 import { classColor, softFill } from '../../utils/palette.js'
-import { matchCover } from '../../utils/covers.js'
 import { todayText, WEEKDAY_NAMES } from '../../utils/date.js'
 import { confirm, toast } from '../../utils/notify.js'
 import { isRecording, startRecording, stopRecording } from '../../utils/recorder.js'
@@ -399,10 +397,6 @@ export default {
       if (!this.activeSession) return ''
       const index = this.classes.findIndex((item) => item.id === this.activeSession.class_id)
       return classColor(index >= 0 ? index : 0).fill
-    },
-    /** 详情弹层头图：按班级名匹配插画；未命中回落该班序号淡底色块。 */
-    detailCover() {
-      return this.detail ? matchCover(this.detail.name) : null
     },
     detailIndex() {
       if (!this.detail) return 0
@@ -826,11 +820,6 @@ export default {
   overflow: hidden;
 }
 
-.page-classes__detail-banner-img {
-  display: block;
-  width: 100%;
-  height: 100px;
-}
 
 .page-classes__empty {
   background-color: var(--cc-surface);
