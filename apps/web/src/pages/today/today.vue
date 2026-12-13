@@ -1074,4 +1074,9 @@ function addMinutes(time, minutes) {
   color: var(--cc-text-3);
 }
 
+/* ── 手机档命中区：chip 36 → 44px；桌面档仍按全局 36px，不受影响 ── */
+@media (max-width: 640px) {
+  .u-checkin-chip { min-height: 44px !important; }
+}
+
 </style>

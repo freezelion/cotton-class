@@ -1056,4 +1056,14 @@ export default {
   color: var(--cc-danger);
   font-size: var(--cc-fs-sub);
 }
+
+/* ── 手机档命中区：小按钮 36 → 44px、输入框 28 → 44px；桌面档保持原值 ──
+   注：uni-app 的 <input> 会渲染成内层 input.uni-input-input（无 data-v），
+   外层 uni-input.u-input 带本页 data-v ⇒ 用 :deep 指定内层，并同时抬外层
+   （内层 height:100%，外层 44 后内层自然 44）。 */
+@media (max-width: 640px) {
+  .u-btn { min-height: 44px !important; }
+  .u-input { height: 44px !important; }
+  :deep(input.uni-input-input) { min-height: 44px !important; }
+}
 </style>

@@ -740,4 +740,16 @@ export default {
    而且这层 span **不带 scoped 的 data-v 属性** ⇒ 本页样式根本选不中它，
    而 cursor:pointer 又会被它继承 → a11y 门禁报 <24px 命中区。
    ⇒ 图例行与「+N」一律用 <view>（不产生内层 span），无需额外兜底规则。 */
+
+/* ── 手机档命中区：「+N 项」24 → 44px；桌面档仍 24px，盒高不变 ── */
+@media (max-width: 640px) {
+  .page-calendar__more {
+    min-height: 44px !important;
+    /* 实测盒宽 42px：<44 门禁按宽高双向判，故宽也抬到 44（仍在格 padding 内，不裁切）。 */
+    min-width: 44px !important;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+}
 </style>
