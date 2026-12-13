@@ -569,13 +569,15 @@ export default {
   border: 1.5px solid rgba(255, 255, 255, 0.85);
 }
 
-/* 课条本身也带一点状态边（形状 + 颜色双保险） */
+/* 课条状态边用 inset box-shadow（不是 border-color）：
+   ⚠️ itemStyle() 给了内联 borderColor（班级色），内联样式优先级高于类 ⇒
+   之前写 border-color 会被班级色盖掉。box-shadow 不受影响。 */
 .page-calendar__item--none {
-  border-color: rgba(192, 57, 43, 0.55);
+  box-shadow: inset 3px 0 0 rgba(192, 57, 43, 0.65);
 }
 
 .page-calendar__item--partial {
-  border-color: rgba(217, 131, 36, 0.5);
+  box-shadow: inset 3px 0 0 rgba(217, 131, 36, 0.6);
 }
 
 .page-calendar__item-text {
