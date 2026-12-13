@@ -133,6 +133,7 @@
             role="button"
             tabindex="0"
             :aria-label="m.name + (isAttended(item.session, m.id) ? ' 已打卡，点一下取消' : ' 未打卡，点一下打卡')"
+            :aria-busy="!!busyKeys[item.session.id + ':' + m.id]"
             @click.stop="toggleCheckin(item.session, m)"
             @keydown="onCheckinKey(item.session, m, $event)"
           >
@@ -1078,5 +1079,8 @@ function addMinutes(time, minutes) {
 @media (max-width: 640px) {
   .u-checkin-chip { min-height: 44px !important; }
 }
+
+/* ── pending 态：请求在途的 chip 轻微降透明度；无 spinner、无动画 ── */
+.u-checkin-chip[aria-busy="true"] { opacity: 0.7; }
 
 </style>

@@ -152,3 +152,21 @@ def test_existing_checkin_logic_kept():
     assert "kind: 'uncheckin'" in TODAY
     assert "celebrateFx" in TODAY and "celebrate" in TODAY
     assert "finally" in TODAY
+
+
+def test_chip_aria_busy_follows_request_state():
+    """pending 反馈：请求在途 aria-busy 为真、返回后自动撤销；无转圈动画。"""
+    out = run_scenario()
+    # 请求卡住期间：两个 chip 各自的 key 都处于 busy
+    assert out["during"]["busyKeys"].get("7:11") is True
+    assert out["during"]["busyKeys"].get("7:12") is True
+    # 请求返回后：全部撤销
+    assert out["busyKeys"] == {}
+    # 模板绑定与 CSS 状态表达（Vue3 模板上下文不写 this.，直接读 busyKeys）
+    assert ':aria-busy="!!busyKeys[item.session.id + \':\' + m.id]"' in TODAY
+    assert re.search(r'\.u-checkin-chip\[aria-busy="true"\]\s*\{\s*opacity:\s*0?\.7\s*;', TODAY)
+    pending_rule = re.search(r'\.u-checkin-chip\[aria-busy="true"\]\s*\{([^}]*)\}', TODAY)
+    assert pending_rule
+    body = pending_rule.group(1)
+    assert "animation" not in body and "spinner" not in body
+    assert "opacity: 0.7" in body
