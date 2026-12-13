@@ -13,13 +13,21 @@
         <!-- ★ 2026-12-13 用户「班级里的课程没有归档选项了」：
              归档原本只在详情弹层最底下，要点进详情再拉到底才看得到 ⇒ 找不着。
              ⇒ 卡片上直接给归档入口（破坏性操作，点击由父页面弹确认框）。
-             已归档的班不再显示此入口（避免重复归档）。 -->
+             ★ 同批修复「归档以后没有办法取消归档」：已归档的班不再显示「归档」，
+             改显示「恢复」（取消归档），归档/恢复在卡片上一眼可得、互为反操作。 -->
         <view
           v-if="item.status !== 'archived'"
           class="cc-classcard__archive"
           @click.stop="$emit('archive', item)"
         >
           <text class="u-action u-action--danger">归档</text>
+        </view>
+        <view
+          v-else
+          class="cc-classcard__restore"
+          @click.stop="$emit('restore', item)"
+        >
+          <text class="u-action">恢复</text>
         </view>
       </view>
       <view class="cc-classcard__banner-row">
@@ -126,7 +134,7 @@ export default {
     /** 课时预警阈值（settings.warn_sessions_threshold）。 */
     warnThreshold: { type: Number, default: 3 },
   },
-  emits: ['open', 'edit', 'archive'],
+  emits: ['open', 'edit', 'archive', 'restore'],
   computed: {
     remaining() {
       const left = this.item.remaining ? this.item.remaining.sessions_left : null
@@ -251,7 +259,8 @@ export default {
 }
 
 .cc-classcard__edit,
-.cc-classcard__archive {
+.cc-classcard__archive,
+.cc-classcard__restore {
   padding: 0 var(--cc-s-1);
   border-radius: var(--cc-r-pill);
   background-color: var(--cc-surface);

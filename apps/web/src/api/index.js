@@ -124,6 +124,8 @@ export function apiTranscribeAudio(filePath) {
 }
 export const apiUpdateClass = (classId, body) => put('/api/classes/' + classId, body)
 export const apiArchiveClass = (classId) => del('/api/classes/' + classId)
+/** 取消归档（恢复班级为 active，软删的反操作）。 */
+export const apiRestoreClass = (classId) => post('/api/classes/' + classId + '/restore', {})
 
 /* ── 课次 / 打卡 ──────────────────────────────────── */
 export const apiListSessions = (query) => get('/api/sessions', query)

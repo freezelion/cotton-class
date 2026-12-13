@@ -584,6 +584,24 @@ def archive_class(family_id, class_id):
     return get_class(family_id, class_id)
 
 
+def restore_class(family_id, class_id):
+    """取消归档（恢复）：`status='active'`。归档是软删、课次数据从未删除，
+    恢复只翻回状态 ⇒ 已有未来课次重现，缺的由 list_sessions 的按需补生成兜底
+    （生成器护栏①「仅 active 班」恢复后即放行）。返回恢复后的班级 dict。"""
+    conn = db.connect()
+    try:
+        row = _fetch(conn, family_id, class_id)
+        if not row:
+            raise ApiError(404, "E_CLASS_NOT_FOUND", "班级不存在")
+        conn.execute(
+            "UPDATE classes SET status = 'active', updated_at = ? "
+            "WHERE id = ? AND family_id = ?",
+            (db.now_str(), class_id, family_id))
+    finally:
+        conn.close()
+    return get_class(family_id, class_id)
+
+
 # ── 接口 ──────────────────────────────────────────────────
 @router.get("/api/classes")
 def api_list_classes(include_archived: bool = False, member_id: str = None,
@@ -633,6 +651,13 @@ def api_archive_class(class_id: int, ctx=Depends(deps.current_family)):
     """归档班级（软删，历史数据保留可查）。"""
     item = archive_class(ctx["family_id"], class_id)
     return {"ok": True, "archived": class_id, "class": item}
+
+
+@router.post("/api/classes/{class_id}/restore")
+def api_restore_class(class_id: int, ctx=Depends(deps.current_family)):
+    """取消归档（恢复班级为 active，软删的反操作）。跨家庭 → 404。"""
+    item = restore_class(ctx["family_id"], class_id)
+    return {"ok": True, "restored": class_id, "class": item}
 
 
 @router.get("/api/members/{member_id}/balance")

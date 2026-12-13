@@ -89,6 +89,7 @@
       @open="openDetail"
       @edit="openEdit"
       @archive="archiveClass"
+      @restore="restoreClass"
     />
 
     <!-- ── 建课向导 ─────────────────────────────── -->
@@ -292,13 +293,22 @@
         />
       </view>
       <view class="u-sheet__foot">
+        <!-- ★ 2026-12-13 修复「归档以后没办法取消归档」：详情弹层也做双向按钮 -->
         <button
+          v-if="detail.status === 'archived'"
+          class="u-btn u-btn--soft u-btn--block"
+          :class="{ 'u-btn--disabled': archiving }"
+          :disabled="archiving"
+          @click="restore"
+        >{{ archiving ? '处理中…' : '恢复这个班' }}</button>
+        <button
+          v-else
           class="u-btn u-btn--danger u-btn--block"
           :class="{ 'u-btn--disabled': archiving }"
           :disabled="archiving"
           @click="archive"
         >{{ archiving ? '处理中…' : '归档这个班' }}</button>
-        <text class="u-note page-classes__archive-note">归档是软删除：历史打卡和缴费都留着，随时能查。</text>
+        <text class="u-note page-classes__archive-note">{{ detail.status === 'archived' ? '恢复后这个班会重新出现在班级、日历和今天。' : '归档是软删除：历史打卡和缴费都留着，随时能查、也能恢复。' }}</text>
       </view>
     </view>
 
@@ -314,7 +324,7 @@
 
 <script>
 import {
-  apiAddClassPayment, apiArchiveClass, apiDraftIntent, apiListClassPayments,
+  apiAddClassPayment, apiArchiveClass, apiRestoreClass, apiDraftIntent, apiListClassPayments,
   apiListClasses, apiListSessions, apiGetSettings, apiTranscribeAudio, apiUpdateClass,
 } from '../../api/index.js'
 import { auth } from '../../stores/auth.js'
@@ -737,6 +747,32 @@ export default {
     /** 详情弹层的归档按钮（保留原入口，转调共用方法） */
     archive() {
       return this.archiveClass(this.detail)
+    },
+    /** 取消归档（恢复班级为 active）。★ 2026-12-13 修复「归档以后没办法取消归档」。
+     *  非破坏性操作，确认框不标红；卡片 @restore 与详情按钮共用。 */
+    async restoreClass(item) {
+      const cls = item || this.detail
+      if (!cls) return
+      const ok = await confirm(
+        '恢复「' + cls.name + '」？恢复后它会重新出现在班级、日历和今天。',
+        { title: '恢复班级', confirmText: '恢复' }
+      )
+      if (!ok) return
+      this.archiving = true
+      try {
+        await apiRestoreClass(cls.id)
+        toast('已恢复')
+        if (this.detail && this.detail.id === cls.id) this.closeDetail()
+        this.load()
+      } catch (err) {
+        toast(err && err.message ? err.message : '恢复失败，请重试')
+      } finally {
+        this.archiving = false
+      }
+    },
+    /** 详情弹层的取消归档按钮 */
+    restore() {
+      return this.restoreClass(this.detail)
     },
   },
 }
