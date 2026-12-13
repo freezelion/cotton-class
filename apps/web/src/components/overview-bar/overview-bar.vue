@@ -111,8 +111,13 @@ export default {
 /* 「今天」范围标签（2026-12-13） */
 .cc-overview__scope {
   flex: 0 0 auto;
-  align-self: center;
-  padding: 3px 8px;
+  /* ★ 2026-12-13 用户「今天和几节课不在一条线」：
+     原 align-self:center + padding:3px 8px ⇒ 文字中心 cy=147，
+     而数字/标签走 align-items:baseline ⇒ cy=137/138，差 10px，肉眼明显不齐。
+     ⇒ scope 也进 baseline 体系，去掉上下 padding（胶囊靠背景+描边+line-height 撑），
+     实测三者 cy=138/138/137，一条线。 */
+  align-self: baseline;
+  padding: 0 8px;
   margin-right: 2px;
   border-radius: 999px;
   /* 清单 #7：11px 低于项目 13px 可读地板 */

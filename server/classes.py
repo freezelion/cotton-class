@@ -239,6 +239,15 @@ def list_classes(family_id, include_archived=False, member_id=None, conn=None):
         params = [family_id]
         if not include_archived:
             sql += " AND status != 'archived'"
+        # ★ 2026-12-13 用户「临时课不应该出现在班级里」：
+        #   加临时课（填了新课名）会由 create_oneoff_session 一次事务建一个
+        #   「临时课专用班」(note=固定前缀, weekday_mask=0, mode=unlimited)。
+        #   它只是临时课的容器，不是正式班 ⇒ 班级列表不展示它。
+        #   ⚠️ 按 note 前缀过滤（不是按名字，名字可能和正式班重名/被改）。
+        #   ⚠️ 只过滤列表展示；按 id 取详情/课次仍可用（临时课在日历/今天照常显示）。
+        from .sessions_gen import ONEOFF_NOTE_PREFIX  # 延迟导入避免循环
+        sql += " AND (note IS NULL OR note NOT LIKE ?)"
+        params.append(ONEOFF_NOTE_PREFIX + "%")
         sql += " ORDER BY id DESC"
         rows = conn.execute(sql, params).fetchall()
         if not rows:

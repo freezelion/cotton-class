@@ -30,15 +30,22 @@
       <text class="cc-classcard__schedule">{{ scheduleText }}</text>
     </view>
 
-    <!-- 果汁瓶：已用课时=液面高度；剩≤阈值转红+角标；「不限」态不画瓶 -->
+    <!-- 果汁瓶：已用课时=液面高度；剩≤阈值转红；「不限」态不画瓶。
+         ★ 2026-12-13 用户「电力图示旁边的『快见底啦』几个字去掉，不需要文字打乱对齐，
+         可以改为 hint」⇒ 删掉可见文字，状态靠瓶子变红表达（颜色编码不占版面）；
+         说明挪到 title + aria-label（hover/读屏可及）。 -->
     <view v-if="showBottle" class="cc-classcard__bottle-row">
-      <view class="cc-classcard__bottle" :class="{ 'cc-classcard__bottle--low': bottleLow }">
+      <view
+        class="cc-classcard__bottle"
+        :class="{ 'cc-classcard__bottle--low': bottleLow }"
+        :title="bottleLow ? '课时快用完了' : '已用课时'"
+        :aria-label="bottleLow ? '课时快用完了' : '已用课时'"
+      >
         <view class="cc-classcard__bottle-neck"></view>
         <view class="cc-classcard__bottle-body">
           <view class="cc-classcard__bottle-liquid" :style="{ height: bottleFill }"></view>
         </view>
       </view>
-      <text v-if="bottleLow" class="cc-classcard__bottle-flag">快见底啦</text>
     </view>
 
     <view v-if="progressPct !== null" class="cc-classcard__progress">
@@ -346,15 +353,6 @@ export default {
   background-color: var(--cc-danger);
 }
 
-.cc-classcard__bottle-flag {
-  margin: 0 0 4px 6px;
-  padding: 2px 7px;
-  border-radius: 499.5px;
-  background-color: var(--cc-danger-soft);
-  color: var(--cc-danger-ink);
-  font-size: 12px;
-  line-height: 1.4;
-}
 
 .cc-classcard__progress {
   margin-top: 8px;
