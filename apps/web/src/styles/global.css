@@ -29,6 +29,16 @@ view, text, button, input, textarea, scroll-view {
     calc(var(--cc-s-12) + var(--tab-bar-height, 50px) + env(safe-area-inset-bottom));
 }
 
+/* ★ 2026-12-13：H5 的原生标题栏是固定定位的，滚动内容会从它**底下**穿过
+   （vision 复核「使用帮助」卡片顶部一行被标题栏遮住）。
+   ⇒ 给 uni-app 的滚动容器加 scroll-padding-top，锚点/程序化滚动
+   （scrollIntoView）落在标题栏下方而不是被盖住。
+   普通手指滚动不受影响（scroll-padding 只影响滚动定位，不改变可见区域）。 */
+uni-page-body,
+.uni-page-body {
+  scroll-padding-top: var(--cc-nav-height, 44px);
+}
+
 .u-page--flush {
   padding-left: 0;
   padding-right: 0;
