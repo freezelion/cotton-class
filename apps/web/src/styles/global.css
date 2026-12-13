@@ -296,9 +296,13 @@ uni-page-body,
 
 /* 选中态：填充 + 对勾 + 深字（形状与颜色双通道，可辨） */
 .u-chip--on {
-  background-color: var(--cc-sky-1);
-  color: var(--cc-sky-ink);
-  border-color: var(--cc-sky-line);
+  /* 清单#6（2026-12-13）：选中态回主绿体系。
+     原用 --cc-sky-*（hero 的天空粉），文字 rgb(169,75,102) 粉色
+     脱离全站主色 rgb(31,122,107)，和统计条 scope 胶囊（主绿底）打架。
+     主绿 softFill 底 + primary-deep 字 = 与 scope 胶囊同一语言。 */
+  background-color: rgba(31, 122, 107, 0.12);
+  color: var(--cc-primary-deep);
+  border-color: rgba(31, 122, 107, 0.35);
   font-weight: 600;
 }
 

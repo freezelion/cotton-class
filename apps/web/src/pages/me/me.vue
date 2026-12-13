@@ -888,7 +888,10 @@ export default {
 /* 动作文字：命中区由 u-action 提供（≥44px） */
 .page-me__action {
   font-size: var(--cc-fs-sub);
-  color: var(--cc-accent);
+  /* 清单#5（2026-12-13）：链接动作全站一个语义色 = 主绿。
+     原 --cc-accent 蓝是「共享池」标记专用色，用在普通编辑/改PIN 上，
+     导致班级卡「编辑」绿、成员行「编辑」蓝 —— 同词不同色。 */
+  color: var(--cc-primary);
   margin-right: var(--cc-s-2);
   padding: 0;
 }
