@@ -498,7 +498,7 @@ export default {
   height: 20px;
   padding: 0 4px;
   border-radius: 999px;
-  font-size: 12px;
+  font-size: 13px; /* 清单#7：13px 可读地板 */
   color: var(--cc-text-2);
 }
 
@@ -570,8 +570,9 @@ export default {
 
 .page-calendar__item-text {
   /* ⚠️ 日历格窄，中文课程名放不下曾被压到 10px（低于可读底线）。
-     现在抬到 12px + 超出省略：完整名靠点击课次弹窗查看，不靠缩字塞。 */
-  font-size: 12px;
+     清单#1 腾出空间 + 清单#7 抬到 13px 地板（两字 26px ≤ 内容盒 32px，实测不截断）；
+     超出仍省略，完整名靠点击课次弹窗查看，不靠缩字塞。 */
+  font-size: 13px;
   line-height: 1.25;
   white-space: nowrap;
   overflow: hidden;
@@ -582,7 +583,7 @@ export default {
 
 
 .page-calendar__more {
-  font-size: 12px;
+  font-size: 13px; /* 清单#7 地板 */
   line-height: 1.25;
   color: var(--cc-text-3);
 }
@@ -613,7 +614,7 @@ export default {
 
 .page-calendar__day-col-week {
   display: block;
-  font-size: 12px;
+  font-size: 13px; /* 清单#7：13px 可读地板 */
   color: var(--cc-text-3);
   text-align: center;
 }
@@ -647,7 +648,7 @@ export default {
 }
 
 .page-calendar__week-time {
-  font-size: 12px;
+  font-size: 13px; /* 清单#7：13px 可读地板 */
   line-height: 1.25;
   /* ⚠️ 2026-12-11 a11y 回归修：原来用 opacity:0.9 做弱化，
    *   但 opacity 会把 ink 文字与底色【混合】——算出来的对比度掉到 3.94:1
@@ -686,7 +687,7 @@ export default {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  font-size: 12px;
+  font-size: 13px; /* 清单#7：13px 可读地板 */
   /* 行盒 ≥24px：cursor:pointer 会被内层文字继承，内层 text 的盒子太矮会被
      a11y 门禁判成 <24px 命中区（实测引入后 calendar 冒出 2 处）。 */
   line-height: 24px;
@@ -699,7 +700,7 @@ export default {
 .page-calendar__legend-detail {
   display: block;
   margin-top: 2px;
-  font-size: 12px;
+  font-size: 13px; /* 清单#7：13px 可读地板 */
   line-height: 1.3;
 }
 
@@ -709,7 +710,7 @@ export default {
 .page-calendar__more {
   position: relative;
   display: inline-block;
-  font-size: 12px;
+  font-size: 13px; /* 清单#7 地板 */
   /* 同上：内层文字盒子也要 ≥24px，否则 a11y 门禁判 <24px 命中区 */
   line-height: 24px;
   min-height: 24px;

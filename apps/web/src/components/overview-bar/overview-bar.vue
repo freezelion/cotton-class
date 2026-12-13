@@ -115,7 +115,8 @@ export default {
   padding: 3px 8px;
   margin-right: 2px;
   border-radius: 999px;
-  font-size: 11px;
+  /* 清单 #7：11px 低于项目 13px 可读地板 */
+  font-size: 13px;
   font-weight: 700;
   color: var(--cc-primary-deep);
   background-color: rgba(31, 122, 107, 0.10);
