@@ -407,7 +407,9 @@ export default {
 .page-calendar__grid-wrap {
   position: relative;
   margin: 0 calc(var(--cc-s-3) * -1);
-  padding: var(--cc-s-2) var(--cc-s-3) var(--cc-s-3);
+  /* ★ 2026-12-13：底部多留一段 —— 图例是 sticky 贴底（用户 2026-12-11 要求），
+     会盖住最后一行（vision 复核：28 日以后被截）。留白让最后一行能滚出来。 */
+  padding: var(--cc-s-2) var(--cc-s-3) calc(var(--cc-s-6) + 34px);
   background-image:
     /* 柔和色块：没有纹理就看不出 backdrop-filter 的模糊 */
     radial-gradient(120px 90px at 12% 8%, rgba(242, 160, 181, 0.42), transparent 70%),
@@ -484,15 +486,31 @@ export default {
   align-items: center;
   height: 17px;
   border-radius: 999px;
-  padding: 0 5px;
+  /* ★ 2026-12-13：✎ 改成**右上角角标**（绝对定位），不再挤占文字宽度
+     —— 之前 13 日的「创…」「英…」就是这么被截没的（vision 复核：硬伤）。 */
+  position: relative;
+  padding: 0 6px 0 5px;
   margin-bottom: 3px;
   border: 1px solid transparent;
   overflow: hidden;
 }
 
-/* 临时课：虚线描边 + ✎（底色口径与正式课一致，区分靠形状） */
+/* 临时课：虚线描边 + 右上角 ✎ 角标（底色口径与正式课一致，区分靠形状） */
 .page-calendar__item--manual {
   border-style: dashed;
+  padding-right: 13px;
+}
+
+.page-calendar__item-pen {
+  position: absolute;
+  top: -1px;
+  right: 2px;
+  font-size: 9px;
+  line-height: 1;
+  color: var(--cc-text-3);
+  transform: scale(0.92);
+  transform-origin: top right;
+  pointer-events: none;
 }
 
 .page-calendar__item-text {
@@ -506,11 +524,7 @@ export default {
   max-width: 100%;
 }
 
-.page-calendar__item-pen {
-  font-size: 12px;
-  line-height: 1.25;
-  margin-left: 1px;
-}
+
 
 .page-calendar__more {
   font-size: 12px;
