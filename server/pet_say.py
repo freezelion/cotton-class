@@ -33,7 +33,8 @@ SAY_PROMPT = (
     "- 三种类型各来一点：**打招呼**（现在什么时段/心情）、"
     "**轻轻提醒**（今天还没打卡/有件事别忘了）、"
     "**使用引导**（点我一下就能说话，比如「点我一下说话」）\n"
-    "- **不许编造家里的具体安排**（不许说「你今天有美术课」这种，除非上下文里给了真实数据）\n"
+    "- 不许编造家里的具体安排（不许说「你今天有美术课」这种，除非上下文里给了真实数据）\n"
+    "- **标注「还没上课」的课是未来安排，绝不能说成「没打卡/没去」**；只有标「未打卡」才能提醒\n"
     "- 不要问问题、不要列清单、不要 emoji\n"
     "\n"
     "# 返回格式（严格 JSON，不要 markdown 围栏）\n"
@@ -96,7 +97,7 @@ def _generate(family_id, members):
     """调 LLM 生成一批短提示；失败返回 []（静默）。"""
     now = datetime.datetime.now()
     hour = now.hour
-    part = ("早上" if hour < 11 else "中午" if hour < 14 else
+    part = ("半夜" if hour < 5 else "早上" if hour < 11 else "中午" if hour < 14 else
             "下午" if hour < 18 else "晚上")
     ctx = agent_context.build_context(family_id, members)
     names = "、".join(str(m.get("name") or "") for m in (members or []) if m.get("name"))

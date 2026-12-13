@@ -139,7 +139,10 @@ def test_today_scope_does_not_include_tomorrow(monkeypatch):
     monkeypatch.setattr(agent_context.sessions_gen, "list_sessions", fake_list)
     ok, text = agent_context.run_tool("list_schedule", {"scope": "today"}, "f1", [])
     assert ok and seen["range"] == (today, today), seen["range"]
-    assert "钢琴课" in text and "未打卡" in text
+    # ★ 2026-12-14：课点未到只能标「还没上课」，到点后才「未打卡」——
+    #   旧断言「恒为未打卡」正是凌晨误报「今晚的课没去」的病根。
+    state = "未打卡" if __import__("datetime").datetime.now().strftime("%H:%M") >= "10:00" else "还没上课"
+    assert "钢琴课" in text and state in text
 
 
 def test_yesterday_scope_returns_yesterday(monkeypatch):

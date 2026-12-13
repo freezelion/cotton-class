@@ -29,6 +29,21 @@ def _fmt_time(value):
         return ""
 
 
+def _session_arrived(plan_date, tm, today, now):
+    """课次的「上课时刻」是否已经过去。没到点的课**绝不能**叫「未打卡」——
+    2026-12-14 线上：凌晨 1 点绵绵说「今晚的英语课没去」，因为今天晚上的课
+    被无条件标了未打卡，LLM 照着念。"""
+    try:
+        day = datetime.date.fromisoformat(str(plan_date)[:10])
+    except (ValueError, TypeError):
+        return True
+    if day != today:
+        return day < today
+    if not tm:
+        return True  # 无时刻配置的课次：保守按已到期（维持旧行为）
+    return now.strftime("%H:%M") >= tm
+
+
 def build_context(family_id, members=None, now=None):
     """家庭上下文（纯文本，只读）。任何一步失败都返回空串，绝不让 AI 因为取数失败而崩。"""
     now = now or datetime.datetime.now()
@@ -64,7 +79,12 @@ def build_context(family_id, members=None, now=None):
                 tm = _fmt_time(s.get("plan_time") or "")
                 names = [str(a.get("name") or "") for a in (s.get("attendees") or [])
                          if isinstance(a, dict) and a.get("name")]
-                done = "（%s 已打卡）" % "、".join(names) if names else "（未打卡）"
+                if names:
+                    done = "（%s 已打卡）" % "、".join(names)
+                elif _session_arrived(s.get("plan_date") or today, tm, today, now):
+                    done = "（未打卡）"
+                else:
+                    done = "（还没上课）"
                 rows.append("%s %s %s%s" % (at, tm, title, done))
             lines.append("今天的安排：%s。" % "；".join(rows))
         else:
@@ -166,7 +186,9 @@ def _tool_list_schedule(family_id, args, members):
         tm = _fmt_time(s.get("plan_time") or "")
         names = [str(a.get("name") or "") for a in (s.get("attendees") or [])
                  if isinstance(a, dict) and a.get("name")]
-        done = ("已打卡：" + "、".join(names)) if names else "未打卡"
+        # ★ 与 build_context 同口径：没到上课时刻的课不能叫「未打卡」
+        done = (("已打卡：" + "、".join(names)) if names else
+                ("未打卡" if _session_arrived(at, tm, today, now) else "还没上课"))
         out.append("- %s %s %s（%s）" % (at, tm, str(s.get("class_name") or "课"), done))
     return "\n".join(out)
 
