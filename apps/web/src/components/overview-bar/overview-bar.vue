@@ -96,8 +96,10 @@ export default {
   display: flex;
   align-items: center;
   /* ★ 2026-12-13 review（用户「今天那一行有些过于宽了」）：
-     原来 width:100% 全宽 366px、只有三项数据 ⇒ 横向拉得很空。
-     收紧到内容宽居中（最多 300px），不再通栏。 */
+     手机窄屏上原来 width:100% 全宽 366px、只有三项数据 ⇒ 横向拉得很空。
+     收紧到内容宽居中（最多 300px）。
+     ⚠️ 仅手机档！桌面 1440 下页面卡片宽 1401px，这条若还锁 234px 会特别短
+     ⇒ 下面的 @media (min-width:641px) 恢复全宽。 */
   width: fit-content;
   max-width: 300px;
   min-width: 0;
@@ -113,6 +115,17 @@ export default {
   background-color: var(--cc-surface);
   border: 1px solid var(--cc-line);
   box-shadow: var(--cc-shadow-card);
+}
+
+/* ★ 2026-12-13 用户反馈「今天那一行在电脑界面变得特别短」：
+   桌面档恢复和下方卡片同宽（全宽），不再沿用手机的 fit-content 居中。 */
+@media (min-width: 641px) {
+  .cc-overview {
+    width: 100%;
+    max-width: none;
+    margin-left: 0;
+    margin-right: 0;
+  }
 }
 
 /* 「今天」范围标签（2026-12-13） */
