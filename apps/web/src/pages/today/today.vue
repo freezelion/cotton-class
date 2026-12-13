@@ -319,7 +319,7 @@ export default {
       // ★ 打卡仪式感（用户反馈 #5）
       celebrate: null,          // { key, memberName, text, shells }
       celebrateFx: 'bell',      // 随机特效类型（铃铛/星星/爱心）
-      busyCheckin: false,       // 打卡请求进行中（防连点）
+      busyKeys: {},             // 按 session:member 分键的防连点锁（不同人/不同课可并发）
       stampingKey: '',          // 正在盖章的 chip（做动画）
       celebratingTimer: 0,
     }
@@ -510,10 +510,11 @@ export default {
      * · 取消打卡 ⇒ 不给铃、不放特效
      */
     async toggleCheckin(session, member) {
-      if (!session || !member || this.busyCheckin) return
-      const wasOn = this.isAttended(session, member.id)
+      if (!session || !member) return
       const key = session.id + ':' + member.id
-      this.busyCheckin = true
+      if (this.busyKeys[key]) return
+      const wasOn = this.isAttended(session, member.id)
+      this.busyKeys[key] = true
       this.stampingKey = key
       // 乐观更新：先改本地 session.attendees
       const attendees = (session.attendees || []).slice()
@@ -541,7 +542,7 @@ export default {
         session.attendees = attendees   // 回滚
         toast(err && err.message ? err.message : '打卡失败，请重试')
       } finally {
-        this.busyCheckin = false
+        delete this.busyKeys[key]
         setTimeout(() => { if (this.stampingKey === key) this.stampingKey = '' }, 480)
       }
     },
