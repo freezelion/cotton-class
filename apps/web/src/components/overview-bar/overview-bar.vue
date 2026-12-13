@@ -119,14 +119,6 @@ export default {
 
 /* ★ 2026-12-13 用户反馈「今天那一行在电脑界面变得特别短」：
    桌面档恢复和下方卡片同宽（全宽），不再沿用手机的 fit-content 居中。 */
-@media (min-width: 641px) {
-  .cc-overview {
-    width: 100%;
-    max-width: none;
-    margin-left: 0;
-    margin-right: 0;
-  }
-}
 
 /* 「今天」范围标签（2026-12-13） */
 .cc-overview__scope {
@@ -185,4 +177,30 @@ export default {
   font-weight: 400;
   color: var(--cc-text-2);
 }
+
+/* ★ 桌面档覆盖必须放在所有基础规则之后（同特异性靠后者胜），否则 flex:1 1 0 会盖回聚拢设置 */
+@media (min-width: 641px) {
+  .cc-overview {
+    width: 100%;
+    max-width: none;
+    margin-left: 0;
+    margin-right: 0;
+    /* ★ 2026-12-13 用户「桌面这一行似乎两行、偏上、怪」：
+       手机窄条里三项 flex:1 挤在一起没问题；桌面 1401px 还等分 ⇒
+       每项 445px，数字被拉到 x≈271/717/1163 三个孤立位置，像散开的两行。
+       ⇒ 桌面三项聚拢居中：item 取消等分、按内容宽 + 固定内距；整条 justify:center。 */
+    justify-content: center;
+  }
+
+  .cc-overview__item {
+    flex: 0 0 auto;
+    min-width: 132px;
+    justify-content: flex-start;
+  }
+
+  .cc-overview__scope {
+    flex: 0 0 auto;
+  }
+}
+
 </style>

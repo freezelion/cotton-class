@@ -486,7 +486,13 @@ export default {
 }
 
 .cc-pet__bubble-text {
-  min-width: 0;
+  /* ★ 2026-12-13 修复「只看到知道了，没有内容」（桌面实测 text 盒 [0,51]）：
+     原 min-width:0 允许 flex 把它压没；且 -webkit-box + 逐字换行使它的
+     min-content≈0，卡片空间一紧（上轮收紧 max-width）文字宽度直接归零。
+     ⇒ 保底 120px（120+按钮55+间距+内距=199 ≤ 卡片上限 240，桌面/手机都放得下）
+       + flex:1 优先分配剩余空间。 */
+  flex: 1 1 auto;
+  min-width: 120px;
   font-size: var(--cc-fs-note);
   font-weight: 600;
   color: var(--cc-text);

@@ -246,7 +246,11 @@ def _pick_fallback(kind, extra=""):
         items = [t for t in items if t != last]
     text = random.choice(items)
     _FALLBACK_LAST[key] = text
-    prefix = (extra + "，") if extra else ""
+    # ★ 2026-12-13 修复「文案格式不对：今天已经打了 0 次卡。，今天也要加油呀」：
+    #   extra（_daily_fact_line）本身以句号结尾，再拼「，」⇒「。，」双标点。
+    #   ⇒ 去掉 extra 的尾标点再拼逗号；已是「，」结尾则不再加。
+    clean = str(extra or "").strip().rstrip("。.!！?？,，")
+    prefix = (clean + "，") if clean else ""
     return prefix + text
 
 
