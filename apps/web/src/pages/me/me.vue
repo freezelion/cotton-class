@@ -206,6 +206,33 @@
     <!-- ── 反馈（表单 + 大家的反馈，全局公开）──────── -->
     <feedback-card ref="feedbackCard" />
 
+    <!--
+      ── 使用帮助（2026-12-13 用户原话：「长按抚摸不用显示出来，放到关于的文档或者帮助信息那里」）──
+      说明从主界面挪到这里：主界面只留动作本身，说明集中一处。
+      折叠式（照抄「AI 帮我做过什么」的模式），默认收起不占空间。
+    -->
+    <view class="u-card page-me__help-card">
+      <view
+        class="u-card__head page-me__audit-toggle"
+        role="button"
+        :aria-label="'使用帮助 ' + (helpOpen ? '收起' : '看看')"
+        :aria-expanded="helpOpen ? 'true' : 'false'"
+        @click="toggleHelp"
+      >
+        <text class="u-strong">使用帮助</text>
+        <text class="u-action">{{ helpOpen ? '收起' : '看看' }}</text>
+      </view>
+
+      <view v-if="helpOpen" class="page-me__help-body" aria-live="polite">
+        <view v-for="(sec, si) in helpSections" :key="si" class="page-me__help-sec">
+          <text class="u-strong page-me__help-title">{{ sec.title }}</text>
+          <view v-for="(line, li) in sec.lines" :key="li" class="page-me__help-line">
+            <text class="u-note">{{ line }}</text>
+          </view>
+        </view>
+      </view>
+    </view>
+
     <!-- ── 关于 + 退出 ──────────────────────────── -->
     <view class="u-card">
       <text class="u-strong">关于</text>
@@ -324,6 +351,50 @@ export default {
       exportText: '',
       // U2：AI 活动流。点开才拉；拉取成功才缓存，失败下次点开可重试。
       auditOpen: false,
+      helpOpen: false,
+      // ★ 使用帮助内容（与真实功能一一对应；主界面不再挂手势说明，统一放这里）
+      helpSections: [
+        {
+          title: '棉棉怎么玩',
+          lines: [
+            '点一下棉棉 → 进 AI 对话页，可以问课表、查余额、安排课。',
+            '长按棉棉 → 抚摸，6 小时一次，每次 +1 棉铃。',
+            '在 AI 页养成面板里可以喂它（-5 铃/次，每天最多 2 次）。',
+            '喂食、抚摸、打卡都会算互动，互动天数够多它就长大换样子。',
+          ],
+        },
+        {
+          title: '棉铃是什么',
+          lines: [
+            '打卡、确认安排、抚摸都会给棉铃；喂它和买装扮要花棉铃。',
+            '棉铃只能越花越少，不会凭空变多。',
+            '装扮可以在「🛍 装饰商店」买，每周换一批，节日有限定款。',
+          ],
+        },
+        {
+          title: '成长与形象',
+          lines: [
+            '阶段：棉苗 → 棉朵 → 棉球 → 棉云 → 棉絮 → 棉花糖 → 棉绒王 → 棉星（不封顶）。',
+            '阶段形象有 12 种表情，情绪会随你们的互动变化。',
+            '好几天没人管它会先「生气」，再变成「虚弱」；超过 5 天会重生为棉苗（棉铃和装扮减半）。',
+          ],
+        },
+        {
+          title: '课与打卡',
+          lines: [
+            '「＋ 加一节临时课」可以加不属于任何现有班级的一次性课。',
+            '在今天页点人名后面的圈就能直接打卡。',
+            '取消打卡会退回那一次奖励的棉铃。',
+          ],
+        },
+        {
+          title: 'AI 助手',
+          lines: [
+            'AI 帮你做的事都会记在「AI 帮我做过什么」里，你确认过的才生效。',
+            'AI 只读你家的数据，给建议不自己改；涉及写操作会先问你。',
+          ],
+        },
+      ],
       auditLoaded: false,
       auditLoading: false,
       auditItems: [],
@@ -560,6 +631,10 @@ export default {
         toast(err && err.message ? err.message : '撤销失败，请重试')
       }
     },
+    /* ── 使用帮助（2026-12-13：说明从主界面挪到这里）────── */
+    toggleHelp() {
+      this.helpOpen = !this.helpOpen
+    },
     /* ── AI 帮我做过什么（U2：懒加载 + 故障静默）────── */
     async toggleAudit() {
       this.auditOpen = !this.auditOpen
@@ -723,6 +798,29 @@ export default {
 
 .page-me__audit-body {
   margin-top: var(--cc-s-3);
+}
+
+/* ── 使用帮助（2026-12-13）──────────────────────────── */
+.page-me__help-card {
+  margin-top: var(--cc-s-3);
+}
+
+.page-me__help-body {
+  margin-top: var(--cc-s-3);
+}
+
+.page-me__help-sec + .page-me__help-sec {
+  margin-top: var(--cc-s-4);
+}
+
+.page-me__help-title {
+  display: block;
+  margin-bottom: var(--cc-s-1);
+}
+
+.page-me__help-line {
+  /* 命中区不要求（纯文字），但行距要够读 */
+  line-height: 1.6;
 }
 
 .page-me__audit-line {

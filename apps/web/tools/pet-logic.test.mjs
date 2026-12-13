@@ -98,11 +98,15 @@ test('长按判定：400ms 是 pet 与 open 的精确分界', () => {
   assert.equal(resolvePress(undefined, start), '')
 })
 
-test('气泡文案：40 字截成 20 字（含省略号），20 字原样，空白折叠', () => {
-  const long = '一'.repeat(40)
+test('气泡文案：超 40 字截断（含省略号），≤40 字原样，空白折叠', () => {
+  // ★ 2026-12-13 用户反馈「文字总是显示不全」⇒ 上限 20→40，气泡可换行 2~3 行
+  const long = '一'.repeat(60)
   const out = bubbleText(long)
-  assert.equal(Array.from(out).length, 20)
+  assert.equal(Array.from(out).length, 40)
   assert.ok(out.endsWith('…'))
+  // 常规长度（≤32，源头 LLM 的限制）**不截断**，完整显示
+  assert.equal(bubbleText('一'.repeat(32)), '一'.repeat(32))
+  assert.equal(bubbleText('一'.repeat(40)), '一'.repeat(40))
   assert.equal(bubbleText('这周还有 3 节课没记呢'), '这周还有 3 节课没记呢')
   assert.equal(bubbleText('  篮球课  连着六次没人打卡  '), '篮球课 连着六次没人打卡')
   assert.equal(bubbleText(null), '')

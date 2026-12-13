@@ -28,8 +28,12 @@
       </view>
     </view>
 
-    <!-- ★ S2 明示入口：长按抚摸（复用全局 u-note，不新造视觉） -->
-    <text class="u-note cc-pet__tip">长按抚摸</text>
+    <!--
+      ★ 2026-12-13（用户原话「长按抚摸不用显示出来， 放到关于的文档或者帮助信息那里」）：
+      明示入口文字**从主界面撤掉** —— 圆形下面挂一句「长按抚摸」是噪音，
+      而且用户已经知道怎么玩。说明统一放到「我的 → 关于 → 使用帮助」。
+      下面这行保留 aria-label（读屏用户仍能知道可长按），不影响视觉。
+    -->
 
     <!-- ★ S2 抚摸即时反馈：沿用今天页 page-today__celebrate 的浮层样式 -->
     <view v-if="careFeedback" class="cc-pet__toast u-glass" role="status" aria-live="polite">
@@ -436,7 +440,9 @@ export default {
   display: flex;
   align-items: center;
   gap: var(--cc-s-2);
-  max-width: calc(100vw - 116px);
+  /* ★ 2026-12-13：116px 太窄 ⇒ 文字频繁被截断。放宽到 44px 边距，
+     文字多时可以占 2~3 行（见 .cc-pet__bubble-text 的 line-clamp）。 */
+  max-width: calc(100vw - 44px);
   padding: var(--cc-s-2) var(--cc-s-3);
   border: 1px solid var(--cc-line);
   border-radius: var(--cc-r-md);
@@ -481,10 +487,18 @@ export default {
   font-weight: 600;
   color: var(--cc-text);
   line-height: var(--cc-lh-tight);
-  /* 20 字上限 + 单行省略：绝不换行溢出 */
-  white-space: nowrap;
+  /* ★ 2026-12-13 用户反馈「主界面的文字显示总是显示不全」：
+     原来 nowrap + ellipsis ⇒ 只显示一行 + 省略号。现在允许换行（2~3 行），
+     配合 BUBBLE_MAX_CHARS 40 与源头 ≤32 字 ⇒ 常规文案完整显示。
+     -webkit-line-clamp 兜底：万一来了超长文本，最多 3 行后省略，不撑破屏幕。 */
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
   overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .cc-pet__badge {
