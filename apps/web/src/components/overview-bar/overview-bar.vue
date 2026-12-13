@@ -180,21 +180,20 @@ export default {
 
 /* ★ 桌面档覆盖必须放在所有基础规则之后（同特异性靠后者胜），否则 flex:1 1 0 会盖回聚拢设置 */
 @media (min-width: 641px) {
+  /* ★ 2026-12-13 桌面档（用户看三版对照图选 C）：
+     白条 1401px 全宽里塞什么都怪 —— 撑满（B）三项散成三块、聚拢（A）大盘子放三颗葡萄。
+     ⇒ 整条收成 560px 贴合内容宽度、margin auto 居中；手机档不受影响。 */
   .cc-overview {
-    width: 100%;
-    max-width: none;
-    margin-left: 0;
-    margin-right: 0;
-    /* ★ 2026-12-13 用户「桌面这一行似乎两行、偏上、怪」：
-       手机窄条里三项 flex:1 挤在一起没问题；桌面 1401px 还等分 ⇒
-       每项 445px，数字被拉到 x≈271/717/1163 三个孤立位置，像散开的两行。
-       ⇒ 桌面三项聚拢居中：item 取消等分、按内容宽 + 固定内距；整条 justify:center。 */
+    width: 560px;
+    max-width: calc(100% - var(--cc-s-4, 16px));
+    margin-left: auto;
+    margin-right: auto;
     justify-content: center;
   }
 
   .cc-overview__item {
-    flex: 0 0 auto;
-    min-width: 132px;
+    flex: 0 1 auto;
+    min-width: 0;
     justify-content: flex-start;
   }
 
@@ -202,5 +201,4 @@ export default {
     flex: 0 0 auto;
   }
 }
-
 </style>
