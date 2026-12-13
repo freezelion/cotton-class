@@ -160,6 +160,34 @@
     </block>
 
     <!--
+      ★ 2026-12-13（用户视觉清单 #3）：本周概览。
+      问题：今天只有 1 节课时，最后内容底 393px / 视口 844px ⇒ 首屏近半是空纸面。
+      处方（走查 skill 铁律）：首屏补**真有用**的信息，不是拿装饰撑。
+      这周有几节、明天有没有课，正是家长周初想扫一眼的东西。
+      数据复用 sessions 接口（多拉本周区间一次），不新建接口。
+    -->
+    <view class="u-card page-today__week">
+      <view class="page-today__week-head">
+        <text class="u-strong">本周概览</text>
+        <text class="u-note">本周 {{ weekTotal }} 节 · 明天{{ weekTomorrow ? ' ' + weekTomorrow + ' 节' : '没课' }}</text>
+      </view>
+      <view class="page-today__week-grid">
+        <view
+          v-for="d in weekDays"
+          :key="d.date"
+          class="page-today__week-day"
+          :class="{
+            'page-today__week-day--today': d.isToday,
+            'page-today__week-day--past': d.isPast && !d.isToday
+          }"
+        >
+          <text class="page-today__week-name">{{ d.name }}</text>
+          <text class="page-today__week-count">{{ d.count || '·' }}</text>
+        </view>
+      </view>
+    </view>
+
+    <!--
       ★ 打卡仪式感浮层（用户反馈 #5「打卡要有仪式感…多种随机特效动画」）：
       打卡成功 ⇒ 飘出「棉铃 +1 + 随机鼓励语」，2.2s 自动收回。
       特效类型随机（铃铛/星星/爱心），真语义靠颜色不靠 emoji。
@@ -204,7 +232,7 @@ import { auth } from '../../stores/auth.js'
 import { classColor } from '../../utils/palette.js'
 import {
   addDays, friendlyDateWithWeekday, toDateText, todayDate, todayText,
-  weekdayIndex, WEEKDAY_NAMES,
+  weekStartOf, weekdayIndex, WEEKDAY_NAMES,
 } from '../../utils/date.js'
 import { loadPrefs, prefsFor } from '../../utils/prefs.js'
 import { expectedStudents } from '../../utils/attendees.js'
@@ -281,6 +309,7 @@ export default {
     return {
       classes: [],
       sessions: [],
+      weekSessions: [], // 本周（一~日）课次，供「本周概览」卡（清单#3）
       recentSessions: [],
       loading: false,
       quickVisible: false,
@@ -303,6 +332,31 @@ export default {
     uni.$off('cotton:open-first-pending', this.onOpenFirstPending)
   },
   computed: {
+    /** 本周 7 天概览（清单#3）：格子=日名+节数，今天高亮，过去淡显。 */
+    weekDays() {
+      const ws = weekStartOf(todayDate(), 0)
+      const t = todayText()
+      const out = []
+      for (let i = 0; i < 7; i++) {
+        const d = addDays(ws, i)
+        const dt = toDateText(d)
+        out.push({
+          date: dt,
+          name: WEEKDAY_NAMES[i],
+          count: this.weekSessions.filter((x) => x.plan_date === dt).length,
+          isToday: dt === t,
+          isPast: dt < t,
+        })
+      }
+      return out
+    },
+    weekTotal() {
+      return this.weekSessions.length
+    },
+    weekTomorrow() {
+      const t = toDateText(addDays(todayDate(), 1))
+      return this.weekSessions.filter((x) => x.plan_date === t).length
+    },
     members() {
       return auth.members || []
     },
@@ -384,14 +438,19 @@ export default {
         const today = todayText()
         // 连胜只用现有 sessions 接口多拉一次近 30 天，不新增接口、不落库
         const recentFrom = toDateText(addDays(todayDate(), -29))
-        const [classRes, sessionRes, recentRes] = await Promise.all([
+        // 本周口径固定周一起（清单#3 概览卡）；prefs 的 weekStart 只影响日历页展示
+        const wkFrom = toDateText(weekStartOf(todayDate(), 0))
+        const wkTo = toDateText(addDays(weekStartOf(todayDate(), 0), 6))
+        const [classRes, sessionRes, recentRes, weekRes] = await Promise.all([
           apiListClasses(),
           apiListSessions({ from: today, to: today }),
           apiListSessions({ from: recentFrom, to: today }),
+          apiListSessions({ from: wkFrom, to: wkTo }),
         ])
         this.classes = (classRes && classRes.classes) || []
         this.sessions = (sessionRes && sessionRes.sessions) || []
         this.recentSessions = (recentRes && recentRes.sessions) || []
+        this.weekSessions = (weekRes && weekRes.sessions) || []
         // 总览条直接复用本页刚拿到的 sessions，不重复请求、不另写一套口径
         refreshTodayOverview(this.sessions)
         // 班级就绪后再拉建议（内部有一次性开关）：空班级=整页向导时不拉，避免白计频控
@@ -956,4 +1015,60 @@ function addMinutes(time, minutes) {
   0% { transform: translateX(-50%) translateY(14px) scale(0.9); opacity: 0; }
   100% { transform: translateX(-50%) translateY(0) scale(1); opacity: 1; }
 }
+
+/* ── 本周概览卡（2026-12-13 清单#3）────────────────── */
+.page-today__week {
+  margin-top: var(--cc-s-3);
+}
+
+.page-today__week-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--cc-s-2);
+  margin-bottom: var(--cc-s-2);
+}
+
+.page-today__week-grid {
+  display: flex;
+  gap: 4px;
+}
+
+.page-today__week-day {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 7px 0 6px;
+  border-radius: 10px;
+  background-color: var(--cc-surface-sunken);
+}
+
+.page-today__week-day--today {
+  background-color: rgba(31, 122, 107, 0.12);
+}
+
+.page-today__week-name {
+  font-size: var(--cc-fs-note);
+  color: var(--cc-text-3);
+}
+
+.page-today__week-day--today .page-today__week-name {
+  color: var(--cc-primary-deep);
+  font-weight: 700;
+}
+
+.page-today__week-count {
+  font-size: var(--cc-fs-body);
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--cc-primary-deep);
+}
+
+/* 0 节课显示小圆点：格子不空，也一眼分得出哪天有课 */
+.page-today__week-day--past .page-today__week-count {
+  color: var(--cc-text-3);
+}
+
 </style>
