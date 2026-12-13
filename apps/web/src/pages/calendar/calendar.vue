@@ -68,16 +68,19 @@
               'page-calendar__item--partial': checkState(session).state === 'partial'
             }"
             :style="itemStyle(session)"
+            :aria-label="itemAria(session)"
             @click="openSession(session)"
           >
             <text class="page-calendar__item-text">{{ shortName(session.class_name) }}</text>
             <text v-if="session.source === 'manual'" class="page-calendar__item-pen">✎</text>
-            <!-- ★ 2026-12-13：打卡状态角标（形状+颜色双编码，不靠文字说明） -->
-            <text
-              v-if="checkBadge(session)"
-              class="page-calendar__item-state"
-              :class="'page-calendar__item-state--' + checkState(session).state"
-            >{{ checkBadge(session) }}</text>
+            <!-- ★ 2026-12-13（用户清单 #1）：去掉圆点角标。
+                 原因：① 圆点里插的 checkBadge 文案（'未'/'半'）继承 16px 字号，
+                 在 7×7 盒里撑成 16×18、溢出被 overflow:hidden 切成「横竖残笔」；
+                 ② 就算去掉文字，圆点仍占 7+4=11px ⇒ 班名只剩 21px，
+                 「篮球」两个 12px 汉字（24px）还是显示不全。
+                 而左侧 inset 色条表达的是**同一个状态**（重复编码）且不占横向空间
+                 ⇒ 合并为一条：**粗细 + 颜色**双编码（红粗=全未打，橙细=部分打），
+                 11px 全部还给班名。可访问性改用 aria-label 读出状态。 -->
           </view>
           <view
             v-if="sessionsOf(cell.date).length > 3"
@@ -154,7 +157,7 @@ import { petMixin, setPetBubbleEnabled } from '../../utils/pet-suggestions.js'
 import { refreshTodayOverview } from '../../utils/today-overview.js'
 import { shortClassName } from '../../utils/pet-logic.js'
 import { expectedStudents } from '../../utils/attendees.js'
-import { checkinState, checkinBadge } from '../../utils/calendar-checkin.js'
+import { checkinState } from '../../utils/calendar-checkin.js'
 
 export default {
   mixins: [petMixin],
@@ -300,9 +303,13 @@ export default {
       const enriched = Object.assign({}, session, { expected_students: expected })
       return checkinState(enriched, this.todayText)
     },
-    /** 状态角标文案（'未'/'半'；已全打或未来课不显示） */
-    checkBadge(session) {
-      return checkinBadge(this.checkState(session).state)
+    /** 课条的可访问名称：圆点角标去掉后，状态改由 aria-label 读出（清单 #1） */
+    itemAria(session) {
+      const st = this.checkState(session).state
+      const suffix =
+        st === 'none' ? '，未打卡' : st === 'partial' ? '，部分已打卡' : ''
+      const manual = session.source === 'manual' ? '，临时课' : ''
+      return `${session.class_name}${manual}${suffix}`
     },
     itemStyle(session) {
       const pair = this.colorOf(session)
@@ -517,7 +524,7 @@ export default {
   /* ★ 2026-12-13：✎ 改成**右上角角标**（绝对定位），不再挤占文字宽度
      —— 之前 13 日的「创…」「英…」就是这么被截没的（vision 复核：硬伤）。 */
   position: relative;
-  padding: 0 6px 0 5px;
+  padding: 0 4px;
   margin-bottom: 3px;
   border: 1px solid transparent;
   overflow: hidden;
@@ -526,14 +533,17 @@ export default {
 /* 临时课：虚线描边 + 右上角 ✎ 角标（底色口径与正式课一致，区分靠形状） */
 .page-calendar__item--manual {
   border-style: dashed;
-  padding-right: 13px;
+  /* ✎ 已是绝对定位（右上角），不再挤占文字宽度 ⇒ 右内边距和正式课一致。
+     之前 13px 是 ✎ 还在文字流里时的遗留，白扣 7px 班名空间（清单 #1）。 */
+  padding-right: 5px;
 }
 
 .page-calendar__item-pen {
   position: absolute;
   top: -1px;
   right: 2px;
-  font-size: 9px;
+  /* 清单 #7：9px 低于可读下限（axe 也报） */
+  font-size: 10px;
   line-height: 1;
   color: var(--cc-text-3);
   transform: scale(0.92);
@@ -541,43 +551,21 @@ export default {
   pointer-events: none;
 }
 
-/* ── 打卡状态角标（2026-12-13）────────────────────────
-   形状 + 颜色**双编码**（记忆里的纪律：不靠文字说明）：
-     · 未打卡 none    → 红点（空心圆）+ 课条左侧红边
-     · 打了部分 partial → 半实心橙点
-     · 全打了 all / 未来 future → 不显示角标
-   角标在课条**左端**，✎ 在右端 ⇒ 两个标记不打架。 */
-.page-calendar__item-state {
-  flex: 0 0 auto;
-  width: 7px;
-  height: 7px;
-  margin-right: 4px;
-  border-radius: 50%;
-  background-color: transparent;
-  pointer-events: none;
-}
-
-/* 未打卡：空心红圈（形状 = 空心） */
-.page-calendar__item-state--none {
-  border: 1.5px solid #C0392B;
-  background-color: rgba(192, 57, 43, 0.14);
-}
-
-/* 部分打卡：半实心橙点（形状 = 填充） */
-.page-calendar__item-state--partial {
-  background-color: #D98324;
-  border: 1.5px solid rgba(255, 255, 255, 0.85);
-}
+/* ★ 2026-12-13（清单 #1）：圆点角标 .page-calendar__item-state 已删除 ——
+   它与左侧 inset 色条重复编码同一状态，且占掉班名 11px。
+   状态改为「粗细 + 颜色」双编码，见下面 --none / --partial 的 inset 条。 */
 
 /* 课条状态边用 inset box-shadow（不是 border-color）：
    ⚠️ itemStyle() 给了内联 borderColor（班级色），内联样式优先级高于类 ⇒
    之前写 border-color 会被班级色盖掉。box-shadow 不受影响。 */
 .page-calendar__item--none {
-  box-shadow: inset 3px 0 0 rgba(192, 57, 43, 0.65);
+  /* 全未打 = **粗**红条（粗细即严重度，不占横向空间） */
+  box-shadow: inset 4px 0 0 rgba(192, 57, 43, 0.9);
 }
 
 .page-calendar__item--partial {
-  box-shadow: inset 3px 0 0 rgba(217, 131, 36, 0.6);
+  /* 部分打 = **细**橙条（比红条细 ⇒ 形状差异，色弱也能分） */
+  box-shadow: inset 2px 0 0 rgba(217, 131, 36, 0.85);
 }
 
 .page-calendar__item-text {
