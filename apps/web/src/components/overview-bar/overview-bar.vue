@@ -101,23 +101,11 @@ export default {
   margin-bottom: var(--cc-s-3);
   padding: var(--cc-s-1) var(--cc-s-2);
   border-radius: var(--cc-r-lg);
-  /* ★ 2026-12-13 全站液态玻璃改造：统计条浮在彩色渐变上 ⇒ 用玻璃
-     （之前是纯下沉灰面，和下面白色卡片一个平面 ⇒ 整页看着平）。
-     注意文字对比度：玻璃底 alpha 0.66，数字用深色（--cc-primary-deep / --cc-text）。 */
-  background-color: rgba(255, 255, 255, 0.72);
-  border: 1px solid rgba(255, 255, 255, 0.6);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.95),
-    0 4px 16px rgba(60, 45, 30, 0.10);
-}
-
-@supports ((backdrop-filter: blur(14px)) or (-webkit-backdrop-filter: blur(14px))) {
-  .cc-overview {
-    /* ★ 白层再低一点（0.55→0.42）：背后有彩色光斑时才能透出色（玻璃成立的前提） */
-    background-color: rgba(255, 255, 255, 0.42);
-    backdrop-filter: blur(18px) saturate(1.9);
-    -webkit-backdrop-filter: blur(18px) saturate(1.9);
-  }
+  /* ★ 2026-12-13（用户「美化不是花里胡哨」）：撤掉玻璃，回到干净纸面卡 ——
+     实色白 + 细边 + 轻阴影，和页面其它卡片同一材质。 */
+  background-color: var(--cc-surface);
+  border: 1px solid var(--cc-line);
+  box-shadow: var(--cc-shadow-card);
 }
 
 /* 「今天」范围标签（2026-12-13） */
@@ -132,7 +120,6 @@ export default {
   color: var(--cc-primary-deep);
   background-color: rgba(31, 122, 107, 0.10);
   border: 1px solid rgba(31, 122, 107, 0.22);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8);
   min-height: 24px;
   line-height: 24px;
 }

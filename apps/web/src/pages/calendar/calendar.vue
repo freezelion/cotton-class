@@ -48,7 +48,7 @@
       <view
         v-for="(cell, index) in monthCells"
         :key="index"
-        class="page-calendar__cell u-glass--cell"
+        class="page-calendar__cell"
         :class="{
           'page-calendar__cell--out': !cell.inMonth,
           'page-calendar__cell--today': cell.isToday
@@ -438,22 +438,17 @@ export default {
   /* ★ 2026-12-13：底部多留一段 —— 图例是 sticky 贴底（用户 2026-12-11 要求），
      会盖住最后一行（vision 复核：28 日以后被截）。留白让最后一行能滚出来。 */
   padding: var(--cc-s-2) var(--cc-s-3) calc(var(--cc-s-6) + 34px);
-  background-image:
-    /* 柔和色块：没有纹理就看不出 backdrop-filter 的模糊 */
-    radial-gradient(120px 90px at 12% 8%, rgba(242, 160, 181, 0.42), transparent 70%),
-    radial-gradient(150px 110px at 88% 22%, rgba(31, 122, 107, 0.20), transparent 72%),
-    radial-gradient(130px 100px at 22% 62%, rgba(255, 214, 120, 0.28), transparent 70%),
-    radial-gradient(160px 120px at 78% 88%, rgba(140, 200, 180, 0.30), transparent 72%),
-    linear-gradient(180deg,
-      rgba(252, 232, 239, 0.75) 0%,
-      rgba(253, 248, 240, 0.55) 38%,
-      rgba(233, 245, 241, 0.8) 100%);
+  /* ★ 2026-12-13（用户「美化不是花里胡哨」）：撤掉彩色底衬，
+     日历回到干净的奶油白底。格子仍是分离圆角块（保留信息层级）。 */
+  background-color: var(--cc-bg);
 }
 
-/* ★ 2026-12-13：格子改成独立玻璃块（圆角 + 间隙 + 透明底），
-   不再是「一张白表格切格子」。 */
+/* ★ 2026-12-13：格子是分离圆角块（圆角 + 间隙 + 实色白底），
+   保留信息层级但不用玻璃材质。 */
 .page-calendar__cell {
   width: calc(14.28% - 4px);
+  background-color: var(--cc-surface);
+  border: 1px solid var(--cc-line);
   /* 🚨 用户反馈 #3「日历每天的内容显示不全」：原来固定 58px + overflow:hidden，
      日号(≈16) + 每条(≈15)，只放得下 2 条，第 3 条被裁掉看不见。
      ⇒ 放开高度按内容走（min-height 兜住空的格子），并留出「+N」那一行。 */
@@ -464,9 +459,14 @@ export default {
   overflow: hidden;
 }
 
-/* 上下月：淡一点但不挖空（挖空会看到页面底色，格子阵就散了） */
+/* 上下月：只淡化日号文字，不整格降 opacity ——
+   整格 opacity 会让格内所有文字（含课条）一起变淡，压在白底上对比度不达标（axe 20 处）。 */
+.page-calendar__cell--out .page-calendar__day {
+  color: var(--cc-text-3);
+}
+
 .page-calendar__cell--out {
-  opacity: 0.55;
+  background-color: var(--cc-surface-sunken);
 }
 
 /* 今日格：玻璃 + 主色描边 + 光晕 */
