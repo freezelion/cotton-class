@@ -46,7 +46,7 @@
           </view>
           <text v-if="!sessionCards.length" class="u-hero__sub page-today__head-sub">{{ weekdayText }} · 今天没课</text>
         </view>
-        <pet-mascot :mood="petMood" :bubble="petBubble" :badge="petBadge" @open="onPetOpen" @dismiss="onPetDismiss" @pet="onPetPetted" />
+        <pet-mascot :mood="petMood" :stage="petStage" :bubble="petBubble" :badge="petBadge" @open="onPetOpen" @dismiss="onPetDismiss" @pet="onPetPetted" />
       </view>
 
       <!-- Q9-3：今日总览条（复用现有 sessions，不多打一次接口） -->

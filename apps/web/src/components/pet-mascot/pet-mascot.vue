@@ -85,12 +85,16 @@ import {
 } from '../../utils/pet-logic.js'
 /* ★ 2026-12-11 分层改造：mood→形象图 与背景层路径统一取自 utils/pet-care.js
    （全站唯一真相；旧 cotton_mascot_*.webp 是角色+场景焊死的合并图，已弃用） */
-import { PET_BG, moodImage, moodLabel as petMoodLabel } from '../../utils/pet-care.js'
+import { PET_BG, moodImage, stageImage, moodLabel as petMoodLabel } from '../../utils/pet-care.js'
 
 export default {
   name: 'PetMascot',
   props: {
     mood: { type: String, default: 'smile' },
+    // ★ 2026-12-13：阶段（成长阶段）。传了就走阶段形象（pet_stage_<stage>_<mood>.webp），
+    //   没传/该阶段没这张图则自动回落通用 pet_char_*（stageImage 内部已处理，不裂图）。
+    //   之前主界面永远用通用图 ⇒ 「成长」只在 AI 页看得见，这里统一。
+    stage: { type: String, default: '' },
     bubble: { type: String, default: '' },
     interactive: { type: Boolean, default: true },
     badge: { type: Number, default: 0 },
@@ -115,7 +119,16 @@ export default {
   computed: {
     /** 形象层：按 mood 切换的表情图（分层后与背景层互相独立）。 */
     charSrc() {
-      // ★ S2：抚摸反馈期间优先显示 pet_char_happy.webp（复用 MOOD_IMAGE.happy）
+      // ★ 2026-12-13：优先走**阶段形象**（随成长变化），没这档就回落通用图。
+      //   stageImage 内部已按静态清单判定，没命中自动回落 moodImage ⇒ 不裂图。
+      if (this.stage) {
+        // 待机眨眼：只在「开心」时短暂换成眨眼（其它表情是语义状态，不该被覆盖）
+        const moodKey = this.feedbackMood
+          || (this.blinking && (this.mood === 'smile' || this.mood === 'happy') ? 'wink' : this.mood)
+        const byStage = stageImage(this.stage, moodKey)
+        if (byStage) return byStage
+      }
+      // ★ S2：抚摸反馈期间优先显示 happy 形象（复用 MOOD_IMAGE.happy）
       if (this.feedbackMood) return moodImage(this.feedbackMood)
       // 待机眨眼：只在「开心」时短暂换成眨眼形象图（其它表情是语义状态，不该被覆盖）
       if (this.blinking && (this.mood === 'smile' || this.mood === 'happy')) return moodImage('wink')

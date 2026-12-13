@@ -12,7 +12,7 @@
  */
 
 import { reactive } from 'vue'
-import { apiListSuggestions, apiMarkSuggestionShown, apiPetSay } from '../api/index.js'
+import { apiListSuggestions, apiMarkSuggestionShown, apiPetSay, apiGetPetState } from '../api/index.js'
 import { nowMs, todayText } from './date.js'
 import { readSessionToken } from './storage.js'
 import {
@@ -59,6 +59,7 @@ export const petState = reactive({
   /** §0.5.2：四个 tab 页都冒泡；与今天页旧卡按 kind 互斥，不再整页关气泡。 */
   bubbleEnabled: true,
   mood: 'smile',
+  stage: '',           // ★ 2026-12-13：成长阶段（主界面圆形棉棉按阶段形象显示）
   sessionKey: '',       // 会话 token 指纹：换账号立刻清空上一家庭的展示态
   state: readPetState(), // {dismissed,lastBubbleAt,mode}
 })
@@ -165,6 +166,7 @@ export function ensureSuggestions() {
     petState.badge = 0
     petState.fetched = false
     petState.mood = 'smile'
+    petState.stage = ''
     petState.state.lastBubbleAt = 0
     writePetState()
     fetchPromise = null
@@ -175,9 +177,19 @@ export function ensureSuggestions() {
   petState.fetched = true
   if (!key) return Promise.resolve()
 
-  fetchPromise = apiListSuggestions({ limit: 3 })
-    .then((res) => {
+  fetchPromise = Promise.all([
+    apiListSuggestions({ limit: 3 }),
+    // ★ 2026-12-13：拉 pet/state 取**阶段 + 情绪** —— 主界面圆形棉棉要用阶段形象
+    //   （之前永远用通用 pet_char_*，⇒「成长」只在 AI 页看得见）。
+    apiGetPetState().catch(() => null),
+  ])
+    .then(([res, st]) => {
       petState.items = normalizeItems(res && res.items)
+      const d = st && st.data ? st.data : null
+      if (d) {
+        petState.stage = String(d.stage || '')
+        if (d.mood) petState.mood = String(d.mood)
+      }
       applyPetBubble(nowMs())
     })
     .catch(() => {
@@ -323,6 +335,8 @@ export function reactPet(kind) {
 export const petMixin = {
   computed: {
     petMood() { return petState.mood },
+    // ★ 2026-12-13：阶段透传给 mascot ⇒ 主界面圆形棉棉按成长阶段显示形象
+    petStage() { return petState.stage },
     petBubble() { return petState.bubble },
     petBadge() { return petState.badge },
   },

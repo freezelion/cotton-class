@@ -6,14 +6,14 @@
  * 清单没命中就回落 mood 图 —— **绝不裂图**。
  */
 export const PET_STAGE_ASSETS = {
-  sprout: ["happy", "sad", "sleep", "cheer", "wink", "surprise", "curious", "angry"],
-  puff: ["happy", "sad", "sleep", "cheer", "wink", "surprise", "curious", "angry"],
-  ball: ["happy", "sad", "sleep", "cheer", "wink", "surprise", "curious", "angry"],
-  cloud: ["happy", "sad", "sleep", "cheer", "wink", "surprise", "curious", "angry"],
-  fluff: ["happy", "sad", "sleep", "cheer", "wink", "surprise", "curious", "angry"],
-  candy: ["happy", "sad", "sleep", "cheer", "wink", "surprise", "curious", "angry"],
-  royal: ["happy", "sad", "sleep", "cheer", "wink", "surprise", "curious", "angry"],
-  star1: ["happy", "sad", "sleep", "cheer", "wink", "surprise", "curious", "angry"],
+  sprout: ["smile", "happy", "wink", "sleepy", "sleep", "hungry", "celebrate", "cheer", "sad", "surprise", "curious", "angry"],
+  puff: ["smile", "happy", "wink", "sleepy", "sleep", "hungry", "celebrate", "cheer", "sad", "surprise", "curious", "angry"],
+  ball: ["smile", "happy", "wink", "sleepy", "sleep", "hungry", "celebrate", "cheer", "sad", "surprise", "curious", "angry"],
+  cloud: ["smile", "happy", "wink", "sleepy", "sleep", "hungry", "celebrate", "cheer", "sad", "surprise", "curious", "angry"],
+  fluff: ["smile", "happy", "wink", "sleepy", "sleep", "hungry", "celebrate", "cheer", "sad", "surprise", "curious", "angry"],
+  candy: ["smile", "happy", "wink", "sleepy", "sleep", "hungry", "celebrate", "cheer", "sad", "surprise", "curious", "angry"],
+  royal: ["smile", "happy", "wink", "sleepy", "sleep", "hungry", "celebrate", "cheer", "sad", "surprise", "curious", "angry"],
+  star1: ["smile", "happy", "wink", "sleepy", "sleep", "hungry", "celebrate", "cheer", "sad", "surprise", "curious", "angry"],
 }
 
 /** 已装机的装饰件（name → 槽位）：用于商店 UI 决定叠在哪。 */

@@ -13,6 +13,7 @@ import {
   moodImage,
   moodLabel,
   stageLabel,
+  stageImage,
 } from '../src/utils/pet-care.js'
 
 test('阶段名与情绪名：未知值回落，不出现 undefined', () => {
@@ -44,4 +45,36 @@ test('不可喂必须有文字说明：铃不足 vs 今日已喂满，两种都�
   assert.match(feedHint({ shells: 12, can_feed: false }), /今天已经喂过 2 次/)
   // 空输入也给出兜底说明，绝不出现「按钮灰了但没理由」
   assert.ok(feedHint(null))
+})
+
+test('★ 阶段形象：命中清单用阶段图，未命中回落通用图（不裂图）', () => {
+  // 清单命中的 (stage, mood) ⇒ 走阶段图
+  assert.equal(
+    stageImage('puff', 'happy'),
+    '/static/cotton/pet_stage_puff_happy.webp')
+  assert.equal(
+    stageImage('candy', 'angry'),
+    '/static/cotton/pet_stage_candy_angry.webp')
+  // ★ 主界面圆形棉棉也走这里（2026-12-13 修复：之前永远用通用图，
+  //   成长形象只在 AI 页看得见）
+  assert.match(stageImage('ball', 'surprise'), /pet_stage_ball_surprise\.webp$/)
+  // 未在清单里 ⇒ 回落通用图（**不能**返回 undefined/空，否则裂图）
+  const fallback = stageImage('not-a-stage', 'happy')
+  assert.ok(fallback && fallback.endsWith('.webp'))
+  assert.match(fallback, /pet_char_/)
+  // mood 未知 ⇒ 也要有图
+  assert.ok(stageImage('puff', 'unknown-mood'))
+  assert.ok(stageImage('', ''))
+})
+
+test('★ 阶段清单覆盖全 12 档情绪（任何情绪都不会突变成初始形态）', () => {
+  const MOODS = ['smile', 'happy', 'wink', 'sleepy', 'sleep', 'hungry',
+    'celebrate', 'cheer', 'sad', 'surprise', 'curious', 'angry']
+  const STAGES = ['sprout', 'puff', 'ball', 'cloud', 'fluff', 'candy', 'royal', 'star1']
+  for (const st of STAGES) {
+    for (const md of MOODS) {
+      const src = stageImage(st, md)
+      assert.ok(src && src.endsWith('.webp'), `${st}/${md} 没有图`)
+    }
+  }
 })

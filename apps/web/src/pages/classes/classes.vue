@@ -7,7 +7,7 @@
         <text class="u-hero__title">班级</text>
         <text class="u-hero__sub">{{ classes.length }} 个班</text>
       </view>
-      <pet-mascot :mood="petMood" :bubble="petBubble" :badge="petBadge" @open="onPetOpen" @dismiss="onPetDismiss" @pet="onPetPetted" />
+      <pet-mascot :mood="petMood" :stage="petStage" :bubble="petBubble" :badge="petBadge" @open="onPetOpen" @dismiss="onPetDismiss" @pet="onPetPetted" />
     </view>
 
     <!-- Q9-3：今日总览条 -->
