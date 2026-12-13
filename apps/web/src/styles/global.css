@@ -60,7 +60,9 @@ uni-page-body,
      ⚠️ 必须补状态栏高度：H5 下 --status-bar-height = 0，小程序端是真实高度，
      不补的话标题会被状态栏压住（双端都要过）。 */
   padding: calc(var(--cc-s-5) + var(--status-bar-height, 0px)) var(--cc-s-3) var(--cc-s-6);
-  background-image: linear-gradient(180deg, var(--cc-sky-1) 0%, var(--cc-sky-2) 45%, var(--cc-sky-3) 100%);
+  /* ★ 2026-12-13 review #6：原渐变尾色是薄荷 #E9F5F1，与页面奶油底
+     #FDF8F0 直接相邻 ⇒ 页头下缘一条可见硬边。尾色改为页面底色本身 ⇒ 无界。 */
+  background-image: linear-gradient(180deg, var(--cc-sky-1) 0%, var(--cc-sky-2) 45%, var(--cc-sky-3) 78%, var(--cc-bg) 100%);
 }
 
 /* 页头下缘点阵装饰 */
@@ -596,6 +598,11 @@ uni-page-body,
   width: 22px;
   height: 22px;
   border-radius: 50%;
+  /* ★ 2026-12-13 视觉 review #4/#5（用户「都要查」坐实）：
+     原来「未打卡」圈内也硬编码一个浅灰 ✓（rgb(195,199,205) on 浅米底 ≈1.2:1），
+     与已打卡只差颜色 ⇒ 状态几乎不可辨、看着像禁用态。
+     ⇒ 形状双编码：未打卡 = **空心灰圈（无勾）**；已打卡 = 绿实心 + 白勾（见 --on）。
+     勾改由 ::after 渲染，读屏不受影响（两页 aria-label 都带状态文本）。 */
   background-color: var(--cc-surface-sunken);
   border: 1.5px solid var(--cc-line-border);
   color: var(--cc-text-faint);
@@ -609,6 +616,14 @@ uni-page-body,
   border-color: var(--cc-primary-deep);
   color: #fff;
   box-shadow: 0 0 0 3px var(--cc-primary-soft);
+}
+
+/* 勾只属于已打卡态（形状编码） */
+.u-checkin-mark--on::after {
+  content: '✓';
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
 }
 
 /* 打卡瞬间：盖章动画（scale 一下 + 光晕扩散） */

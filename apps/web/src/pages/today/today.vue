@@ -121,7 +121,7 @@
           ★ 用户反馈 #5/#4（2026-12-12）：「在今天页面，应该直接就可以打卡，不需要进入」
           「打卡应该是一个仪式性的操作，现在不知道点击人名是打卡，很不明显」
           ⇒ 卡片上直接列出**应到人**，点一下 = 打卡（不打开详情弹窗）。
-            图示统一用全局 .u-checkin-mark（灰=未打卡 / 绿实心=已打卡），
+            图示统一用全局 .u-checkin-mark（空心圈=未打卡 / 绿实心白勾=已打卡），
             靠形状 + 颜色区分，不靠文字说明。
         -->
         <view v-if="item.students.length" class="page-today__checkin-row">
@@ -142,7 +142,7 @@
                 'u-checkin-mark--on': isAttended(item.session, m.id),
                 'u-checkin-mark--stamp': stampingKey === item.session.id + ':' + m.id
               }"
-            >✓</view>
+            ></view>
             <text class="page-today__checkin-name">{{ m.name }}</text>
           </view>
         </view>

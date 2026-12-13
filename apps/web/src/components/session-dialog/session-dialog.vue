@@ -34,7 +34,7 @@
           <view
             class="u-checkin-mark"
             :class="{ 'u-checkin-mark--on': attendedIds.indexOf(member.id) >= 0 }"
-          >✓</view>
+          ></view>
           <text>{{ member.name }}</text>
         </view>
         <text v-if="!students.length" class="u-note">这个班还没有成员</text>
