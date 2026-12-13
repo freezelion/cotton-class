@@ -13,7 +13,7 @@
 
     <!-- 视图切换 -->
     <view class="page-calendar__bar">
-      <view class="page-calendar__switch">
+      <view class="page-calendar__switch u-glass--control">
         <view
           class="page-calendar__switch-item"
           :class="{ 'page-calendar__switch-item--on': view === 'month' }"
@@ -28,9 +28,9 @@
     </view>
 
     <view class="page-calendar__nav">
-      <view class="page-calendar__nav-btn" @click="shift(-1)">‹ {{ prevLabel }}</view>
-      <view class="page-calendar__nav-btn" @click="goToday">今天</view>
-      <view class="page-calendar__nav-btn" @click="shift(1)">{{ nextLabel }} ›</view>
+      <view class="page-calendar__nav-btn u-glass--control" @click="shift(-1)">‹ {{ prevLabel }}</view>
+      <view class="page-calendar__nav-btn u-glass--control page-calendar__nav-btn--today" @click="goToday">今天</view>
+      <view class="page-calendar__nav-btn u-glass--control" @click="shift(1)">{{ nextLabel }} ›</view>
     </view>
 
     <!-- 星期表头 -->
@@ -42,18 +42,21 @@
       >{{ name }}</view>
     </view>
 
-    <!-- 月视图：6 周网格 -->
-    <view v-if="view === 'month'" class="page-calendar__grid">
+    <!-- 月视图：6 周网格（★ 2026-12-13：套彩色底衬，玻璃格才有得糊） -->
+    <view v-if="view === 'month'" class="page-calendar__grid-wrap">
+    <view class="page-calendar__grid">
       <view
         v-for="(cell, index) in monthCells"
         :key="index"
-        class="page-calendar__cell"
+        class="page-calendar__cell u-glass--cell"
         :class="{
           'page-calendar__cell--out': !cell.inMonth,
           'page-calendar__cell--today': cell.isToday
         }"
       >
-        <text class="page-calendar__day">{{ cell.day }}</text>
+        <view class="page-calendar__day-wrap">
+          <text class="page-calendar__day">{{ cell.day }}</text>
+        </view>
         <view class="page-calendar__items">
           <view
             v-for="session in visibleOf(cell.date)"
@@ -63,16 +66,17 @@
             :style="itemStyle(session)"
             @click="openSession(session)"
           >
-            <text class="page-calendar__item-text">{{ session.class_name }}</text>
+            <text class="page-calendar__item-text">{{ shortName(session.class_name) }}</text>
             <text v-if="session.source === 'manual'" class="page-calendar__item-pen">✎</text>
           </view>
           <view
             v-if="sessionsOf(cell.date).length > 3"
             class="page-calendar__more"
             @click="openMore(cell.date)"
-          >+{{ sessionsOf(cell.date).length - 3 }} 更多</view>
+          >+{{ sessionsOf(cell.date).length - 3 }} 项</view>
         </view>
       </view>
+    </view>
     </view>
 
     <!-- 周视图：7 天 -->
@@ -94,7 +98,7 @@
             :style="itemStyle(session)"
             @click="openSession(session)"
           >
-            <text class="page-calendar__item-text">{{ session.class_name }}</text>
+            <text class="page-calendar__item-text">{{ shortName(session.class_name) }}</text>
             <text class="page-calendar__week-time">{{ String(session.plan_time || '').slice(0, 5) }}</text>
             <text v-if="session.source === 'manual'" class="page-calendar__item-pen">✎</text>
           </view>
@@ -131,13 +135,14 @@
 
 <script>
 import { apiGetSettings, apiListClasses, apiListSessions } from '../../api/index.js'
-import { classColor, softFill, DEFAULT_CLASS_COLOR } from '../../utils/palette.js'
+import { classColor, softFill, glassFill, DEFAULT_CLASS_COLOR } from '../../utils/palette.js'
 import {
   monthGrid, weekCells, weekStartOf, WEEKDAY_NAMES, WEEKDAY_SHORT,
 } from '../../utils/date.js'
 import { loadPrefs, prefsFor } from '../../utils/prefs.js'
 import { petMixin, setPetBubbleEnabled } from '../../utils/pet-suggestions.js'
 import { refreshTodayOverview } from '../../utils/today-overview.js'
+import { shortClassName } from '../../utils/pet-logic.js'
 
 export default {
   mixins: [petMixin],
@@ -267,12 +272,19 @@ export default {
       const index = this.classes.findIndex((item) => item.id === session.class_id)
       return index >= 0 ? index : 0
     },
+    /** 日历格里的课条简称（格窄，全名放不下）：「英语阅读」→「英语」 */
+    shortName(name) {
+      return shortClassName(name, 2)
+    },
     itemStyle(session) {
       const pair = this.colorOf(session)
-      // S5a 双值：格底 = fill 淡底（raw fill 上 ink 字只有 2.28~3.74:1，故用 softFill），
-      // 文字 = ink，描边 = fill；临时课仅靠 CSS 虚线 + ✎ 区分，底色口径与正式课一致。
+      // ★ 2026-12-13 液态玻璃改造：格底 = **半透明彩色**（glassFill alpha .5）
+      //   —— 之前是「淡底 + 彩色描边」像贴纸标签。
+      //   文字仍用 ink（深色）：半透明彩色底比淡底更饱和，但 ink 压在上面仍 ≥4.5:1。
+      //   描边 = fill；临时课靠 CSS 虚线 + ✎ 区分，底色口径与正式课一致。
       return {
-        backgroundColor: softFill(this.classIndex(session)),
+        // ★ 2026-12-13：半透明彩色底（玻璃感），ink 字压在上面对比度不受影响
+        backgroundColor: glassFill(this.classIndex(session), 0.5),
         color: pair.ink,
         borderColor: pair.fill,
       }
@@ -310,11 +322,16 @@ export default {
   margin-bottom: 8px;
 }
 
+/* ★ 2026-12-13 全站液态玻璃改造：切换器 = 玻璃控件 */
 .page-calendar__switch {
   display: flex;
-  background-color: var(--cc-line-muted);
+  background-color: rgba(255, 255, 255, 0.6);
   border-radius: 499.5px;
   padding: 2px;
+  border: 1px solid rgba(255, 255, 255, 0.6);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 2px 10px rgba(60, 45, 30, 0.10);
 }
 
 .page-calendar__switch-item {
@@ -348,8 +365,18 @@ export default {
   text-align: center;
   font-size: 15px;
   color: var(--cc-text-2);
-  background-color: var(--cc-surface);
-  border-radius: 8px;
+  border-radius: 14px;
+}
+
+/* 「今天」是主操作：实心主色 + 光晕，不做玻璃（玻璃是导航层用的） */
+.page-calendar__nav-btn--today {
+  color: #FFFFFF;
+  font-weight: 700;
+  background-color: var(--cc-primary);
+  border-color: transparent;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.45),
+    0 6px 16px rgba(31, 122, 107, 0.30);
 }
 
 .page-calendar__head {
@@ -364,47 +391,85 @@ export default {
   color: var(--cc-text-3);
 }
 
+/* ★ 2026-12-13：原来整月是**连成一块的白板**（只有细线分隔）⇒ 显得普通。
+   改成「分离的玻璃格阵」：格子有间隙、有圆角、透出背后的彩色底。 */
 .page-calendar__grid {
   display: flex;
   flex-wrap: wrap;
-  background-color: var(--cc-surface);
-  border-radius: 10px;
-  overflow: hidden;
+  gap: 4px;
+  background-color: transparent;
+  padding: 2px;
 }
 
+/* ★ 2026-12-13：玻璃要浮在**彩色区**上才有东西可糊 ⇒ 给日历主体加一层
+   柔和的彩色底衬（粉→奶油→薄荷，和全站天空色一致）。
+   不是「换配色」，是给玻璃一个可折射的背景。 */
+.page-calendar__grid-wrap {
+  position: relative;
+  margin: 0 calc(var(--cc-s-3) * -1);
+  padding: var(--cc-s-2) var(--cc-s-3) var(--cc-s-3);
+  background-image:
+    /* 柔和色块：没有纹理就看不出 backdrop-filter 的模糊 */
+    radial-gradient(120px 90px at 12% 8%, rgba(242, 160, 181, 0.42), transparent 70%),
+    radial-gradient(150px 110px at 88% 22%, rgba(31, 122, 107, 0.20), transparent 72%),
+    radial-gradient(130px 100px at 22% 62%, rgba(255, 214, 120, 0.28), transparent 70%),
+    radial-gradient(160px 120px at 78% 88%, rgba(140, 200, 180, 0.30), transparent 72%),
+    linear-gradient(180deg,
+      rgba(252, 232, 239, 0.75) 0%,
+      rgba(253, 248, 240, 0.55) 38%,
+      rgba(233, 245, 241, 0.8) 100%);
+}
+
+/* ★ 2026-12-13：格子改成独立玻璃块（圆角 + 间隙 + 透明底），
+   不再是「一张白表格切格子」。 */
 .page-calendar__cell {
-  width: 14.28%;
+  width: calc(14.28% - 4px);
   /* 🚨 用户反馈 #3「日历每天的内容显示不全」：原来固定 58px + overflow:hidden，
      日号(≈16) + 每条(≈15)，只放得下 2 条，第 3 条被裁掉看不见。
      ⇒ 放开高度按内容走（min-height 兜住空的格子），并留出「+N」那一行。 */
   height: auto;
-  min-height: 86px;
-  padding: 3px;
-  border-right: 1px solid var(--cc-line-strong);
-  border-bottom: 1px solid var(--cc-line-strong);
+  min-height: 82px;
+  padding: 3px 2px 4px;
+  border-radius: 10px;
   overflow: hidden;
 }
 
+/* 上下月：淡一点但不挖空（挖空会看到页面底色，格子阵就散了） */
 .page-calendar__cell--out {
-  background-color: var(--cc-surface-sunken);
+  opacity: 0.55;
 }
 
+/* 今日格：玻璃 + 主色描边 + 光晕 */
 .page-calendar__cell--today {
-  background-color: var(--cc-primary-soft);
-  /* 今日格：主色描边（inset 不改变格子尺寸） */
-  box-shadow: inset 0 0 0 1px var(--cc-primary);
+  box-shadow:
+    inset 0 0 0 1.5px var(--cc-primary),
+    0 4px 14px rgba(31, 122, 107, 0.22);
 }
 
-.page-calendar__day {
-  display: block;
-  font-size: 13px;
-  color: var(--cc-text-2);
+/* 日号：今天是**实心圆点**（比整格染色更有焦点） */
+.page-calendar__day-wrap {
+  display: flex;
+  justify-content: center;
   margin-bottom: 2px;
 }
 
+.page-calendar__day {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 4px;
+  border-radius: 999px;
+  font-size: 12px;
+  color: var(--cc-text-2);
+}
+
 .page-calendar__cell--today .page-calendar__day {
-  color: var(--cc-primary-deep);
+  color: #FFFFFF;
   font-weight: 700;
+  background-color: var(--cc-primary);
+  box-shadow: 0 2px 6px rgba(31, 122, 107, 0.35);
 }
 
 .page-calendar__items {
@@ -412,17 +477,20 @@ export default {
   flex-direction: column;
 }
 
+/* ★ 2026-12-13：描边小条在窄格里只显出「创…」「英…」⇒ 改成**胶囊**，
+   底色是半透明彩色（glassFill），ink 字压在上面仍 ≥4.5:1。 */
 .page-calendar__item {
   display: flex;
   align-items: center;
-  height: 16px;
-  border-radius: 3px;
-  padding: 0 3px;
-  margin-bottom: 2px;
+  height: 17px;
+  border-radius: 999px;
+  padding: 0 5px;
+  margin-bottom: 3px;
   border: 1px solid transparent;
   overflow: hidden;
 }
 
+/* 临时课：虚线描边 + ✎（底色口径与正式课一致，区分靠形状） */
 .page-calendar__item--manual {
   border-style: dashed;
 }

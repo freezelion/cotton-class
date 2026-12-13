@@ -102,7 +102,7 @@
           class="page-today__card-head"
           role="button"
           tabindex="0"
-          :aria-label="item.session.class_name + ' ' + item.timeText + '，' + item.students.length + ' 人，点开看详情并打卡'"
+          title="点开看详情并打卡"
           @click="onCardTap(item.session)"
           @keydown="onCardKey(item.session, $event)"
         >

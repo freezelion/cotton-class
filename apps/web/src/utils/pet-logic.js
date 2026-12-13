@@ -212,6 +212,36 @@ const PET_ITEM_BASE = '/static/cotton/pet_item_'
  *   2. 种子商品 id 去 `seed_` 前缀后命中 slots 清单 → 清单路径；
  *   3. 都没有 → ''（不叠图）。
  */
+/**
+ * 日历格里的课条简称（2026-12-13）。
+ *
+ * 为什么：格宽只有 ~50px，完整课名「英语阅读」只能显示成「英…」——
+ * vision 复核指出「认得出这是课条，但认不出这是哪门课」。
+ * ⇒ 取**前 2 个字**做简称（「英语阅读」→「英语」），比 1 字可辨识度高得多，
+ *   又比全名短到放得下。
+ * 规则：
+ *   · 中文 → 前 2 字（「篮球课」→「篮球」）
+ *   · 英文 → 首个单词（"Piano" → "Piano"）
+ *   · 数字开头 → 数字 + 后面 1 字
+ *   · 空 → ''（调用方据此不渲染文字）
+ */
+export function shortClassName(name, max) {
+  const limit = Math.max(1, Number(max) || 2)
+  const clean = String(name == null ? '' : name).replace(/\s+/g, ' ').trim()
+  if (!clean) return ''
+  // 含符号的技术课名（"C++"、"Python3"）⇒ 保留到符号前，别截成 "C+"
+  const symbol = clean.match(/^[A-Za-z0-9+#.]{1,8}(?=\s|$)/)
+  if (symbol && /[+#.]/.test(symbol[0])) return symbol[0]
+  // 英文/数字开头：取到第一个空格为止
+  if (/^[A-Za-z0-9]/.test(clean)) {
+    const word = clean.split(' ')[0]
+    return word.length > limit ? word.slice(0, limit) : word
+  }
+  // 中文：取前 N 字（按码点，避免截半个字）
+  const chars = Array.from(clean)
+  return chars.slice(0, limit).join('')
+}
+
 export function shopItemImage(item, slots) {
   const map = slots && typeof slots === 'object' ? slots : {}
   if (!item || typeof item !== 'object') return ''

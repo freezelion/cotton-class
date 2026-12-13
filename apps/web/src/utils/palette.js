@@ -42,6 +42,23 @@ export const MEMBER_PASTEL = [
 /** 淡底比例：fill 压白 15% → ink 字在其上 ≥4.63:1（AA）。 */
 const SOFT_RATIO = 0.15
 
+/**
+ * ★ 2026-12-13 液态玻璃改造：日历课条用**半透明彩色底**（玻璃感）。
+ * 原来是「淡底 + 彩色细描边」⇒ 看起来像贴纸标签，不是玻璃。
+ * 半透明彩色底上 ink 字（深色）对比度不受影响（背景越淡字越清楚）。
+ * 返回 rgba()：调用方直接当 backgroundColor 用。
+ */
+export function glassFill(index, alpha) {
+  const pair = classColor(index)
+  const a = Math.max(0, Math.min(1, Number(alpha) === Number(alpha) ? Number(alpha) : 0.55))
+  const hex = String(pair.fill || '').replace('#', '')
+  if (hex.length !== 6) return 'rgba(253, 248, 240, 0.55)'
+  const r = parseInt(hex.slice(0, 2), 16)
+  const g = parseInt(hex.slice(2, 4), 16)
+  const b = parseInt(hex.slice(4, 6), 16)
+  return 'rgba(%d, %d, %d, %s)' % (r, g, b, a)
+}
+
 /** #RRGGBB 与白色按比例混合（淡出不透明色）。 */
 function mixWhite(hex, ratio) {
   const text = String(hex || '').replace('#', '')

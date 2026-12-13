@@ -117,6 +117,34 @@ page,
   --cc-ease: cubic-bezier(0.32, 0.72, 0, 1);
   --cc-dur-fast: 120ms;
   --cc-dur-base: 200ms;
+
+  /* ── 液态玻璃设计系统（2026-12-13）────────────────
+     网上学习 Apple Liquid Glass 的可实现边界后落地（见 skill: liquid-glass-ui）：
+       · CSS 的 backdrop-filter **做不到折射**（10 个函数无一移动像素）⇒ 网页做的是
+         高质感玻璃拟态 + specular edge（顶部内嵌高光），不吹嘘真折射
+       · 材质三要素 = highlight + shadow + illumination，缺一不可
+       · 纪律：不玻璃叠玻璃；只给**浮在彩色/图片上的面**（导航层/浮层/日历格）
+     下面的数值是本项目的「口味」，改这里等于改全站质感。 */
+
+  /* 透明度档：0.62~0.68 是本项目定值（保文字对比度 ≥4.5:1 的下限） */
+  --cc-glass-tint: rgba(255, 253, 247, 0.66);
+  --cc-glass-tint-strong: rgba(255, 253, 247, 0.78);   /* 玻璃上再放文字时用 */
+  --cc-glass-tint-soft: rgba(255, 253, 247, 0.42);     /* 背景装饰层（不可放正文） */
+
+  /* 模糊 + 饱和（saturate 让背后的彩色更鲜，是玻璃感的一半） */
+  --cc-glass-blur: blur(16px) saturate(1.6);
+  --cc-glass-blur-strong: blur(24px) saturate(1.8);
+
+  /* 描边：玻璃边缘要比实色卡片亮 */
+  --cc-glass-border: rgba(255, 255, 255, 0.55);
+
+  /* ★ specular edge：最亮处在上（0.85 才有「被照亮」的边缘感，0.30 就塌成贴纸） */
+  --cc-glass-edge-top: inset 0 1.5px 0 rgba(255, 255, 255, 0.9);
+  --cc-glass-edge-bottom: inset 0 -1px 0 rgba(255, 255, 255, 0.18);
+
+  /* 抬离页面的投影（比实色卡片的投影更柔更散） */
+  --cc-glass-shadow: 0 8px 28px rgba(60, 45, 30, 0.14), 0 1px 2px rgba(60, 45, 30, 0.06);
+  --cc-glass-shadow-lift: 0 14px 40px rgba(60, 45, 30, 0.18), 0 2px 4px rgba(60, 45, 30, 0.07);
 }
 
 /* 尊重系统减弱动效偏好 */

@@ -132,7 +132,8 @@ def test_calendar_shows_three_items_per_cell():
     c = CALENDAR
     assert "slice(0, 3)" in c
     assert "length > 3" in c
-    assert "min-height: 86px" in c
+    # ★ 2026-12-13 液态玻璃改造：格子改成独立玻璃块（圆角+间隙）⇒ min-height 86→82px
+    assert "min-height: 82px" in c
 
 
 def test_calendar_legend_sticks_to_bottom():

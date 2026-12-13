@@ -25,6 +25,24 @@ view, text, button, input, textarea, scroll-view {
 .u-page {
   min-height: 100vh;
   background-color: var(--cc-bg);
+  /* ★ 2026-12-13 液态玻璃改造的关键前提：
+     **玻璃背后必须有东西**，否则白底 + 白色半透明 = 看不出玻璃（vision 复核：
+     「统计条/底栏的玻璃感看不出来」）。
+     ⇒ 页面底衬加一层极淡的彩色光斑（粉/薄荷/暖黄），让导航层和浮层的
+     backdrop-filter 能透出颜色，玻璃才成立。
+     光斑用 background-image 叠在底色上，不额外占层（不影响性能）。 */
+  /* ⚠️ 光斑位置必须**和玻璃层重叠**，否则玻璃背后没东西可透 =
+     「加了光斑但玻璃感还是看不出来」（vision 复核实测过这个坑）。
+     · 12%~22% 高度 ⇒ 覆盖页面上部的统计条/切换器
+     · 58%~72% 高度 ⇒ 覆盖页面中部的卡片浮层
+     · 88%~100%  ⇒ 覆盖底部导航栏 */
+  background-image:
+    radial-gradient(360px 200px at 18% 16%, rgba(242, 160, 181, 0.34), transparent 70%),
+    radial-gradient(320px 190px at 88% 24%, rgba(140, 200, 180, 0.30), transparent 70%),
+    radial-gradient(380px 260px at 10% 64%, rgba(255, 214, 120, 0.22), transparent 72%),
+    radial-gradient(340px 240px at 92% 66%, rgba(242, 160, 181, 0.24), transparent 72%),
+    radial-gradient(420px 280px at 50% 98%, rgba(140, 200, 180, 0.30), transparent 74%);
+  background-attachment: fixed;
   padding: var(--cc-s-3) var(--cc-s-3)
     calc(var(--cc-s-12) + var(--tab-bar-height, 50px) + env(safe-area-inset-bottom));
 }
@@ -101,9 +119,18 @@ uni-page-body,
 
 /* ── 卡片 ─────────────────────────────────────── */
 .u-card {
+  /* ★ 2026-12-13 全站液态玻璃改造：内容区大卡片**不 blur**（背后是纯奶油底，
+     糊了显脏还掉对比度），但**统一材质语言**：
+       · 暖白「纸面」（比纯白暖一点，和奶油底区分得开）
+       · 顶部 specular edge（1px 白高光）⇒ 有厚度
+       · 极细描边（不是纯白浮在空中）
+     这样「浮层/导航用玻璃、内容区用带高光的纸面卡片」是同一套设计，不是拼贴。 */
   background-color: var(--cc-surface);
   border-radius: var(--cc-r-xl);
-  box-shadow: var(--cc-shadow-card);
+  border: 1px solid rgba(240, 232, 216, 0.9);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    var(--cc-shadow-card);
   padding: var(--cc-s-4);
   margin-bottom: var(--cc-s-3);
 }
@@ -629,22 +656,162 @@ uni-page-body,
 }
 
 /* ============================================================
-   ★ iOS 磨砂玻璃（用户 2026-12-12 问「整体界面是不是用 iPhone 那种磨砂玻璃更美观」）
-   做法与取舍：
-     · 渐进增强：@supports 才开 blur，不支持（老微信/部分安卓）自动退回实色半透明
-     · 只给**浮在图片/彩色区上**的面用（棉棉气泡、课次弹窗、庆祝浮层）：
-       纯奶油底上 blur 后面没东西可糊，只会显得脏
-     · alpha 保守（0.62）以保住文字对比度（contrast 门禁会查）
+   ★ 液态玻璃设计系统（2026-12-13 全站视觉改造）
+   依据：网上学习 Apple Liquid Glass 后的可实现边界（skill: liquid-glass-ui）
+     · CSS 的 backdrop-filter **做不到折射**（10 个函数无一移动像素）
+       ⇒ 网页端做的是「高质感玻璃拟态 + specular edge」，不吹嘘真折射
+     · 材质三要素 = highlight + shadow + illumination，缺一不可
+     · 纪律：① 不玻璃叠玻璃 ② 只给**浮在图片/彩色区上**的面
+       （导航层 / 浮层 / 日历格）—— 纯奶油底大卡片不糊（糊了显脏且掉对比度）
    ============================================================ */
+
+/* 基类：默认实色半透明（不支持 backdrop-filter 时就是它） */
 .u-glass {
-  background-color: rgba(255, 253, 247, 0.92);
+  background-color: var(--cc-glass-tint-strong);
+  border: 1px solid var(--cc-glass-border);
+  box-shadow: var(--cc-glass-edge-top), var(--cc-glass-edge-bottom), var(--cc-glass-shadow);
 }
 
-@supports ((backdrop-filter: blur(14px)) or (-webkit-backdrop-filter: blur(14px))) {
+@supports ((backdrop-filter: blur(16px)) or (-webkit-backdrop-filter: blur(16px))) {
   .u-glass {
-    background-color: rgba(255, 253, 247, 0.66);
-    backdrop-filter: blur(14px) saturate(1.25);
-    -webkit-backdrop-filter: blur(14px) saturate(1.25);
+    background-color: var(--cc-glass-tint);
+    backdrop-filter: var(--cc-glass-blur);
+    -webkit-backdrop-filter: var(--cc-glass-blur);
+  }
+}
+
+/* ── 变体 1：导航层（底部 tab / 顶部条）─────────────────
+   导航层是玻璃最有效的位置（Apple 自己的规范） */
+.u-glass--nav {
+  background-color: rgba(255, 253, 247, 0.82);
+  border: 0;
+  box-shadow: 0 -1px 0 rgba(255, 255, 255, 0.6), 0 -8px 24px rgba(60, 45, 30, 0.10);
+}
+
+@supports ((backdrop-filter: blur(20px)) or (-webkit-backdrop-filter: blur(20px))) {
+  .u-glass--nav {
+    background-color: rgba(255, 253, 247, 0.62);
+    backdrop-filter: var(--cc-glass-blur-strong);
+    -webkit-backdrop-filter: var(--cc-glass-blur-strong);
+  }
+}
+
+/* ── 变体 1b：原生 tabBar 玻璃化（2026-12-13）─────────
+   uni-app H5 的 tabBar 是普通 DOM（.uni-tabbar，position:fixed），
+   ⇒ 可以直接给它玻璃底 + 顶部高光。小程序端没有这个类名，样式自动不生效。 */
+@supports ((backdrop-filter: blur(20px)) or (-webkit-backdrop-filter: blur(20px))) {
+  .uni-tabbar {
+    /* ★ 2026-12-13：白层压到 0.40 + 强模糊 ⇒ 底下的薄荷色光斑能透上来
+       （vision 复核：之前 0.66 太白，底栏看着是实色面板不像玻璃）。 */
+    background-color: rgba(255, 253, 247, 0.40) !important;
+    /* ⚠️ 滤镜必须也带 !important：uni-app 内置的 .uni-tabbar 样式在后面，
+       会把 backdrop-filter 覆盖成 none（背景色带 !important 才活下来）。 */
+    backdrop-filter: var(--cc-glass-blur-strong) !important;
+    -webkit-backdrop-filter: var(--cc-glass-blur-strong) !important;
+    /* 顶部高光加强（vision：底栏缺边缘高光 ⇒ 不像玻璃） */
+    box-shadow:
+      inset 0 1.5px 0 rgba(255, 255, 255, 0.95),
+      inset 0 0 0 1px rgba(255, 255, 255, 0.35),
+      0 -6px 20px rgba(60, 45, 30, 0.10) !important;
+  }
+}
+
+/* 底栏后面的彩色带：让 tabBar 的玻璃有东西可透（H5 才存在这个 DOM） */
+.uni-tabbar-bottom::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 160px;
+  z-index: -1;
+  pointer-events: none;
+  background-image: linear-gradient(180deg,
+    rgba(255, 253, 247, 0) 0%,
+    rgba(242, 160, 181, 0.34) 40%,
+    rgba(140, 200, 180, 0.46) 100%);
+}
+
+.uni-tabbar-bottom {
+  position: fixed;
+}
+
+/* 不支持 backdrop-filter 时也至少给顶部高光（材质语言一致） */
+.uni-tabbar {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.85),
+    0 -4px 14px rgba(60, 45, 30, 0.08) !important;
+}
+
+/* ── 变体 2：浮层（气泡 / 庆祝 / 弹层内容区）────────── */
+.u-glass--float {
+  background-color: rgba(255, 253, 247, 0.78);
+}
+
+@supports ((backdrop-filter: blur(16px)) or (-webkit-backdrop-filter: blur(16px))) {
+  .u-glass--float {
+    background-color: rgba(255, 253, 247, 0.62);
+    backdrop-filter: var(--cc-glass-blur);
+    -webkit-backdrop-filter: var(--cc-glass-blur);
+  }
+}
+
+/* ── 变体 3：控件（切换器 / 导航按钮 / 芯片）──────────
+   小面积玻璃 + 明显 specular edge = 「按下去是实体按钮」 */
+.u-glass--control {
+  background-color: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.62);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.22),
+    0 2px 8px rgba(60, 45, 30, 0.10);
+}
+
+@supports ((backdrop-filter: blur(12px)) or (-webkit-backdrop-filter: blur(12px))) {
+  .u-glass--control {
+    background-color: rgba(255, 255, 255, 0.56);
+    backdrop-filter: blur(12px) saturate(1.5);
+    -webkit-backdrop-filter: blur(12px) saturate(1.5);
+  }
+}
+
+/* ── 变体 4：日历格（在彩色渐变底上，格子才有得糊）─────
+   格子是「格网」不是「卡」：圆角小、描边弱、阴影几乎不要（否则整月像一堆药丸） */
+.u-glass--cell {
+  background-color: rgba(255, 255, 255, 0.78);
+  border: 0;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.7);
+}
+
+@supports ((backdrop-filter: blur(10px)) or (-webkit-backdrop-filter: blur(10px))) {
+  .u-glass--cell {
+    /* ★ 白层再低一点（0.58→0.46），玻璃才透得出后面的彩色；
+       文字对比度由「日号/课条自带底色」保证，不依赖格子底。 */
+    background-color: rgba(255, 255, 255, 0.46);
+    backdrop-filter: blur(14px) saturate(1.75);
+    -webkit-backdrop-filter: blur(14px) saturate(1.75);
+  }
+}
+
+/* 玻璃格的 specular edge：顶部亮边（让每格有「厚度」） */
+.u-glass--cell {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.85),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.55);
+}
+
+/* ★ 无障碍：系统要求减少透明度 ⇒ 玻璃**退回不透明**（不是「更透明」）
+   这是 Liquid Glass 最大的可访问性风险（Apple 自己都标注了）。 */
+@media (prefers-reduced-transparency: reduce) {
+  .u-glass,
+  .u-glass--nav,
+  .u-glass--float,
+  .u-glass--control,
+  .u-glass--cell {
+    background-color: var(--cc-surface);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    box-shadow: var(--cc-shadow-card);
   }
 }
 

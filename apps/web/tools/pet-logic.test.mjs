@@ -12,6 +12,7 @@ import assert from 'node:assert/strict'
 
 import {
   BIRTH_COST,
+  shortClassName,
   BUBBLE_INTERVAL_MS,
   DISMISSED_LIMIT,
   addDismissed,
@@ -366,4 +367,23 @@ test('叠图分层：只取穿戴中的件，bg 槽排最底（背景垫底，�
   assert.deepEqual(layers.map((x) => x.slot), ['bg', 'hat'])
   assert.deepEqual(layers.map((x) => x.id), ['seed_bg_meadow', 'seed_hat_crown'])
   assert.deepEqual(equippedLayers(null), [])
+})
+
+test('★ 日历课条简称：中文取前 2 字，英文取首词，技术课名不截符号', () => {
+  // 中文：格窄放不下全名 ⇒ 取前 2 字（比 1 字可辨识度高）
+  assert.equal(shortClassName('英语阅读'), '英语')
+  assert.equal(shortClassName('钢琴课'), '钢琴')
+  assert.equal(shortClassName('篮球课'), '篮球')
+  assert.equal(shortClassName('临时课'), '临时')
+  // 英文：取首词（仍受 2 字上限约束）
+  assert.equal(shortClassName('Piano Class'), 'Pi')
+  assert.equal(shortClassName('Piano'), 'Pi')
+  assert.equal(shortClassName('Piano', 5), 'Piano')
+  // 技术课名：不能截成 "C+"
+  assert.equal(shortClassName('C++'), 'C++')
+  assert.equal(shortClassName('C++ 编程'), 'C++')
+  // 边界
+  assert.equal(shortClassName(''), '')
+  assert.equal(shortClassName(null), '')
+  assert.equal(shortClassName('  英语  阅读 '), '英语')
 })
