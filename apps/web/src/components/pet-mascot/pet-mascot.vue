@@ -10,7 +10,7 @@
       aria-live="polite"
     >
       <view class="cc-pet__bubble-card">
-        <view class="cc-pet__bubble-text">{{ displayBubble }}</view>
+        <view class="cc-pet__bubble-text" aria-live="polite">{{ displayBubble }}</view>
         <view
           v-if="badge > 0"
           class="cc-pet__badge"
