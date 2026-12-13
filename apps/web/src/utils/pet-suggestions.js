@@ -25,6 +25,8 @@ export const PET_STORAGE_KEY = 'cotton_pet_v1'
 export const DAILY_SAY_KEY = 'cotton_pet_daily_say'
 /** 气泡无人操作自动收回：8s。§0.5.2：渲染即消费——冒出来那一刻就按 kind 标 shown。 */
 export const BUBBLE_AUTO_HIDE_MS = 8000
+/** ★ 2026-12-13 多时机说话：气泡收回后，隔这么久在页面内自动再说一句。 */
+export const REPEAT_SAY_MS = 150000  // 2.5 分钟
 const GREET_MS = 600
 const PET_MS = 500
 
@@ -67,6 +69,16 @@ export const petState = reactive({
 let fetchPromise = null
 let hideTimer = 0
 let moodTimer = 0
+let repeatTimer = 0       // ★ 气泡收回后的定时再冒
+let pageVisible = false   // ★ 只在页面前台时定时再冒（省电/不打扰）
+
+/** 取消定时再冒（切到后台、手动点击时）。 */
+function clearRepeatTimer() {
+  if (repeatTimer) {
+    clearTimeout(repeatTimer)
+    repeatTimer = 0
+  }
+}
 
 /** 服务端真实返回是 `{ok,items,limit}`；item 的稳定键是 kind（不是 id）。 */
 function normalizeItems(raw) {
@@ -90,6 +102,20 @@ function remainingCount() {
   return petState.items.filter((item) => !dismissed.has(item.kind)).length
 }
 
+/** ★ 定时再冒的前台守卫：到点重新拉一句招呼语并冒出（有 token + 页面前台才冒）。 */
+function scheduleRepeatSay() {
+  clearRepeatTimer()
+  if (!pageVisible || !readSessionToken()) return
+  repeatTimer = setTimeout(() => {
+    repeatTimer = 0
+    if (!pageVisible || petState.active || !readSessionToken()) return
+    // 复用同一条 sayText 通道；force=true 跳过 45s 冷却（定时本来就该说）
+    loadPetSaying({ force: true }).then(() => {
+      if (pageVisible && !petState.active) applyPetBubble(nowMs(), true)
+    })
+  }, REPEAT_SAY_MS)
+}
+
 /** 自动收回：只清气泡；shown / dismissed 已在渲染那一刻记过，收不收回都不重复消费。 */
 export function hidePetBubble() {
   if (hideTimer) {
@@ -98,15 +124,21 @@ export function hidePetBubble() {
   }
   petState.active = null
   petState.bubble = ''
+  // ★ 2026-12-13 多时机说话：收回后挂定时，隔 2.5 分钟再说一句（前台才生效）
+  scheduleRepeatSay()
 }
 
 /** 每次切页都调一次；当前气泡还没收回时不重排、不重置 8s 计时。 */
-export function applyPetBubble(now) {
+export function applyPetBubble(now, force) {
   const at = typeof now === 'number' ? now : nowMs()
   if (petState.bubbleEnabled === false) {
     petState.bubble = ''
     return
   }
+  // ★ force=手动点/定时再冒：先取消待触发的定时，避免刚说完又排一个
+  if (force) clearRepeatTimer()
+  // 手动触发时若已有气泡在显示：不打断，避免一句话被另一句盖掉
+  if (force && petState.active) return
   // ★ S2：每天首次进主界面的 daily 播报基于真实数据，优先于建议卡冒出来。
   //   走的还是同一条招呼语通道（sayText → bubble），不新建第二个气泡。
   if (petState.dailyFirst && petState.sayText) {
@@ -125,8 +157,9 @@ export function applyPetBubble(now) {
   const pick = pickSuggestion(petState.items, petState.state, at)
   petState.badge = Math.max(0, remainingCount() - 1)
   // ★ 没有建议可冒时，用 LLM 招呼语兜底（同样 8s 自动收回、同样吃冷却）。
+  //   force（手动点/定时再冒）跳过 45s 冷却 —— 用户主动要听就不该被节流挡住。
   if (!pick && petState.sayText &&
-      at - (Number(petState.state.lastBubbleAt) || 0) >= SAY_GAP_MS) {
+      (force || at - (Number(petState.state.lastBubbleAt) || 0) >= SAY_GAP_MS)) {
     const saying = petState.sayText
     petState.sayText = ''
     petState.active = { kind: 'say', text: saying }
@@ -152,6 +185,27 @@ export function applyPetBubble(now) {
   writePetState()
   if (hideTimer) clearTimeout(hideTimer)
   hideTimer = setTimeout(hidePetBubble, BUBBLE_AUTO_HIDE_MS)
+}
+
+/**
+ * ★ 2026-12-13 多时机说话：用户主动点绵棉 → 立刻说一句（跳过 45s 冷却）。
+ * 复用同一条 sayText 通道 + 同一个气泡；失败静默。
+ */
+export function sayNow() {
+  clearRepeatTimer()
+  if (!readSessionToken() || petState.bubbleEnabled === false) return Promise.resolve()
+  return loadPetSaying({ force: true }).then(() => {
+    // 手动点：即使有建议气泡在显示也换成招呼语（用户此刻要的是「棉棉说话」）
+    if (!petState.sayText) return
+    const saying = petState.sayText
+    petState.sayText = ''
+    petState.active = { kind: 'say', text: saying }
+    petState.bubble = saying
+    petState.state.lastBubbleAt = nowMs()
+    writePetState()
+    if (hideTimer) clearTimeout(hideTimer)
+    hideTimer = setTimeout(hidePetBubble, BUBBLE_AUTO_HIDE_MS)
+  })
 }
 
 /** GET /api/suggestions：模块级 flag 保证一次会话只请求一次。 */
@@ -231,23 +285,25 @@ export function readSayText(res) {
   return String(((res && res.data && res.data.text) || (res && res.text) || '')).trim()
 }
 
-export function loadPetSaying() {
+export function loadPetSaying(opts) {
   if (!readSessionToken()) return Promise.resolve()
+  const force = !!(opts && opts.force)
   const first = isFirstToday()
   // 每天首次进主界面：daily 播报（事实由后端查真实数据，文案可来自 LLM）；
   // 其余时候仍走原来的随机招呼语。**同一个 sayText 通道**，不新建第二个。
-  return apiPetSay(first ? 'daily' : undefined)
+  // force（手动点/定时再冒）：拉随机招呼语，不写 daily key、不抢占 daily 播报。
+  return apiPetSay(force ? undefined : (first ? 'daily' : undefined))
     .then((res) => {
       const t = readSayText(res)
       if (t) {
         petState.sayText = t
-        if (first) petState.dailyFirst = true
+        if (first && !force) petState.dailyFirst = true
       }
-      if (first) markDailyShown()
+      if (first && !force) markDailyShown()
     })
     .catch(() => {
       // 招呼语失败：静默，主链路零感知
-      if (first) markDailyShown()
+      if (first && !force) markDailyShown()
     })
 }
 
@@ -333,6 +389,15 @@ export function reactPet(kind) {
  * P1 起 onPetOpen 在「打招呼」反馈之外还会 navigateTo 统一 AI 对话页。
  */
 export const petMixin = {
+  onHide() {
+    // 页面切后台：停掉定时再冒（mixin 生命周期由 uni-app 合并到页面）
+    pageVisible = false
+    clearRepeatTimer()
+  },
+  onUnload() {
+    pageVisible = false
+    clearRepeatTimer()
+  },
   computed: {
     petMood() { return petState.mood },
     // ★ 2026-12-13：阶段透传给 mascot ⇒ 主界面圆形棉棉按成长阶段显示形象
@@ -341,7 +406,17 @@ export const petMixin = {
     petBadge() { return petState.badge },
   },
   methods: {
-    onPetPageShow() { return loadPetBubble() },
+    onPetPageShow() {
+      pageVisible = true
+      // ★ 每次进页面都尝试说话（多时机组合之一）；daily 只首播由模块内去重。
+      //   ensureSuggestions 单例保证建议只拉一次，sayText 每次重拉。
+      return loadPetBubble()
+    },
+    onPetPageHide() {
+      // 切到后台：停掉定时再冒，省电也不打扰
+      pageVisible = false
+      clearRepeatTimer()
+    },
     /** P1：棉棉短按 → 统一 AI 对话页；跳转失败静默（不用 <text>，不改组件）。 */
     onPetOpen() {
       reactPet('greet')

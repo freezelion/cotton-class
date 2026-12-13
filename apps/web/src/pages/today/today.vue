@@ -330,6 +330,8 @@ export default {
   },
   onUnload() {
     uni.$off('cotton:open-first-pending', this.onOpenFirstPending)
+    // 定时再冒随页面卸载停掉（mixin 的 onUnload 被本页覆盖，手动补）
+    if (this.onPetPageHide) this.onPetPageHide()
   },
   computed: {
     /** 本周 7 天概览（清单#3）：格子=日名+节数，今天高亮，过去淡显。 */
