@@ -3,7 +3,12 @@
     {
       "path": "pages/login/login",
       "style": {
-        "navigationBarTitleText": "棉花-辅导班管理"
+        "navigationStyle": "custom",
+        "navigationBarTitleText": "棉花-辅导班管理",
+        "_comment": "★ 2026-12-13 清单#2：login 是首屏 entry 页，uni-app H5 对它不认 navigationStyle:custom（实测导航条仍渲染 44px，和 hero 大标题重复）⇒ 再加 H5 专用开关",
+        "h5": {
+          "titleNView": false
+        }
       }
     },
     {
@@ -21,24 +26,28 @@
     {
       "path": "pages/whoami/whoami",
       "style": {
+        "navigationStyle": "custom",
         "navigationBarTitleText": "我是谁"
       }
     },
     {
       "path": "pages/today/today",
       "style": {
+        "navigationStyle": "custom",
         "navigationBarTitleText": "今天"
       }
     },
     {
       "path": "pages/calendar/calendar",
       "style": {
+        "navigationStyle": "custom",
         "navigationBarTitleText": "日历"
       }
     },
     {
       "path": "pages/classes/classes",
       "style": {
+        "navigationStyle": "custom",
         "navigationBarTitleText": "班级"
       }
     },
@@ -60,6 +69,7 @@
     {
       "path": "pages/me/me",
       "style": {
+        "navigationStyle": "custom",
         "navigationBarTitleText": "我的"
       }
     }

@@ -54,7 +54,12 @@ uni-page-body,
   align-items: center;
   /* 吃掉 u-page 的内边距 → 满宽天空 */
   margin: calc(var(--cc-s-3) * -1) calc(var(--cc-s-3) * -1) var(--cc-s-4);
-  padding: var(--cc-s-5) var(--cc-s-3) var(--cc-s-6);
+  /* ★ 2026-12-13（清单 #2）：4 个 tab + 登录页改为自绘页头（navigationStyle: custom），
+     原生导航条的页名和这里的 hero 大字是同一个词 ⇒ 重复。
+     隐藏后省回 44px，且天空渐变顶到屏幕边。
+     ⚠️ 必须补状态栏高度：H5 下 --status-bar-height = 0，小程序端是真实高度，
+     不补的话标题会被状态栏压住（双端都要过）。 */
+  padding: calc(var(--cc-s-5) + var(--status-bar-height, 0px)) var(--cc-s-3) var(--cc-s-6);
   background-image: linear-gradient(180deg, var(--cc-sky-1) 0%, var(--cc-sky-2) 45%, var(--cc-sky-3) 100%);
 }
 
