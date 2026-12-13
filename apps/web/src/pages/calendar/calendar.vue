@@ -62,12 +62,22 @@
             v-for="session in visibleOf(cell.date)"
             :key="session.id"
             class="page-calendar__item"
-            :class="{ 'page-calendar__item--manual': session.source === 'manual' }"
+            :class="{
+              'page-calendar__item--manual': session.source === 'manual',
+              'page-calendar__item--none': checkState(session).state === 'none',
+              'page-calendar__item--partial': checkState(session).state === 'partial'
+            }"
             :style="itemStyle(session)"
             @click="openSession(session)"
           >
             <text class="page-calendar__item-text">{{ shortName(session.class_name) }}</text>
             <text v-if="session.source === 'manual'" class="page-calendar__item-pen">✎</text>
+            <!-- ★ 2026-12-13：打卡状态角标（形状+颜色双编码，不靠文字说明） -->
+            <text
+              v-if="checkBadge(session)"
+              class="page-calendar__item-state"
+              :class="'page-calendar__item-state--' + checkState(session).state"
+            >{{ checkBadge(session) }}</text>
           </view>
           <view
             v-if="sessionsOf(cell.date).length > 3"
@@ -143,6 +153,8 @@ import { loadPrefs, prefsFor } from '../../utils/prefs.js'
 import { petMixin, setPetBubbleEnabled } from '../../utils/pet-suggestions.js'
 import { refreshTodayOverview } from '../../utils/today-overview.js'
 import { shortClassName } from '../../utils/pet-logic.js'
+import { expectedStudents } from '../../utils/attendees.js'
+import { checkinState, checkinBadge } from '../../utils/calendar-checkin.js'
 
 export default {
   mixins: [petMixin],
@@ -275,6 +287,22 @@ export default {
     /** 日历格里的课条简称（格窄，全名放不下）：「英语阅读」→「英语」 */
     shortName(name) {
       return shortClassName(name, 2)
+    },
+    /** 今天的日期文本（本地时区 YYYY-MM-DD）—— 判断"这节课该不该显示没打卡" */
+    todayText() {
+      const d = new Date()
+      const pad = (n) => (n < 10 ? '0' + n : '' + n)
+      return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate())
+    },
+    /** 这节课的打卡状态（all/partial/none/future）—— 复用今天的应到人口径 */
+    checkState(session) {
+      const expected = expectedStudents(session)
+      const enriched = Object.assign({}, session, { expected_students: expected })
+      return checkinState(enriched, this.todayText)
+    },
+    /** 状态角标文案（'未'/'半'；已全打或未来课不显示） */
+    checkBadge(session) {
+      return checkinBadge(this.checkState(session).state)
     },
     itemStyle(session) {
       const pair = this.colorOf(session)
@@ -511,6 +539,43 @@ export default {
   transform: scale(0.92);
   transform-origin: top right;
   pointer-events: none;
+}
+
+/* ── 打卡状态角标（2026-12-13）────────────────────────
+   形状 + 颜色**双编码**（记忆里的纪律：不靠文字说明）：
+     · 未打卡 none    → 红点（空心圆）+ 课条左侧红边
+     · 打了部分 partial → 半实心橙点
+     · 全打了 all / 未来 future → 不显示角标
+   角标在课条**左端**，✎ 在右端 ⇒ 两个标记不打架。 */
+.page-calendar__item-state {
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  margin-right: 4px;
+  border-radius: 50%;
+  background-color: transparent;
+  pointer-events: none;
+}
+
+/* 未打卡：空心红圈（形状 = 空心） */
+.page-calendar__item-state--none {
+  border: 1.5px solid #C0392B;
+  background-color: rgba(192, 57, 43, 0.14);
+}
+
+/* 部分打卡：半实心橙点（形状 = 填充） */
+.page-calendar__item-state--partial {
+  background-color: #D98324;
+  border: 1.5px solid rgba(255, 255, 255, 0.85);
+}
+
+/* 课条本身也带一点状态边（形状 + 颜色双保险） */
+.page-calendar__item--none {
+  border-color: rgba(192, 57, 43, 0.55);
+}
+
+.page-calendar__item--partial {
+  border-color: rgba(217, 131, 36, 0.5);
 }
 
 .page-calendar__item-text {

@@ -703,11 +703,14 @@ uni-page-body,
   .uni-tabbar {
     /* ★ 2026-12-13：白层压到 0.40 + 强模糊 ⇒ 底下的薄荷色光斑能透上来
        （vision 复核：之前 0.66 太白，底栏看着是实色面板不像玻璃）。 */
-    background-color: rgba(255, 253, 247, 0.40) !important;
+    /* ★ 2026-12-13「有色玻璃」：不是纯白，而是带主色 tint 的玻璃 ——
+       背后是纯内容区时，白玻璃看不出；有色玻璃靠**自身的色相**就能读出玻璃层。
+       vision 复核后采用：0.38 的低 alpha + 薄荷青 tint + 18px 强模糊。 */
+    background-color: rgba(226, 243, 237, 0.38) !important;
     /* ⚠️ 滤镜必须也带 !important：uni-app 内置的 .uni-tabbar 样式在后面，
        会把 backdrop-filter 覆盖成 none（背景色带 !important 才活下来）。 */
-    backdrop-filter: var(--cc-glass-blur-strong) !important;
-    -webkit-backdrop-filter: var(--cc-glass-blur-strong) !important;
+    backdrop-filter: blur(18px) saturate(1.9) !important;
+    -webkit-backdrop-filter: blur(18px) saturate(1.9) !important;
     /* 顶部高光加强（vision：底栏缺边缘高光 ⇒ 不像玻璃） */
     box-shadow:
       inset 0 1.5px 0 rgba(255, 255, 255, 0.95),
