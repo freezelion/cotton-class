@@ -557,18 +557,12 @@ export default {
    它与左侧 inset 色条重复编码同一状态，且占掉班名 11px。
    状态改为「粗细 + 颜色」双编码，见下面 --none / --partial 的 inset 条。 */
 
-/* 课条状态边用 inset box-shadow（不是 border-color）：
-   ⚠️ itemStyle() 给了内联 borderColor（班级色），内联样式优先级高于类 ⇒
-   之前写 border-color 会被班级色盖掉。box-shadow 不受影响。 */
-.page-calendar__item--none {
-  /* 全未打 = **粗**红条（粗细即严重度，不占横向空间） */
-  box-shadow: inset 4px 0 0 rgba(192, 57, 43, 0.9);
-}
-
-.page-calendar__item--partial {
-  /* 部分打 = **细**橙条（比红条细 ⇒ 形状差异，色弱也能分） */
-  box-shadow: inset 2px 0 0 rgba(217, 131, 36, 0.85);
-}
+/* ★ 2026-12-13 review：月视图课条上的状态标记全部去掉。
+   原用 inset 4px 红条（未打卡）/ 2px 橙条（部分打），但 vision 复核
+   「每门课文字前都有红色月牙、紧贴文字」—— 小圆角也仍是弧形条，观感差。
+   状态信息不丢：今天页课程卡有打卡按钮、顶部统计条有「N 节没打卡」、
+   课条 aria-label 也读得出；月视图只负责「哪天有什么课」，保持干净。
+   （--none / --partial 类保留给 aria 计算，不再有视觉样式。） */
 
 .page-calendar__item-text {
   /* ⚠️ 日历格窄，中文课程名放不下曾被压到 10px（低于可读底线）。

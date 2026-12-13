@@ -95,9 +95,16 @@ export default {
 .cc-overview {
   display: flex;
   align-items: center;
-  width: 100%;
+  /* ★ 2026-12-13 review（用户「今天那一行有些过于宽了」）：
+     原来 width:100% 全宽 366px、只有三项数据 ⇒ 横向拉得很空。
+     收紧到内容宽居中（最多 300px），不再通栏。 */
+  width: fit-content;
+  max-width: 300px;
+  min-width: 0;
   box-sizing: border-box;
-  min-height: 52px;
+  min-height: 46px;
+  margin-left: auto;
+  margin-right: auto;
   margin-bottom: var(--cc-s-3);
   padding: var(--cc-s-1) var(--cc-s-2);
   border-radius: var(--cc-r-lg);

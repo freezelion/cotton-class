@@ -429,7 +429,9 @@ export default {
 .cc-pet__bubble {
   position: absolute;
   top: 50%;
-  right: 68px;
+  /* ★ 2026-12-13 review：原 right:68 + max-width:346px 撑到日期胶囊上 ⇒ 叠压。
+     收紧上限到 240px，右缘对齐宠物左缘（right:66px），和日期之间留白。 */
+  right: 58px;
   z-index: 2;
   transform: translateY(-50%);
   pointer-events: none;
@@ -442,14 +444,15 @@ export default {
   gap: var(--cc-s-2);
   /* ★ 2026-12-13：116px 太窄 ⇒ 文字频繁被截断。放宽到 44px 边距，
      文字多时可以占 2~3 行（见 .cc-pet__bubble-text 的 line-clamp）。 */
-  max-width: calc(100vw - 44px);
-  padding: var(--cc-s-2) var(--cc-s-3);
-  border: 1px solid var(--cc-line);
-  border-radius: var(--cc-r-md);
-  /* ★ 磨砂玻璃（2026-12-12）：棉棉气泡浮在彩色背景上，玻璃质感最出效果；
-     不支持 backdrop-filter 时退回实色（见下面的 @supports） */
-  background-color: rgba(255, 253, 247, 0.92);
-  box-shadow: var(--cc-shadow-card);
+  /* ★ 2026-12-13 review（用户「对话窗口有个白色大背景」）：
+     去掉原来的近白磨砂大卡 + 阴影 + 描边 —— 和日期胶囊叠在一起像多余白块。
+     改成单层薄荷绿软底：小、贴合文案、和页面青绿主色一致。 */
+  max-width: 240px;
+  padding: var(--cc-s-1) var(--cc-s-2);
+  border: 1px solid rgba(31, 122, 107, 0.28);
+  border-radius: var(--cc-r-lg);
+  background-color: rgba(232, 246, 242, 0.96);
+  box-shadow: 0 2px 8px rgba(31, 122, 107, 0.10);
   transform-origin: right center;
   animation: cc-pet-bubble-in 220ms var(--cc-ease) both;
 }
@@ -462,9 +465,10 @@ export default {
   width: 10px;
   height: 10px;
   transform: translateY(-50%) rotate(45deg);
-  background-color: var(--cc-surface);
-  border-top: 1px solid var(--cc-line);
-  border-right: 1px solid var(--cc-line);
+  /* 尾巴和气泡主体同色 ⇒ 无缝，不再是贴上去的白色菱形 */
+  background-color: rgba(232, 246, 242, 0.96);
+  border-top: 1px solid rgba(31, 122, 107, 0.28);
+  border-right: 1px solid rgba(31, 122, 107, 0.28);
 }
 
 .cc-pet__bubble--out .cc-pet__bubble-card {
@@ -600,10 +604,3 @@ export default {
 </style>
 
 /* ★ 磨砂玻璃：棉棉气泡（浮在草地/天空背景上） */
-@supports ((backdrop-filter: blur(14px)) or (-webkit-backdrop-filter: blur(14px))) {
-  .cc-pet__bubble-card {
-    background-color: rgba(255, 253, 247, 0.66);
-    backdrop-filter: blur(14px) saturate(1.25);
-    -webkit-backdrop-filter: blur(14px) saturate(1.25);
-  }
-}
