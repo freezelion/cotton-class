@@ -148,7 +148,7 @@
 
 <script>
 import { apiGetSettings, apiListClasses, apiListSessions } from '../../api/index.js'
-import { classColor, softFill, glassFill, DEFAULT_CLASS_COLOR } from '../../utils/palette.js'
+import { classColor, softFill, DEFAULT_CLASS_COLOR } from '../../utils/palette.js'
 import {
   monthGrid, weekCells, weekStartOf, WEEKDAY_NAMES, WEEKDAY_SHORT,
 } from '../../utils/date.js'
@@ -313,13 +313,13 @@ export default {
     },
     itemStyle(session) {
       const pair = this.colorOf(session)
-      // ★ 2026-12-13 液态玻璃改造：格底 = **半透明彩色**（glassFill alpha .5）
-      //   —— 之前是「淡底 + 彩色描边」像贴纸标签。
-      //   文字仍用 ink（深色）：半透明彩色底比淡底更饱和，但 ink 压在上面仍 ≥4.5:1。
-      //   描边 = fill；临时课靠 CSS 虚线 + ✎ 区分，底色口径与正式课一致。
+      // ★ 2026-12-13（用户「日历每节课的设计不好看」+ 已否定玻璃方向）：
+      //   这是全站最后一处液态玻璃残留 —— 半透明彩底(glassFill .5) + 彩色描边。
+      //   现在全站已回归「干净纸面」（班级卡/统计条/日历格都是实色淡底+细边），
+      //   课条还留着玻璃感 ⇒ 不协调。改成同一套语言：**淡底色块 + 细边 + ink 字**。
+      //   颜色仍是班级色，编码不丢；内联 borderColor 保留（班级色是数据真相）。
       return {
-        // ★ 2026-12-13：半透明彩色底（玻璃感），ink 字压在上面对比度不受影响
-        backgroundColor: glassFill(this.classIndex(session), 0.5),
+        backgroundColor: softFill(this.classIndex(session)),
         color: pair.ink,
         borderColor: pair.fill,
       }
@@ -515,7 +515,7 @@ export default {
 }
 
 /* ★ 2026-12-13：描边小条在窄格里只显出「创…」「英…」⇒ 改成**胶囊**，
-   底色是半透明彩色（glassFill），ink 字压在上面仍 ≥4.5:1。 */
+   底色是班级淡色（softFill），ink 字压在上面 ≥4.5:1。 */
 .page-calendar__item {
   display: flex;
   align-items: center;
@@ -672,7 +672,12 @@ export default {
   position: sticky;
   bottom: calc(50px + env(safe-area-inset-bottom));
   z-index: 5;
-  padding: 4px var(--cc-s-3);
+  /* ★ 2026-12-13（清单#8 用户「可以，但也希望贴底」）：
+     保留贴底（这是 12-11 用户明确要的），但把外层上下 padding 4px 去掉，
+     整条从 32px 压到 24px ⇒ 少遮一行格子上沿 8px。
+     顶部分隔线让「悬浮贴在格子上」有明确边界，不糊成一片。 */
+  padding: 0 var(--cc-s-3);
+  border-top: 1px solid var(--cc-line);
   background-color: var(--cc-bg);
 }
 
