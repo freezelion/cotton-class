@@ -13,7 +13,15 @@
 #   · 每步读回验证，rc≠0 立即停
 set -euo pipefail
 
-VPS="${VPS:-ubuntu@[源站IP已脱敏]}"
+# ★ 2026-12-13 安全审计处置项 #2：源站 IP/SSH 用户名属于内部信息，不写进公开仓库。
+#   部署目标从仓库外 ~/.cotton-class/deploy.env 读取（600），或显式 export VPS=... 覆盖。
+#   没有配置就明确报错，而不是回退到某个写死的地址。
+DEPLOY_ENV_FILE="${COTTON_DEPLOY_ENV:-$HOME/.cotton-class/deploy.env}"
+if [ -f "$DEPLOY_ENV_FILE" ]; then
+  # shellcheck disable=SC1090
+  . "$DEPLOY_ENV_FILE"
+fi
+: "${VPS:?请先配置部署目标：在 ~/.cotton-class/deploy.env 写 VPS=user@host（或 export VPS=...）}"
 DOMAIN="${DOMAIN:-class.shanbo.fun}"
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 APP=/home/ubuntu/cotton/app
