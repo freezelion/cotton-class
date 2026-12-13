@@ -71,7 +71,7 @@
             :aria-label="itemAria(session)"
             @click="openSession(session)"
           >
-            <text class="page-calendar__item-text">{{ shortName(session.class_name) }}</text>
+            <text class="page-calendar__item-text">{{ session.class_name }}</text>
             <text v-if="session.source === 'manual'" class="page-calendar__item-pen">✎</text>
             <!-- ★ 2026-12-13（用户清单 #1）：去掉圆点角标。
                  原因：① 圆点里插的 checkBadge 文案（'未'/'半'）继承 16px 字号，
@@ -111,7 +111,7 @@
             :style="itemStyle(session)"
             @click="openSession(session)"
           >
-            <text class="page-calendar__item-text">{{ shortName(session.class_name) }}</text>
+            <text class="page-calendar__item-text">{{ session.class_name }}</text>
             <text class="page-calendar__week-time">{{ String(session.plan_time || '').slice(0, 5) }}</text>
             <text v-if="session.source === 'manual'" class="page-calendar__item-pen">✎</text>
           </view>
@@ -155,7 +155,6 @@ import {
 import { loadPrefs, prefsFor } from '../../utils/prefs.js'
 import { petMixin, setPetBubbleEnabled } from '../../utils/pet-suggestions.js'
 import { refreshTodayOverview } from '../../utils/today-overview.js'
-import { shortClassName } from '../../utils/pet-logic.js'
 import { expectedStudents } from '../../utils/attendees.js'
 import { checkinState } from '../../utils/calendar-checkin.js'
 
@@ -286,10 +285,6 @@ export default {
     classIndex(session) {
       const index = this.classes.findIndex((item) => item.id === session.class_id)
       return index >= 0 ? index : 0
-    },
-    /** 日历格里的课条简称（格窄，全名放不下）：「英语阅读」→「英语」 */
-    shortName(name) {
-      return shortClassName(name, 2)
     },
     /** 今天的日期文本（本地时区 YYYY-MM-DD）—— 判断"这节课该不该显示没打卡" */
     todayText() {
@@ -520,11 +515,12 @@ export default {
   display: flex;
   align-items: center;
   height: 17px;
-  border-radius: 999px;
-  /* ★ 2026-12-13：✎ 改成**右上角角标**（绝对定位），不再挤占文字宽度
-     —— 之前 13 日的「创…」「英…」就是这么被截没的（vision 复核：硬伤）。 */
+  /* ★ 2026-12-13（用户「每门课文字前面都有一个红色的月牙，和文字非常接近」）：
+     原胶囊 999px 圆角把左侧 inset 状态条裁成了「月牙」。改小圆角 ⇒ 状态条是直边小条；
+     左内距 8px ⇒ 状态条与文字之间留出空隙，不再贴字。 */
+  border-radius: 4px;
   position: relative;
-  padding: 0 4px;
+  padding: 0 3px 0 8px;
   margin-bottom: 3px;
   border: 1px solid transparent;
   overflow: hidden;
