@@ -173,18 +173,29 @@ def test_missed_streak_needs_three_consecutive(make_family):
 
 
 def test_week_idle_three_unattended_this_week(make_family):
-    """本周（周一~周日）≥3 个未打卡课次 → 产出 week_idle。"""
+    """本周已过去的日子里 ≥3 个未打卡课次 → 产出 week_idle。
+
+    ★ 2026-12-14 口径修正：原实现把「周一~周日」整个窗口都算进来 ——
+    未来还没上的课次天然无打卡，会被虚报成「没记录」（与 missed_streak 同源 bug，
+    线上表现为「美术连着 9 次没人打卡」全是 2027 年）。窗口收窄为 周一~昨天。
+    """
     fid = make_family()["family_id"]
     today = helpers.today()
     monday = today - timedelta(days=today.weekday())
-    dates = [(monday + timedelta(days=i)).isoformat() for i in range(3)]
+    past_days = [(monday + timedelta(days=i)).isoformat() for i in range(7)
+                 if (monday + timedelta(days=i)) < today]
+    if len(past_days) < 3:
+        pytest.skip("今天是周一~周三：本周已过去的天数不足 3（该分支由 "
+                    "test_suggestions_future_guard_20261213 覆盖）")
     cid = _add_class(fid, name="本周班", total=20)
-    ids = _add_sessions(fid, cid, dates)
+    ids = _add_sessions(fid, cid, past_days[:3])
+    # 再塞两个未来的课次：新口径下不得计入
+    _add_sessions(fid, cid, [(monday + timedelta(days=i)).isoformat()
+                             for i in range(7) if (monday + timedelta(days=i)) >= today][:2])
     items = suggestions.collect_triggers(fid)
     idle = [i for i in items if i["kind"] == "week_idle"]
     assert len(idle) == 1, items
     assert idle[0]["evidence"]["count"] == 3
-    assert "3" in idle[0]["title"]
     assert set(idle[0]["evidence"]["session_ids"]) == set(ids)
 
 

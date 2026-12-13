@@ -214,11 +214,18 @@ def _trigger_sessions_low(conn, family_id):
 
 
 def _trigger_missed_streak(conn, family_id):
-    """同一班级最近连续 ≥3 个课次无人打卡 → 提醒补录。"""
+    """同一班级最近连续 ≥3 个**已到期**课次无人打卡 → 提醒补录。
+
+    ★ 2026-12-13 线上 bug（用户：「美术连着 9 次没人打卡，时间都是 2027」）：
+      自动排课会预生成整段未来的课次，未来课次天然没有打卡记录，
+      旧口径从最大日期倒着数，把「还没上」全数成「没打卡」。
+      ⇒ 只对 plan_date < 今天 的课次计数。注意**不能用 BETWEEN 把未来截掉**
+      （窗口外的未来课次会错误中断 streak），直接不在集合里即可。"""
     out = []
     unattended = _unattended_session_ids(conn, family_id)
     if not unattended:
         return out
+    today_iso = helpers.today().isoformat()
     rows = conn.execute(
         "SELECT id, name FROM classes WHERE family_id = ? AND status != 'archived' "
         "ORDER BY id ASC", (str(family_id),)).fetchall()
@@ -226,9 +233,9 @@ def _trigger_missed_streak(conn, family_id):
         cid = int(row["id"])
         sessions = conn.execute(
             "SELECT id, plan_date FROM class_sessions "
-            "WHERE family_id = ? AND class_id = ? "
+            "WHERE family_id = ? AND class_id = ? AND plan_date < ? "
             "ORDER BY plan_date DESC, plan_time DESC, id DESC",
-            (str(family_id), cid)).fetchall()
+            (str(family_id), cid, today_iso)).fetchall()
         streak = []
         for item in sessions:
             if int(item["id"]) not in unattended:
@@ -281,8 +288,9 @@ def _trigger_week_idle(conn, family_id):
     """本周（周一~周日）≥3 个课次无人打卡 → 提醒补录。"""
     today = helpers.today()
     monday = today - timedelta(days=today.weekday())
-    sunday = monday + timedelta(days=6)
-    start, end = monday.isoformat(), sunday.isoformat()
+    # ★ 同 missed_streak：本周末段是未来，只统计 周一~昨天 已发生课次
+    end_day = today - timedelta(days=1)
+    start, end = monday.isoformat(), end_day.isoformat()
     unattended = _unattended_session_ids(conn, family_id)
     if not unattended:
         return []
