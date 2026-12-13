@@ -128,10 +128,17 @@ def test_feedback_list_page_registered():
 
 
 def test_calendar_shows_three_items_per_cell():
-    """反馈 #3：每天内容显示不全 → 从 2 条提到 3 条，格子高度按内容放开。"""
+    """反馈 #3（12-11）：每天内容要显示多条，格子高度按内容放开。
+
+    ★ 2026-12-13 用户选 C（课条两行显示班级全名）：单条从 17px 变 ~32px，
+    每格上限 3→2 条（选项里注明「每格最多 2 节，多的进 +N」后用户拍板）。
+    两行 × 2 节 ≈ 74px 仍 ≈ 原三行信息量，且课程名从 2 字提升到 4-5 字。
+    """
     c = CALENDAR
-    assert "slice(0, 3)" in c
-    assert "length > 3" in c
+    assert "slice(0, 2)" in c
+    assert "length > 2" in c
+    # 两行截断（-webkit-line-clamp）是 C 的核心口径
+    assert "-webkit-line-clamp: 2" in c
     # ★ 2026-12-13 液态玻璃改造：格子改成独立玻璃块（圆角+间隙）⇒ min-height 86→82px
     assert "min-height: 82px" in c
 

@@ -83,10 +83,10 @@
                  11px 全部还给班名。可访问性改用 aria-label 读出状态。 -->
           </view>
           <view
-            v-if="sessionsOf(cell.date).length > 3"
+            v-if="sessionsOf(cell.date).length > 2"
             class="page-calendar__more"
             @click="openMore(cell.date)"
-          >+{{ sessionsOf(cell.date).length - 3 }} 项</view>
+          >+{{ sessionsOf(cell.date).length - 2 }} 项</view>
         </view>
       </view>
     </view>
@@ -277,7 +277,7 @@ export default {
       return this.sessions.filter((session) => session.plan_date === date)
     },
     visibleOf(date) {
-      return this.sessionsOf(date).slice(0, 3)
+      return this.sessionsOf(date).slice(0, 2)
     },
     colorOf(session) {
       return classColor(this.classIndex(session))
@@ -514,7 +514,11 @@ export default {
 .page-calendar__item {
   display: flex;
   align-items: center;
-  height: 17px;
+  /* ★ 2026-12-13 用户选 C（课条两行，能显示 4-5 个字）：
+     单行 17px 死高 → min-height，名字短占一行、长自动撑两行。 */
+  min-height: 17px;
+  padding-top: 1px;
+  padding-bottom: 1px;
   /* ★ 2026-12-13（用户「每门课文字前面都有一个红色的月牙，和文字非常接近」）：
      原胶囊 999px 圆角把左侧 inset 状态条裁成了「月牙」。改小圆角 ⇒ 状态条是直边小条；
      左内距 8px ⇒ 状态条与文字之间留出空隙，不再贴字。 */
@@ -526,9 +530,11 @@ export default {
   overflow: hidden;
 }
 
-/* 临时课：虚线描边 + 右上角 ✎ 角标（底色口径与正式课一致，区分靠形状） */
+/* 临时课：虚线描边 + 右上角 ✎ 角标（底色口径与正式课一致，区分靠形状）。
+   ✎ 绝对定位在右上角 ⇒ 右内距留 12px，两行文字不会被角标压字。 */
 .page-calendar__item--manual {
   border-style: dashed;
+  padding-right: 12px;
   /* ✎ 已是绝对定位（右上角），不再挤占文字宽度 ⇒ 右内边距和正式课一致。
      之前 13px 是 ✎ 还在文字流里时的遗留，白扣 7px 班名空间（清单 #1）。 */
   padding-right: 5px;
@@ -569,10 +575,15 @@ export default {
      清单#1 腾出空间 + 清单#7 抬到 13px 地板（两字 26px ≤ 内容盒 32px，实测不截断）；
      超出仍省略，完整名靠点击课次弹窗查看，不靠缩字塞。 */
   font-size: 13px;
-  line-height: 1.25;
-  white-space: nowrap;
+  line-height: 1.15;
+  /* ★ 2026-12-13 选 C：允许换行、最多两行，第二行行尾省略号。
+     44px 格宽下「临时奥数辅导」可显示「临时奥数辅…」≈5 字。 */
+  white-space: normal;
+  word-break: break-all;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
   max-width: 100%;
 }
 
